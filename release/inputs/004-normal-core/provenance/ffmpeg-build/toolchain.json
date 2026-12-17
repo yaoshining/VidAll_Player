@@ -1,0 +1,5 @@
+{
+  "path": "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native",
+  "compilerSHA256": "2b8f1f2e0f09f1cc5edbe2ced91ec034a8bd6d7e899e5623421a6bf2d6eb3124",
+  "compilerVersion": "OHOS (dev) clang version 15.0.4 (llvm-project 00dcd9ccdb860908f60ff11b32239084b0908a08)\nTarget: aarch64-unknown-linux-ohos\nThread model: posix\nInstalledDir: /Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native/llvm/bin\n"
+}

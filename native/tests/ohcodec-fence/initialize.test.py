@@ -16,7 +16,7 @@ code=r'''
 #include <memory>
 #include <string>
 #include <unistd.h>
-bool gpu=true,fail=false;
+bool gpu=true,fail=false,failProtocol=false;
 std::string failOption;
 std::map<std::string,std::string> options;
 int fake_access(const char*,int) { return gpu?0:-1; }
@@ -26,7 +26,18 @@ int mpv_set_option_string(void*,const char *key,const char *value) {
  options[key]=value;
  return (fail&&std::string(key)=="ohcodec-session-isolation") || failOption==key ? -1 : 0;
 }
+namespace vidall::smb {
+struct Registry {
+ static constexpr const char* kProtocol="vidallsmb";
+ static int Open(void*,char*,void*){return 0;}
+};
+}
+int mpv_stream_cb_add_ro(void* player,const char* name,void* context,int (*open)(void*,char*,void*)) {
+ assert(player && std::string(name)=="vidallsmb" && context && open==vidall::smb::Registry::Open);
+ return failProtocol ? -1 : 0;
+}
 struct Harness {
+ vidall::smb::Registry smb_;
  bool compatible_=false;
  std::shared_ptr<int> player_=std::make_shared<int>(1);
  std::shared_ptr<vidall::runtime::SessionIsolation> isolation_,executor_;
@@ -36,6 +47,7 @@ struct Harness {
 };
 int main() {
  { Harness h;h.player_.reset();assert(!h.Initialize("","auto","","")); }
+ { Harness h;failProtocol=true;assert(!h.Initialize("","auto","",""));failProtocol=false; }
  { Harness h;gpu=false;assert(h.Initialize("","auto","",""));assert(!h.isolation_&&options.at("vo")=="libmpv"); }
  // 宿主有独立ArkUI控制层，隐藏的内置控制台不得在首帧测量字体。
  assert(options.at("load-console")=="no");

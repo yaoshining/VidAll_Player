@@ -51,7 +51,7 @@ def main():
     run('typescript-version', ['node', '-e', 'const t=require(process.env.TYPESCRIPT_PATH); console.log(t.version); if(t.version!=="5.6.3")process.exit(1)'])
     run('input-audit', py+['scripts/audit/normal-core-verify.py'])
     run('input-mutations', py+['native/tests/normal-core-input.test.py'])
-    ets_cases = ['terminal-publication-preserve', 'terminal-publication-controlled', 'terminal-publication-reentrant-preserve', 'terminal-publication-reentrant-controlled', 'terminal-listener-lifetime', 'failed-release-listener', 'pending-release-listener', 'fault-notifications', 'constructor-terminal-replay', 'host-recovery', 'unconfigured', 'configure', 'resource-failed', 'notifications', 'cached', 'late', 'released', 'fatal-release', 'fatal-queue', 'fatal-diagnostics', 'late-load', 'bridge-callback-fail', 'bridge-create-fail', 'bridge-pending-create', 'bridge-callback-terminal']
+    ets_cases = ['terminal-publication-preserve', 'terminal-publication-controlled', 'terminal-publication-reentrant-preserve', 'terminal-publication-reentrant-controlled', 'terminal-listener-lifetime', 'failed-release-listener', 'pending-release-listener', 'fault-notifications', 'constructor-terminal-replay', 'host-recovery', 'unconfigured', 'configure', 'resource-free', 'notifications', 'cached', 'late', 'released', 'fatal-release', 'fatal-queue', 'fatal-diagnostics', 'late-load', 'bridge-callback-fail', 'bridge-create-fail', 'bridge-pending-create', 'bridge-callback-terminal']
     for case in ets_cases:
         run('ets-'+case, ['node', 'native/tests/normal-runtime.test.cjs', case])
     for case in ['switch', 'queue-failed', 'callback-failed', 'terminal-in-callback', 'invalid', 'legacy']:
@@ -95,7 +95,7 @@ def main():
     if run('isolation-compile', common+['-Inative/runtime', 'native/tests/ohcodec-fence/isolation.test.cpp', '-o', work/'isolation']):
         run('session-isolation', [work/'isolation'])
     if run('runtime-compile', common+['-DVIDALL_MPV_AVAILABLE=1', '-Inative/runtime', 'native/tests/normal-process-runtime.test.cpp', 'native/runtime/process_runtime.cpp', '-o', work/'runtime']):
-        for case in ['normal', 'no-policy', 'abi', 'register', 'enable', 'smb', 'invalid-config', 'invalid-deadline', 'resources-rejected', 'directory-missing', 'directory-file', 'directory-symlink', 'config-corrupt']:
+        for case in ['normal', 'no-policy', 'abi', 'register', 'enable', 'invalid-config', 'invalid-deadline', 'obsolete-resource']:
             run('runtime-'+case, [work/'runtime', case, work/('runtime-'+case)])
     run('native-entry', py+['native/tests/normal-native-entry.test.py', work/'native-entry'])
     parent = work/'parent-chain'

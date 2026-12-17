@@ -5,7 +5,6 @@
 #include "event_mailbox.h"
 #include "../render/render_backend_policy.h"
 #include <mpv/ohcodec_terminal.h>
-#include <libavformat/ohcodec_smb_runtime.h>
 #include <atomic>
 #include <condition_variable>
 #include <cstdio>
@@ -33,7 +32,6 @@ uint32_t mpv_ohcodec_terminal_api_version(){return MPV_OHCODEC_TERMINAL_ABI_VERS
 int mpv_ohcodec_terminal_register(const mpv_ohcodec_terminal_config*c){registeredConfig=*c;return 0;}
 int mpv_ohcodec_terminal_enable(){return 0;}
 int mpv_ohcodec_terminal_snapshot(mpv_ohcodec_terminal_record*r){if(isCleanupThread)cleanupObserved=true;if(!terminal)return 0;r->stage=1;r->platform_error=-4;r->owner_tag=7;return 1;}
-int ohcodec_smb_runtime_configure_v1(const ohcodec_smb_runtime_v1*){return 0;}
 mpv_handle*mpv_create(){event("mpv-create");return reinterpret_cast<mpv_handle*>(1);}
 int mpv_set_property_string(mpv_handle*,const char*,const char*){event("mpv-output-close",true);return 0;}
 void mpv_terminate_destroy(mpv_handle*){event("mpv-player",true);}
@@ -73,6 +71,7 @@ public:
  /* EXTRACT void DestroyRenderer() */
  /* EXTRACT void CloseCallbackLocked() */
  /* EXTRACT void CloseIsolatedCallbacks() */
+ struct { void Revoke(){} } smb_;
  std::unique_ptr<mpv_handle,decltype(&mpv_terminate_destroy)>player_{nullptr,mpv_terminate_destroy};
  std::mutex lifecycleMutex_,rendererMutex_,callbackMutex_,completionMutex_;
  // 与实际InvalidateCompletion读取的成员类型一致，非空初值检验Release真实清理调用。
@@ -98,7 +97,7 @@ std::unordered_map<std::uint64_t,std::shared_ptr<NativeSession>>gSessions;
 void CleanupTest(){CleanupSessions(new std::shared_ptr<vidall::runtime::EnvironmentLifetime>(vidall::runtime::EnvironmentLifetime::Current(nullptr)));}
 int main(int argc,char**argv){
  vidall::runtime::EnvironmentLifetime::Open(nullptr);if(argc!=3)return 90;mode=argv[1];mkdir(argv[2],0700);
- if(const char*e=vidall::runtime::Configure(argv[2],"[global]\nclient min protocol = SMB2_02\n",1000)){printf("FAIL configure %s\n",e);return 91;}
+ if(const char*e=vidall::runtime::Configure(argv[2],1000)){printf("FAIL configure %s\n",e);return 91;}
  if(mode=="terminal-direct-destructor"){std::unique_ptr<NativeSession>direct(new NativeSession());direct->Start();terminalNow();direct.reset();event("FAIL destructor returned");return 92;}
  auto p=std::shared_ptr<NativeSession>(new NativeSession(),DeleteSession);p->Start();
  if(mode=="terminal-callback-delivery-blocked"){

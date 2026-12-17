@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'native/tooling/normal-core'))
 from public_api_gate import require_public_api
 
-API = json.loads((ROOT / 'release/inputs/004-normal-core/provenance/host-recovery-static-validation.json').read_text())['api']
+API = json.loads((ROOT / 'release/inputs/phase30-host-recovery/host-recovery-static-validation.json').read_text())['api']
 
 
 class PublicApiGateTest(unittest.TestCase):

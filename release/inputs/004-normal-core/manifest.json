@@ -1,1254 +1,14 @@
 {
   "schemaVersion": 1,
-  "id": "004-normal-core-phase30-host-survival",
-  "formalArtifactAllowed": false,
+  "id": "004-normal-core-no-smb",
   "architecture": "arm64-v8a",
+  "formalArtifactAllowed": false,
+  "resources": [],
   "compileDefinitions": [
     "MP_OHCODEC_HANDOFF_TRACE=1"
   ],
-  "libraries": [
-    {
-      "path": "arm64-v8a/libavfilter.so.11",
-      "sha256": "82b431c76910f2a826c7679b3cfb9273dd131c1566d06cee1f80818f23c2622c",
-      "size": 3942968
-    },
-    {
-      "path": "arm64-v8a/libavformat.so.62",
-      "sha256": "106d9d216b11c45fc96c5b0073288ff7f247018a5d9aeced1bfdf612d6f40a37",
-      "size": 19264304
-    },
-    {
-      "path": "arm64-v8a/libswscale.so.9",
-      "sha256": "f1982cde4d2b6d899f99e38ae4cfb50dcda4859e9912a6b4f18913ebaf9836a0",
-      "size": 738672
-    },
-    {
-      "path": "arm64-v8a/libavcodec.so.62",
-      "sha256": "692a946baf97629287c4e23461c243b2080e91a825be11efb4ac4764972bbdd3",
-      "size": 12305456
-    },
-    {
-      "path": "arm64-v8a/libmpv.so",
-      "sha256": "4e35bcc57b47745e7b94b8912b6ba2cbde50cb055c6a38afb38c3ca6e3e67ee2",
-      "size": 15724952
-    },
-    {
-      "path": "arm64-v8a/libc++_shared.so",
-      "sha256": "9b67147034bfc1d2b7b51b97b638713f90bd8ca9cf4acbcdac6cbc6d155f6042",
-      "size": 1262504
-    },
-    {
-      "path": "arm64-v8a/libswresample.so.6",
-      "sha256": "4244a9e1e2697bd8ec35436148d55d5e8b2c09080c40754cc505a05c5fc52e3b",
-      "size": 91704
-    },
-    {
-      "path": "arm64-v8a/libavutil.so.60",
-      "sha256": "ba410532a07b16e018d6d57bc744576b3cfa2e246d4fa028c2adae95205777e2",
-      "size": 683352
-    }
-  ],
-  "headers": [
-    {
-      "path": "include/mpv/client.h",
-      "sha256": "3c073236a09cb456c6e80587d5523c8771c32fb22ca014e0f99cc3d43905b75c",
-      "size": 85973
-    },
-    {
-      "path": "include/mpv/ohcodec_terminal.h",
-      "sha256": "e8556c6519258247809acc1657b5142a2a5533ea6357fd766d5c615fcc3c7b21",
-      "size": 2608
-    },
-    {
-      "path": "include/mpv/render.h",
-      "sha256": "192691941602052f00df0587f126246c48785a1cf21de68d22a92ea1908d1c55",
-      "size": 34271
-    },
-    {
-      "path": "include/mpv/render_gl.h",
-      "sha256": "48662c0ed9872a14dd9e1684105c97f69f94a0414709c254c5d372adc41d2e69",
-      "size": 7328
-    },
-    {
-      "path": "include/mpv/stream_cb.h",
-      "sha256": "188e58b6d14383e15a5dffdc4ecebbdfbf2e412b9c099ff21b571f747a8ce32d",
-      "size": 9589
-    },
-    {
-      "path": "include/libavformat/ohcodec_smb_runtime.h",
-      "sha256": "b952497cd47e840dfffd2262cfd874caa8521175a88bdc595d9f9910f23c9f26",
-      "size": 583
-    }
-  ],
-  "evidence": [
-    {
-      "path": "provenance/mpv-run-summary.json",
-      "sha256": "ffa4bc2c50720051320e47480eac159cfd45ad22036f43f9afb357433e84da25",
-      "size": 148408
-    },
-    {
-      "path": "provenance/mpv-link-inputs.json",
-      "sha256": "8fb7d3d529957bd5883c9a152b2f99d8a06f15b524f60a77225645c086c88e6e",
-      "size": 38773
-    },
-    {
-      "path": "provenance/mpv-build-profile.json",
-      "sha256": "ea12cca56bb4a48eb1554b74843f91c483b5fd0435b0e7685223e5b1affc6b6d",
-      "size": 380
-    },
-    {
-      "path": "provenance/mpv-script-identity.json",
-      "sha256": "b6fd48a64f353c106d167bbcff99793cd80d5598801566405aa5c3bff8496090",
-      "size": 671
-    },
-    {
-      "path": "provenance/mpv-tools.json",
-      "sha256": "8d4e23b050d7207fb1c787b314f21442a38beca5c4a8ce8f5de60297b7656947",
-      "size": 2295
-    },
-    {
-      "path": "provenance/normal-compile-binding.json",
-      "sha256": "067fa2bbb962f73222f9c1801d2997bc12c15d400cc8aa9f1540e4a4980f44b8",
-      "size": 30625
-    },
-    {
-      "path": "provenance/source-lock.json",
-      "sha256": "c41946daa448f36fff998113fdd895f8632ef1fcb6ebc8a9204aa17caf0875b0",
-      "size": 2900647
-    },
-    {
-      "path": "provenance/sbom.json",
-      "sha256": "e87d723526c1d4660887fcba44b7e7307e67e541398c44e18563cf018e48ed98",
-      "size": 3296
-    },
-    {
-      "path": "provenance/normal-library-binding.json",
-      "sha256": "d4c37b4e716326f9f385b75090503ba5d0d177d9395ec5eb9f4197fdf7ea4c0e",
-      "size": 718
-    },
-    {
-      "path": "provenance/samba-resource-audit.json",
-      "sha256": "62bf0d7e8f42f1f318ce7c56850bb51f18bc8b555aa706b8a36ce5e92c8c1149",
-      "size": 4050
-    },
-    {
-      "path": "provenance/ffmpeg-recovery-sdk.json",
-      "sha256": "7fd9cc6e5916b0b0b864e0c522e4134795774c1bb8c45e4f331d4788c17f4bbf",
-      "size": 38641
-    },
-    {
-      "path": "provenance/ffmpeg-recovery-merge.json",
-      "sha256": "3695ec4419c31999ade8fb947b24b465760f7e62ee54579ea5ee5c1ec9e81b6f",
-      "size": 17138
-    },
-    {
-      "path": "provenance/ffmpeg-recovery-compatibility.json",
-      "sha256": "5ef0794dc3bf73464fd0c19252643a1fce21ad62b520a56b5027e7206bd5bd10",
-      "size": 3242
-    },
-    {
-      "path": "provenance/host-recovery-input.json",
-      "sha256": "74a79db34446854914d09deda70a6b9e917e1db0c48b3be2b12b26da45529e46",
-      "size": 3734
-    },
-    {
-      "path": "provenance/host-recovery-static-validation.json",
-      "sha256": "b51d3d95b063230e1d10000d262661b5f2dc3b34cf8c35a10ff1934579c0df4d",
-      "size": 25764
-    },
-    {
-      "path": "provenance/host-recovery-input-check.json",
-      "sha256": "3794923f59563b018e361417660735a15f008036e79eeab4814d81283a3b768c",
-      "size": 250
-    }
-  ],
-  "licenses": [
-    {
-      "path": "licenses/upstream/ffmpeg/COPYING.GPLv2",
-      "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
-      "size": 18092
-    },
-    {
-      "path": "licenses/upstream/ffmpeg/COPYING.GPLv3",
-      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
-      "size": 35147
-    },
-    {
-      "path": "licenses/upstream/ffmpeg/COPYING.LGPLv2.1",
-      "sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
-      "size": 26517
-    },
-    {
-      "path": "licenses/upstream/ffmpeg/COPYING.LGPLv3",
-      "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
-      "size": 7651
-    },
-    {
-      "path": "licenses/upstream/ffmpeg/LICENSE.md",
-      "sha256": "2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af",
-      "size": 4346
-    },
-    {
-      "path": "licenses/upstream/mpv/Copyright",
-      "sha256": "bfe9ee4cceabcb8ecbfadf208d04156f73d801e6a57369a5606bb8341e204a23",
-      "size": 4096
-    },
-    {
-      "path": "licenses/upstream/mpv/LICENSE.GPL",
-      "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
-      "size": 17984
-    },
-    {
-      "path": "licenses/upstream/mpv/LICENSE.LGPL",
-      "sha256": "72b672113d642cbb8ef5dcc76938db801983c56e50b1400ab930f1a64d6dc8d9",
-      "size": 26410
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/FFmpeg-COPYING.GPLv2",
-      "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
-      "size": 18092
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/FFmpeg-COPYING.GPLv3",
-      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
-      "size": 35147
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/FFmpeg-COPYING.LGPLv2.1",
-      "sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
-      "size": 26517
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/FFmpeg-COPYING.LGPLv3",
-      "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
-      "size": 7651
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/gmp-6.3.0-COPYING",
-      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
-      "size": 35147
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/gmp-6.3.0-COPYING.LESSERv3",
-      "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
-      "size": 7639
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/gmp-6.3.0-COPYINGv2",
-      "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
-      "size": 18092
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/gmp-6.3.0-COPYINGv3",
-      "sha256": "e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195",
-      "size": 35150
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/gnutls-3.8.7-LICENSE",
-      "sha256": "3e043d77917e48e262301b8f880812fcd82236482630a421d555a38804eee643",
-      "size": 936
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/gnutls-3.8.7-doc-COPYING.LESSER",
-      "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
-      "size": 26530
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/libtasn1-4.19.0-COPYING",
-      "sha256": "7446831f659f7ebfd8d497acc7f05dfa8e31c6cb6ba1b45df33d4895ab80f5a6",
-      "size": 605
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/libtasn1-4.19.0-doc-COPYING.LESSER",
-      "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
-      "size": 26530
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/nettle-3.9.1-COPYING.LESSERv3",
-      "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
-      "size": 7639
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/nettle-3.9.1-COPYINGv2",
-      "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
-      "size": 18092
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/nettle-3.9.1-COPYINGv3",
-      "sha256": "e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195",
-      "size": 35150
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/popt-COPYING",
-      "sha256": "2b488b239927935f34769a39309c0680be16e3725a1f55dbb06ed20d53852801",
-      "size": 1061
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/samba-COPYING",
-      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
-      "size": 35147
-    },
-    {
-      "path": "licenses/ffmpeg-dependencies/zlib-LICENSE",
-      "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243",
-      "size": 1002
-    },
-    {
-      "path": "licenses/libplacebo/LICENSE",
-      "sha256": "b3aa400aca6d2ba1f0bd03bd98d03d1fe7489a3bbb26969d72016360af8a5c9d",
-      "size": 24478
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/dovi/LICENSE",
-      "sha256": "f35d4515dd8d81c7996af2b20e9605561d1af0c21bc12ba7cc4fa4c60aed2178",
-      "size": 1066
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/dovi/dolby_vision/LICENSE",
-      "sha256": "f35d4515dd8d81c7996af2b20e9605561d1af0c21bc12ba7cc4fa4c60aed2178",
-      "size": 1066
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/fontconfig/AUTHORS",
-      "sha256": "db6d73a160bb2de10268f88ef60aae91771fefdeee4992b791c76ce6592a4a4b",
-      "size": 62
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/fontconfig/COPYING",
-      "sha256": "51a51aa9823704fd90bccc616cdd17ebabb5b2b3e9cbde886ca02c7002288067",
-      "size": 8616
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/freetype/LICENSE.TXT",
-      "sha256": "2e3bbb7d7c5c396368dd0853a790ec29ce5b8647163dde42a0493fb0d6556b2b",
-      "size": 2074
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/fribidi/AUTHORS",
-      "sha256": "cb173f55c9514c8f38f4647ac3fedd5f8611358d331e65ab955da931e826861c",
-      "size": 1640
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/fribidi/COPYING",
-      "sha256": "32434afcc8666ba060e111d715bfdb6c2d5dd8a35fa4d3ab8ad67d8f850d2f2b",
-      "size": 26440
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/harfbuzz/AUTHORS",
-      "sha256": "19bfe8f5ed100636cd24ab0c90a3f71c21d8b02d9ba00719447a0faab364d49f",
-      "size": 201
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/harfbuzz/COPYING",
-      "sha256": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64",
-      "size": 1971
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/harfbuzz/src/ms-use/COPYING",
-      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-      "size": 1141
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/harfbuzz/test/COPYING",
-      "sha256": "9b35b8485f69cd298fccbb3c40a827dc06cf1185553bef827903497d2944a8d7",
-      "size": 4370
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/harfbuzz/test/shape/data/aots/COPYING",
-      "sha256": "f55f74bf740db07bb032a90aa74af4307adea3d489c1ccba12453cf0c0a764cb",
-      "size": 593
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/harfbuzz/test/shape/data/text-rendering-tests/COPYING",
-      "sha256": "d24039e4d22c9bc72096f6174374539d92a3d6e1163938546ec59179fe095e6f",
-      "size": 584
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/lcms2/AUTHORS",
-      "sha256": "e4bb09b7cb67c8d9bb342de6c5e01e4729b0c2c4aeefdd78186f25c8724ac7dd",
-      "size": 999
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/lcms2/LICENSE",
-      "sha256": "6dbd60437f8ef91d8de1f08ad75882547fd4931bfcc3566a0735f28db1484d31",
-      "size": 1080
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/lcms2/plugins/fast_float/COPYING.GPL3",
-      "sha256": "c53a65c2fd561c87eaabf1072ef5dcab8653042bc15308465f52413585eb6271",
-      "size": 35146
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/lcms2/plugins/threaded/COPYING.GPL3",
-      "sha256": "c53a65c2fd561c87eaabf1072ef5dcab8653042bc15308465f52413585eb6271",
-      "size": 35146
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/lcms2/utils/jpgicc/LICENSE_iccjpeg",
-      "sha256": "8baac37d14eed89b82ffcb041677dd701164eb5cc0f26e165fe47eb11afa0dca",
-      "size": 3234
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/libass/COPYING",
-      "sha256": "f7e30699d02798351e7f839e3d3bfeb29ce65e44efa7735c225464c4fd7dfe9c",
-      "size": 755
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/shaderc/AUTHORS",
-      "sha256": "9fb4b067e4c9a1f91ea1c26465b3d1c6b515cb24860e0dbb719879925a5a1248",
-      "size": 310
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/shaderc/LICENSE",
-      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
-      "size": 11357
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/shaderc/kokoro/linux/license_check.sh",
-      "sha256": "8b88ba8d4d0c8f912ef139f06d2b091b58e633eb7bfbe7e28ad6f53b56489e7c",
-      "size": 945
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/shaderc/license-checker.cfg",
-      "sha256": "ff39f110e4b17c6a2e24eacc14a32674c2c1f2385828bdc23a0399d3475fffc8",
-      "size": 872
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/shaderc/third_party/LICENSE.glslang",
-      "sha256": "b5a00e94f058edc87e05978329b55730d8689abe61205d9018443d03de4f07da",
-      "size": 8280
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/shaderc/third_party/LICENSE.spirv-tools",
-      "sha256": "47e20ce182bc68fab1a0cfb129b03c326aaf4f2b6b7905aa9d376d31018bd29f",
-      "size": 11650
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/shaderc/third_party/glslang/LICENSE.txt",
-      "sha256": "adb783e734e906d1f46db5df29991dbde84bdb0ceab502ac2febb44fe3c2b5f4",
-      "size": 54705
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/shaderc/third_party/glslang/license-checker.cfg",
-      "sha256": "9bc9f672f477b34b7d1023a416616c00432c1e42db07f4a7143210144a87ef83",
-      "size": 1686
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/shaderc/third_party/spirv-headers/LICENSE",
-      "sha256": "ea43b1de38a6f90c488800d66dec1ed671e68cda530266bc96951fb5b6307613",
-      "size": 23503
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/shaderc/third_party/spirv-tools/LICENSE",
-      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "size": 11358
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/shaderc/third_party/spirv-tools/utils/vscode/src/lsp/LICENSE",
-      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "size": 11358
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/xml2/Copyright",
-      "sha256": "5d4873884a890122a4b9b20ad56ac6f7da1d796a5bfcf04a427970ac96217626",
-      "size": 1314
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/xml2/result/html-tokenizer/NOTICE",
-      "sha256": "d6a2cb265a0a249a234b89eeffa7f316ebe5bff546672a0a2b1a861dd2238460",
-      "size": 1270
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/xml2/test/html-tokenizer/NOTICE",
-      "sha256": "d6a2cb265a0a249a234b89eeffa7f316ebe5bff546672a0a2b1a861dd2238460",
-      "size": 1270
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/aho-corasick-1.1.3/COPYING",
-      "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f",
-      "size": 126
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/aho-corasick-1.1.3/LICENSE-MIT",
-      "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f",
-      "size": 1081
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/anstyle-1.0.11/LICENSE-APACHE",
-      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
-      "size": 11358
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/anstyle-1.0.11/LICENSE-MIT",
-      "sha256": "6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6",
-      "size": 1062
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/anyhow-1.0.98/LICENSE-APACHE",
-      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
-      "size": 9723
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/anyhow-1.0.98/LICENSE-MIT",
-      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-      "size": 1023
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/autocfg-1.5.0/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/autocfg-1.5.0/LICENSE-MIT",
-      "sha256": "27995d58ad5c1145c1a8cd86244ce844886958a35eb2b78c6b772748669999ac",
-      "size": 1054
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/bitstream-io-4.3.0/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/bitstream-io-4.3.0/LICENSE-MIT",
-      "sha256": "7a65c85c057a5538fdd8215b7aa2f3e0353f3b07c3e00bb409070b2b81375895",
-      "size": 1062
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/bitvec-1.0.1/LICENSE.txt",
-      "sha256": "411781fd38700f2357a14126d0ab048164ab881f1dcb335c1bb932e232c9a2f5",
-      "size": 1082
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/bitvec_helpers-4.0.0/LICENSE",
-      "sha256": "f35d4515dd8d81c7996af2b20e9605561d1af0c21bc12ba7cc4fa4c60aed2178",
-      "size": 1066
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/bumpalo-3.19.0/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/bumpalo-3.19.0/LICENSE-MIT",
-      "sha256": "65f94e99ddaf4f5d1782a6dae23f35d4293a9a01444a13135a6887017d353cee",
-      "size": 1059
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/cast-0.3.0/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/cast-0.3.0/LICENSE-MIT",
-      "sha256": "005b3f9b4687364514bbaea2a25e96d54ce6a59277d157386e8259cbcae8e095",
-      "size": 1063
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/cfg-if-1.0.1/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/cfg-if-1.0.1/LICENSE-MIT",
-      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
-      "size": 1057
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/ciborium-0.2.2/LICENSE",
-      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
-      "size": 11357
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/ciborium-io-0.2.2/LICENSE",
-      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
-      "size": 11357
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/ciborium-ll-0.2.2/LICENSE",
-      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
-      "size": 11357
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/clap-4.5.41/LICENSE-APACHE",
-      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
-      "size": 11358
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/clap-4.5.41/LICENSE-MIT",
-      "sha256": "6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6",
-      "size": 1062
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/clap_builder-4.5.41/LICENSE-APACHE",
-      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
-      "size": 11358
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/clap_builder-4.5.41/LICENSE-MIT",
-      "sha256": "6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6",
-      "size": 1062
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/clap_lex-0.7.5/LICENSE-APACHE",
-      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
-      "size": 11358
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/clap_lex-0.7.5/LICENSE-MIT",
-      "sha256": "6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6",
-      "size": 1062
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/core2-0.4.0/LICENSE-APACHE",
-      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
-      "size": 11358
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/core2-0.4.0/LICENSE-MIT",
-      "sha256": "f21c3bfdc47749b5912eb55f0661b2b8fd9696b3e09e7d97a1fc78fb52c3eb1b",
-      "size": 1085
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/crc-3.3.0/LICENSE-APACHE",
-      "sha256": "470355a7eed93fcc4281ec2e0f82ca3b94e7af1e4d83629f91de8cfac34d750e",
-      "size": 10846
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/crc-3.3.0/LICENSE-MIT",
-      "sha256": "3488679340a49ecc34d342c4009d2dabf76f4a21f12aec2ca99b15805d656544",
-      "size": 1074
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/criterion-0.6.0/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/criterion-0.6.0/LICENSE-MIT",
-      "sha256": "4594f18866be94a3ce309ed8f94d92699f5b87739b76e1216addca75f5253fa7",
-      "size": 1058
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/criterion-plot-0.5.0/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/criterion-plot-0.5.0/LICENSE-MIT",
-      "sha256": "4594f18866be94a3ce309ed8f94d92699f5b87739b76e1216addca75f5253fa7",
-      "size": 1058
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/crossbeam-deque-0.8.6/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/crossbeam-deque-0.8.6/LICENSE-MIT",
-      "sha256": "5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab",
-      "size": 1099
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/crossbeam-epoch-0.9.18/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/crossbeam-epoch-0.9.18/LICENSE-MIT",
-      "sha256": "5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab",
-      "size": 1099
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/crossbeam-utils-0.8.21/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/crossbeam-utils-0.8.21/LICENSE-MIT",
-      "sha256": "5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab",
-      "size": 1099
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/crunchy-0.2.4/LICENSE",
-      "sha256": "3eab77734a181b2a2e8418af9004f960f715f04aac4d76a26cf774f63a7b13d1",
-      "size": 1082
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/either-1.15.0/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/either-1.15.0/LICENSE-MIT",
-      "sha256": "7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545",
-      "size": 1043
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/equivalent-1.0.2/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/equivalent-1.0.2/LICENSE-MIT",
-      "sha256": "7365cc8878a1d7ce155a58c4ca09c3d7a6be413efa5334a80ea842912b669349",
-      "size": 1049
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/funty-2.0.0/LICENSE.txt",
-      "sha256": "f790cc576999f5998c766d3d26d7d64dc368e805a98461484f65e8d961ec6d9f",
-      "size": 1082
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/half-2.6.0/LICENSE-APACHE",
-      "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9",
-      "size": 10173
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/half-2.6.0/LICENSE-MIT",
-      "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
-      "size": 1036
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/hashbrown-0.15.4/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/hashbrown-0.15.4/LICENSE-MIT",
-      "sha256": "ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2",
-      "size": 1060
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/indexmap-2.10.0/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/indexmap-2.10.0/LICENSE-MIT",
-      "sha256": "ecc269ef87fd38a1d98e30bfac9ba964a9dbd9315c3770fed98d4d7cb5882055",
-      "size": 1049
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/itertools-0.10.5/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/itertools-0.10.5/LICENSE-MIT",
-      "sha256": "7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545",
-      "size": 1043
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/itertools-0.13.0/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/itertools-0.13.0/LICENSE-MIT",
-      "sha256": "7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545",
-      "size": 1043
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/itoa-1.0.15/LICENSE-APACHE",
-      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
-      "size": 9723
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/itoa-1.0.15/LICENSE-MIT",
-      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-      "size": 1023
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/js-sys-0.3.77/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/js-sys-0.3.77/LICENSE-MIT",
-      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
-      "size": 1057
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/libc-0.2.174/LICENSE-APACHE",
-      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
-      "size": 9723
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/libc-0.2.174/LICENSE-MIT",
-      "sha256": "a8d47ff51ca256f56a8932dba07660672dbfe3004257ca8de708aac1415937a1",
-      "size": 1076
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/log-0.4.27/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/log-0.4.27/LICENSE-MIT",
-      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb",
-      "size": 1071
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/memchr-2.7.5/COPYING",
-      "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f",
-      "size": 126
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/memchr-2.7.5/LICENSE-MIT",
-      "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f",
-      "size": 1081
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/num-traits-0.2.19/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/num-traits-0.2.19/LICENSE-MIT",
-      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb",
-      "size": 1071
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/once_cell-1.21.3/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/once_cell-1.21.3/LICENSE-MIT",
-      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-      "size": 1023
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/oorandom-11.1.5/LICENSE-MIT",
-      "sha256": "e3f96201e81ea40ed151ec06694dd5b1d9e6b94a74f47a1c45779c4b8a293888",
-      "size": 1077
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/plotters-0.3.7/LICENSE",
-      "sha256": "1e881ecf2862d01e6e5bc2b861e46886d2a6fb01499c0c508a209a7271b13cf2",
-      "size": 10
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/plotters-backend-0.3.7/LICENSE",
-      "sha256": "1e881ecf2862d01e6e5bc2b861e46886d2a6fb01499c0c508a209a7271b13cf2",
-      "size": 10
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/plotters-svg-0.3.7/LICENSE",
-      "sha256": "1e881ecf2862d01e6e5bc2b861e46886d2a6fb01499c0c508a209a7271b13cf2",
-      "size": 10
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/proc-macro2-1.0.95/LICENSE-APACHE",
-      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
-      "size": 9723
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/proc-macro2-1.0.95/LICENSE-MIT",
-      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-      "size": 1023
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/quote-1.0.40/LICENSE-APACHE",
-      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
-      "size": 9723
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/quote-1.0.40/LICENSE-MIT",
-      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-      "size": 1023
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/radium-0.7.0/LICENSE.txt",
-      "sha256": "13f4cc9fbc8d4a447b28aa84019c10ad4abf4b5f6919db061bf6690ccc23bc02",
-      "size": 1079
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/rayon-1.10.0/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/rayon-1.10.0/LICENSE-MIT",
-      "sha256": "0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720",
-      "size": 1071
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/rayon-core-1.12.1/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/rayon-core-1.12.1/LICENSE-MIT",
-      "sha256": "0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720",
-      "size": 1071
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/regex-1.11.1/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/regex-1.11.1/LICENSE-MIT",
-      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb",
-      "size": 1071
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/regex-automata-0.4.9/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/regex-automata-0.4.9/LICENSE-MIT",
-      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb",
-      "size": 1071
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/regex-syntax-0.8.5/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/regex-syntax-0.8.5/LICENSE-MIT",
-      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb",
-      "size": 1071
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/regex-syntax-0.8.5/src/unicode_tables/LICENSE-UNICODE",
-      "sha256": "74db5baf44a41b1000312c673544b3374e4198af5605c7f9080a402cec42cfa3",
-      "size": 2847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/roxmltree-0.20.0/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/roxmltree-0.20.0/LICENSE-MIT",
-      "sha256": "fffe218c1e349e1d482a05677f2ce850502f88298174d77f6ac7c04821db7899",
-      "size": 1083
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/rustversion-1.0.21/LICENSE-APACHE",
-      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
-      "size": 9723
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/rustversion-1.0.21/LICENSE-MIT",
-      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-      "size": 1023
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/ryu-1.0.20/LICENSE-APACHE",
-      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
-      "size": 9723
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/ryu-1.0.20/LICENSE-BOOST",
-      "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
-      "size": 1338
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/same-file-1.0.6/COPYING",
-      "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f",
-      "size": 126
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/same-file-1.0.6/LICENSE-MIT",
-      "sha256": "cb3c929a05e6cbc9de9ab06a4c57eeb60ca8c724bef6c138c87d3a577e27aa14",
-      "size": 1081
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/serde-1.0.219/LICENSE-APACHE",
-      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
-      "size": 9723
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/serde-1.0.219/LICENSE-MIT",
-      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-      "size": 1023
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/serde_derive-1.0.219/LICENSE-APACHE",
-      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
-      "size": 9723
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/serde_derive-1.0.219/LICENSE-MIT",
-      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-      "size": 1023
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/serde_json-1.0.140/LICENSE-APACHE",
-      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
-      "size": 9723
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/serde_json-1.0.140/LICENSE-MIT",
-      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-      "size": 1023
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/syn-2.0.104/LICENSE-APACHE",
-      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
-      "size": 9723
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/syn-2.0.104/LICENSE-MIT",
-      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-      "size": 1023
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/tap-1.0.1/LICENSE.txt",
-      "sha256": "8b4e95f5cf0dc40269c99f7b787203ffe04ded245ca2427422c196efa2b2f42a",
-      "size": 1090
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/tinytemplate-1.2.1/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/tinytemplate-1.2.1/LICENSE-MIT",
-      "sha256": "b6d10b8851a36aa6ec9612a186e56c2fcea0ad7db7b90c3dda1d16ae27c0077e",
-      "size": 1057
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/tinyvec-1.9.0/LICENSE-APACHE.md",
-      "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
-      "size": 11560
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/tinyvec-1.9.0/LICENSE-MIT.md",
-      "sha256": "4736b5d379253afa45744afc79ddb475912b213e939bdf7cb97d9a8b6f700e5f",
-      "size": 1028
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/tinyvec-1.9.0/LICENSE-ZLIB.md",
-      "sha256": "682b4c81b85e83ce6cc6e1ace38fdd97aeb4de0e972bd2b44aa0916c54af8c96",
-      "size": 862
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/unicode-ident-1.0.18/LICENSE-APACHE",
-      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
-      "size": 9723
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/unicode-ident-1.0.18/LICENSE-MIT",
-      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-      "size": 1023
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/unicode-ident-1.0.18/LICENSE-UNICODE",
-      "sha256": "f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1",
-      "size": 1995
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/walkdir-2.5.0/COPYING",
-      "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f",
-      "size": 126
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/walkdir-2.5.0/LICENSE-MIT",
-      "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f",
-      "size": 1081
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-0.2.100/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-0.2.100/LICENSE-MIT",
-      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
-      "size": 1057
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-backend-0.2.100/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-backend-0.2.100/LICENSE-MIT",
-      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
-      "size": 1057
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-macro-0.2.100/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-macro-0.2.100/LICENSE-MIT",
-      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
-      "size": 1057
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-macro-support-0.2.100/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-macro-support-0.2.100/LICENSE-MIT",
-      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
-      "size": 1057
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-shared-0.2.100/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-shared-0.2.100/LICENSE-MIT",
-      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
-      "size": 1057
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/web-sys-0.3.77/LICENSE-APACHE",
-      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-      "size": 10847
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/web-sys-0.3.77/LICENSE-MIT",
-      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
-      "size": 1057
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/winapi-util-0.1.9/COPYING",
-      "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f",
-      "size": 126
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/winapi-util-0.1.9/LICENSE-MIT",
-      "sha256": "cb3c929a05e6cbc9de9ab06a4c57eeb60ca8c724bef6c138c87d3a577e27aa14",
-      "size": 1081
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows-sys-0.59.0/license-apache-2.0",
-      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b",
-      "size": 11351
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows-sys-0.59.0/license-mit",
-      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-      "size": 1141
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows-targets-0.52.6/license-apache-2.0",
-      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b",
-      "size": 11351
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows-targets-0.52.6/license-mit",
-      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-      "size": 1141
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_aarch64_gnullvm-0.52.6/license-apache-2.0",
-      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b",
-      "size": 11351
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_aarch64_gnullvm-0.52.6/license-mit",
-      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-      "size": 1141
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_aarch64_msvc-0.52.6/license-apache-2.0",
-      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b",
-      "size": 11351
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_aarch64_msvc-0.52.6/license-mit",
-      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-      "size": 1141
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_i686_gnu-0.52.6/license-apache-2.0",
-      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b",
-      "size": 11351
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_i686_gnu-0.52.6/license-mit",
-      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-      "size": 1141
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_i686_gnullvm-0.52.6/license-apache-2.0",
-      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b",
-      "size": 11351
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_i686_gnullvm-0.52.6/license-mit",
-      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-      "size": 1141
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_i686_msvc-0.52.6/license-apache-2.0",
-      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b",
-      "size": 11351
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_i686_msvc-0.52.6/license-mit",
-      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-      "size": 1141
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_x86_64_gnu-0.52.6/license-apache-2.0",
-      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b",
-      "size": 11351
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_x86_64_gnu-0.52.6/license-mit",
-      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-      "size": 1141
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_x86_64_gnullvm-0.52.6/license-apache-2.0",
-      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b",
-      "size": 11351
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_x86_64_gnullvm-0.52.6/license-mit",
-      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-      "size": 1141
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_x86_64_msvc-0.52.6/license-apache-2.0",
-      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b",
-      "size": 11351
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/windows_x86_64_msvc-0.52.6/license-mit",
-      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-      "size": 1141
-    },
-    {
-      "path": "licenses/static-dependencies/rust-vendor/wyz-0.5.1/LICENSE.txt",
-      "sha256": "411781fd38700f2357a14126d0ab048164ab881f1dcb335c1bb932e232c9a2f5",
-      "size": 1082
-    },
-    {
-      "path": "licenses/static-dependencies/native-source/lua/doc/readme.html",
-      "sha256": "a686d9158c8878ee4c6e1c90d719949c2b70031b74d6e945e6e218a063ebcb20",
-      "size": 13160
-    },
-    {
-      "path": "licenses/index.json",
-      "sha256": "86f4c4c29b436f53a0109ff4856dc1436bd82ec7917b2956c56fa06d84a15a26",
-      "size": 43851
-    },
-    {
-      "path": "licenses/prebuilt-index.json",
-      "sha256": "692c99d16740d4705dead41d45e72ea4a28eb088f2fd71bf665a758978e91b23",
-      "size": 2801
-    },
-    {
-      "path": "licenses/producer-native-index.json",
-      "sha256": "85629acba8c7abb6b749e9733d24d1908eff0659d2df271c8ba65b8cf952bb30",
-      "size": 54468
-    }
-  ],
+  "compileDefinitionsScope": "libmpv.so",
+  "ffmpegCompileDefinitions": [],
   "requiredExports": {
     "libmpv.so": [
       "mpv_create",
@@ -1269,17 +29,1950 @@
       "ohcodec_smb_runtime_configure_v1"
     ]
   },
-  "resources": [
+  "libraries": [
     {
-      "path": "resources/smb.conf",
-      "sha256": "e1b3daca2b984bb7ee03a1191206505b66f5d8bc7e25dd0bb474b25b581dd1d7",
-      "size": 39
+      "path": "arm64-v8a/libavcodec.so.62",
+      "size": 12305424,
+      "sha256": "f0a04680508919a3a327cbaa93b2181a7633c4fd8e2ef7a4da3dee823dfcb9f4"
+    },
+    {
+      "path": "arm64-v8a/libavfilter.so.11",
+      "size": 3942952,
+      "sha256": "0160c614897213960ea9e06735076296a6bf4d887562393ae1ebaec0c4250d04"
+    },
+    {
+      "path": "arm64-v8a/libavformat.so.62",
+      "size": 5977752,
+      "sha256": "4a764209ceac8ba9f9f859ac8a5db3dedb785687504329af6c0ad722b0c0fb84"
+    },
+    {
+      "path": "arm64-v8a/libavutil.so.60",
+      "size": 683336,
+      "sha256": "d74d6fc8a973dfd48c13dcf0329e98d7da6b101ec68f3e3cf72b086c594bbcf3"
+    },
+    {
+      "path": "arm64-v8a/libc++_shared.so",
+      "size": 1262504,
+      "sha256": "9b67147034bfc1d2b7b51b97b638713f90bd8ca9cf4acbcdac6cbc6d155f6042"
+    },
+    {
+      "path": "arm64-v8a/libmpv.so",
+      "size": 15724952,
+      "sha256": "4e35bcc57b47745e7b94b8912b6ba2cbde50cb055c6a38afb38c3ca6e3e67ee2"
+    },
+    {
+      "path": "arm64-v8a/libswresample.so.6",
+      "size": 91688,
+      "sha256": "314ac185290b1ea10c4757b3fd40e5323092005c657bfdb1f1bcb103fce62a71"
+    },
+    {
+      "path": "arm64-v8a/libswscale.so.9",
+      "size": 738640,
+      "sha256": "82d12ad8e959a0d0be0eaf9550bed469d166210ded0f584fdf114f14450b1fa1"
     }
   ],
-  "compileEvidence": "provenance/normal-compile-binding.json",
-  "producerBinding": "provenance/normal-library-binding.json",
+  "headers": [
+    {
+      "path": "include/libavcodec/ac3_parser.h",
+      "size": 1207,
+      "sha256": "200c6d2e96975196e8ba5f5716223dc9dda999d51578dabce2fca93175a05252"
+    },
+    {
+      "path": "include/libavcodec/adts_parser.h",
+      "size": 1354,
+      "sha256": "d466583a8dc1260b015e588adbe3abd45f3f8ca0e43722f3088b472e80492a15"
+    },
+    {
+      "path": "include/libavcodec/avcodec.h",
+      "size": 108136,
+      "sha256": "0367ee7e67763630d632f193e3a6ef643d30049898a5b8ea82c30c85bf4ab291"
+    },
+    {
+      "path": "include/libavcodec/avdct.h",
+      "size": 2726,
+      "sha256": "7c125edc1985ec078f99abb1c9044c4fc76b06a03eb02c026cb968fb9d41fcca"
+    },
+    {
+      "path": "include/libavcodec/bsf.h",
+      "size": 11540,
+      "sha256": "cc26676aa44638fa5cbef953d967e19e2084b46aaa100f0a35ba2d34b302301c"
+    },
+    {
+      "path": "include/libavcodec/codec.h",
+      "size": 12641,
+      "sha256": "b1c1afa2310c509b95845d526fbd1ec8f5f7130e4ade5920d2d8848ac6e58a13"
+    },
+    {
+      "path": "include/libavcodec/codec_desc.h",
+      "size": 3974,
+      "sha256": "4c1a8d02398cc82c1913487405c483f4d74ec71ed3e666ed7e7570f581c8f479"
+    },
+    {
+      "path": "include/libavcodec/codec_id.h",
+      "size": 18404,
+      "sha256": "52b006ce8216dd18a3a52a97378061ac36464add7101faa8273e4db679655e51"
+    },
+    {
+      "path": "include/libavcodec/codec_par.h",
+      "size": 7728,
+      "sha256": "5b74b8ba0d71048d4753cd563f38a6d05608879308c71beb4a8960ef44b1f806"
+    },
+    {
+      "path": "include/libavcodec/d3d11va.h",
+      "size": 2610,
+      "sha256": "0a5b324124f3dd67942bac8d8288aba152215fb0ef2dede40d492198e0989346"
+    },
+    {
+      "path": "include/libavcodec/defs.h",
+      "size": 13333,
+      "sha256": "f1d391ac2417702b59b7a4b6ae3927eea8c8b5e9858ae9ade6fdd009a60bd9ce"
+    },
+    {
+      "path": "include/libavcodec/dirac.h",
+      "size": 4126,
+      "sha256": "09fd1f670422ee61713568abd90fdf371b30e6fe35bc6fb8213f1ad32b45cf56"
+    },
+    {
+      "path": "include/libavcodec/dv_profile.h",
+      "size": 3694,
+      "sha256": "19f59e0b20ac583de4bfd76d18889d334bf0b6cdf7b5356723a33f3874738466"
+    },
+    {
+      "path": "include/libavcodec/dxva2.h",
+      "size": 2128,
+      "sha256": "3a603c2cf8bc00d0c9df6cc80a5f0ed091d48d20303713baac1c7e432619f0bb"
+    },
+    {
+      "path": "include/libavcodec/jni.h",
+      "size": 2263,
+      "sha256": "f98405ffb7ba26665cde92daef33bc4371c91aa6c85b522b36864ed289600ebc"
+    },
+    {
+      "path": "include/libavcodec/mediacodec.h",
+      "size": 3570,
+      "sha256": "1f64544000dd2f2ec94604d5fcf7c2a6d26d32d085264356084a4b53a7f0c3f0"
+    },
+    {
+      "path": "include/libavcodec/ohcodec_buffer.h",
+      "size": 929,
+      "sha256": "61c5d35eb4e5f549d39ce2324505bd3ca19733f264a830bd270eeac760d21b89"
+    },
+    {
+      "path": "include/libavcodec/packet.h",
+      "size": 30773,
+      "sha256": "42bd04e20cbbd22f6e8142b5351f339c781357b6f3f2e4c282328c5eda0331cb"
+    },
+    {
+      "path": "include/libavcodec/qsv.h",
+      "size": 3844,
+      "sha256": "e45780237ab0e9ea9ec11aab9f62dfb8b059138f846632ecacdc024db16dfb1b"
+    },
+    {
+      "path": "include/libavcodec/smpte_436m.h",
+      "size": 11580,
+      "sha256": "6e5a93aad21b7c098fb8ac5d1e4ba469887f8cfce0eb21762b35c2fd1097f2a8"
+    },
+    {
+      "path": "include/libavcodec/vdpau.h",
+      "size": 4555,
+      "sha256": "014ec822b00aa33305d503ea128c04287e7d1265194fda3a91cc00cd2a763272"
+    },
+    {
+      "path": "include/libavcodec/version.h",
+      "size": 1619,
+      "sha256": "4a8a4f4f5dd267430190aae962b9721efd95516962cb7be19965fa548a4db3f8"
+    },
+    {
+      "path": "include/libavcodec/version_major.h",
+      "size": 2154,
+      "sha256": "53ac8fa11a769d53aee97bb99650e39d8ef0773adfde0e1ca06a53aca2a51986"
+    },
+    {
+      "path": "include/libavcodec/videotoolbox.h",
+      "size": 2445,
+      "sha256": "b182be72a4404f99dc761680193f647c47c2a792ab50d975f6d8b75984c6f5b9"
+    },
+    {
+      "path": "include/libavcodec/vorbis_parser.h",
+      "size": 2285,
+      "sha256": "57077b2e1d28d42636cab0f69e4b92b1ad64ac2eaa2843c270a6afaf308a76ae"
+    },
+    {
+      "path": "include/libavfilter/avfilter.h",
+      "size": 45970,
+      "sha256": "b6c47cb142a3dc92aed0756bc63f55964eb91dbed9f36aa529da7c7dca783349"
+    },
+    {
+      "path": "include/libavfilter/buffersink.h",
+      "size": 6861,
+      "sha256": "e8145a55e87c2cc18c94a92f05bb17aa6ff9eeef4fe1dd6b8285c7f03f84e199"
+    },
+    {
+      "path": "include/libavfilter/buffersrc.h",
+      "size": 6803,
+      "sha256": "46aab1ad49c01771c5729327c2f564797a2157a27bd400fb3127eba67dd5186f"
+    },
+    {
+      "path": "include/libavfilter/version.h",
+      "size": 1653,
+      "sha256": "3469d7376608039a622aad725daaf5d624bd8e9e25d6956eea621ab2a237a66b"
+    },
+    {
+      "path": "include/libavfilter/version_major.h",
+      "size": 1352,
+      "sha256": "07e3b2d86f0cdedaf3146f644770e51d89586ec1cde698cf8405448e78613fb3"
+    },
+    {
+      "path": "include/libavformat/avformat.h",
+      "size": 114855,
+      "sha256": "3abd044fbd0c6be3cb38b821c4e7f32f1da3f623cb0db6b552dd93374cbb4fe1"
+    },
+    {
+      "path": "include/libavformat/avio.h",
+      "size": 31142,
+      "sha256": "b1a25f1465b87b62bf2797870c39fbbf81d2e1b4513ac34a66d57963e8facb6f"
+    },
+    {
+      "path": "include/libavformat/ohcodec_smb_runtime.h",
+      "size": 490,
+      "sha256": "ec765abbe40eec4dfb1d9cd1cf1d28f535a11106e56345f344b5af5a86af54ca"
+    },
+    {
+      "path": "include/libavformat/version.h",
+      "size": 1652,
+      "sha256": "70fc05235520c8ef1adcef496a4ceeb02265bf919697c9bd9b36bd0c481fa6cc"
+    },
+    {
+      "path": "include/libavformat/version_major.h",
+      "size": 1876,
+      "sha256": "3dde828335345cf56d654fcae728c0fdeb66da23774556d5fed8b09a1fb1a9fc"
+    },
+    {
+      "path": "include/libavutil/adler32.h",
+      "size": 1696,
+      "sha256": "f21a861957bf4b1812ed67fdc528890f9cff1bb483facf0f5109e4a51932fe3b"
+    },
+    {
+      "path": "include/libavutil/aes.h",
+      "size": 1912,
+      "sha256": "0a86ebeaf9ed33548bf0f92359f7047e521d4d80fe6b0ef1c8ef9505e38b6d28"
+    },
+    {
+      "path": "include/libavutil/aes_ctr.h",
+      "size": 2443,
+      "sha256": "fbbb94888bfab2ea7141e7e1afa5872de099e7ee57baea17632c3d4fdd2cba3f"
+    },
+    {
+      "path": "include/libavutil/ambient_viewing_environment.h",
+      "size": 2585,
+      "sha256": "00135de08089f8c711bb113588f80575a1d26e86d50b6dac5928a27a0ff9a8c7"
+    },
+    {
+      "path": "include/libavutil/attributes.h",
+      "size": 4996,
+      "sha256": "9d429bb37267333d2eee9359a7da862564741e2f0cf4fde6b9d375f7a5270128"
+    },
+    {
+      "path": "include/libavutil/audio_fifo.h",
+      "size": 5966,
+      "sha256": "3c513ca46927346c0673cd9db302afe62dbbf976844f36da0307fd10f7f47bfd"
+    },
+    {
+      "path": "include/libavutil/avassert.h",
+      "size": 4010,
+      "sha256": "7ee536f633ef2f77504370dcf0b40a623d230d8978991a75b64ebdb60ba58d1f"
+    },
+    {
+      "path": "include/libavutil/avconfig.h",
+      "size": 180,
+      "sha256": "975611ad5eba15212d9e1d5fca9d4fdf0daec6d2269b2fcab8e29af8667164bc"
+    },
+    {
+      "path": "include/libavutil/avstring.h",
+      "size": 14962,
+      "sha256": "630d231013e996b10b2c9aec98c569f8f88dc53a425491d435d868172a53ecb0"
+    },
+    {
+      "path": "include/libavutil/avutil.h",
+      "size": 9492,
+      "sha256": "8f3782efa238fc579463497136e831b4c098664bc022b84928b91bbaca8045e1"
+    },
+    {
+      "path": "include/libavutil/base64.h",
+      "size": 2285,
+      "sha256": "81ac13d23f3744fe85ea2651ce903e201cd55fc63fcdd899d2cfe5560d50ef3d"
+    },
+    {
+      "path": "include/libavutil/blowfish.h",
+      "size": 2394,
+      "sha256": "b955a63c60c8b3be0203ec6c3973f9084d848cf884fe56cd56088301aeef7992"
+    },
+    {
+      "path": "include/libavutil/bprint.h",
+      "size": 8818,
+      "sha256": "5e3800d797fb8f67ffa7917420d3710c759afaca6f84b655fb64bf4dfa4650d2"
+    },
+    {
+      "path": "include/libavutil/bswap.h",
+      "size": 2766,
+      "sha256": "041e147bd2916950cc24d4496080d0bde839f5cf9d2b73b6f3e5938bbaebd8e0"
+    },
+    {
+      "path": "include/libavutil/buffer.h",
+      "size": 11998,
+      "sha256": "f16742d574216434580573a2b09f56fc5b66b7dda1960d4f02ba59e3269ba548"
+    },
+    {
+      "path": "include/libavutil/camellia.h",
+      "size": 2139,
+      "sha256": "1db30753e71c73f1937e807850069e8215cdf37a1bc3ff89d3a6370a719c1fde"
+    },
+    {
+      "path": "include/libavutil/cast5.h",
+      "size": 2561,
+      "sha256": "05b2e13aecaa0adbb470081a689f45baffb8e03a71997c31f37a22ea4e383a60"
+    },
+    {
+      "path": "include/libavutil/channel_layout.h",
+      "size": 34091,
+      "sha256": "fbd3246297cd72be45268eacd9229d23247dfe394fb15b6a40ce8773422661c6"
+    },
+    {
+      "path": "include/libavutil/common.h",
+      "size": 17563,
+      "sha256": "59f038eb4750d1821e2925dfe13a1c97b051ca9d54a1367d059870dd051c184f"
+    },
+    {
+      "path": "include/libavutil/container_fifo.h",
+      "size": 4855,
+      "sha256": "d8bbe3f1f4dfcdcd56f40618961736ff3bc34fafd81f52ac6c993c91ef43916a"
+    },
+    {
+      "path": "include/libavutil/cpu.h",
+      "size": 6769,
+      "sha256": "f35276b4279f745e5fc9525071d2391535d93d9d3eabc42afa0b6df261c5ccd6"
+    },
+    {
+      "path": "include/libavutil/crc.h",
+      "size": 3259,
+      "sha256": "5728cf65705a46723ea28b4f6c8361aad82b76a90e859943efe8af0edb79ec86"
+    },
+    {
+      "path": "include/libavutil/csp.h",
+      "size": 6668,
+      "sha256": "0c70be0d220b0075f5fdcbff3d8fe0abc18ef870264862b08b0a0d50389d557d"
+    },
+    {
+      "path": "include/libavutil/des.h",
+      "size": 2514,
+      "sha256": "15ebdda1af65d91c4607a3444c5f749d5e9757ff5d7f4b04213b3194603f74d9"
+    },
+    {
+      "path": "include/libavutil/detection_bbox.h",
+      "size": 3524,
+      "sha256": "8f5817d77af243a52e905947aa5ae73c218d68dba909040b2f63bd2ca6f93922"
+    },
+    {
+      "path": "include/libavutil/dict.h",
+      "size": 9521,
+      "sha256": "b8b7abebb6e5ab5ffa70b8463df52c96d4e774aa2d5574bebbc02f6031e62ad8"
+    },
+    {
+      "path": "include/libavutil/display.h",
+      "size": 3472,
+      "sha256": "b9c78c80aa9331b945802b6bcd1db4ecc9ec4f9fad41993cc82b880c0dec2576"
+    },
+    {
+      "path": "include/libavutil/dovi_meta.h",
+      "size": 12395,
+      "sha256": "e1372ac9130e91bd48495ed5dc05cece0ae6bae6d07bf1d06594a63abfbb41f7"
+    },
+    {
+      "path": "include/libavutil/downmix_info.h",
+      "size": 3235,
+      "sha256": "2fc23ad8f0750d82fcd6aa3b653998e2ea9721f9d1664df7b6cb80e93d7fa3aa"
+    },
+    {
+      "path": "include/libavutil/encryption_info.h",
+      "size": 7056,
+      "sha256": "ccc3a4a889b8a3c5aaf37b9fb2407bcdf23a065487c7cba718518a517c463b18"
+    },
+    {
+      "path": "include/libavutil/error.h",
+      "size": 5555,
+      "sha256": "bcf4f7e69c7e0d658ad6e81611810f7cf1f0b8334ebe948d27e518c459e4104c"
+    },
+    {
+      "path": "include/libavutil/eval.h",
+      "size": 6600,
+      "sha256": "68efeaa9b6600ec47dae9031d1f0869818c88083b24fb133de3c2cf73f8adf1f"
+    },
+    {
+      "path": "include/libavutil/executor.h",
+      "size": 1924,
+      "sha256": "db578edacd55adbb7be49ff6662777f3ddb84f530e0ad7d7cd8e0c18f0aae878"
+    },
+    {
+      "path": "include/libavutil/ffversion.h",
+      "size": 182,
+      "sha256": "835bb1ef176fe66ea32d183f689d1a3b4440fac92ad6361c595b19d2811edf66"
+    },
+    {
+      "path": "include/libavutil/fifo.h",
+      "size": 8487,
+      "sha256": "9d6e9a6db887d32ee3f4bdafab68869d00f9d89590e33718922c37067eb7f5fe"
+    },
+    {
+      "path": "include/libavutil/file.h",
+      "size": 2225,
+      "sha256": "10daa0d0f1f2a3bedf2b7d8b5c4fea208dd9cf8caabb81dac341fc6ad24f685f"
+    },
+    {
+      "path": "include/libavutil/film_grain_params.h",
+      "size": 9190,
+      "sha256": "414d2755769a6993d0c3f4b5a7e92e22a558675f0c49b44df3afc876473e825c"
+    },
+    {
+      "path": "include/libavutil/frame.h",
+      "size": 41912,
+      "sha256": "cd2b592d3e57586dc6d570fa6a84ca8426a203a44b06dc3993fc5c75b0ceefb0"
+    },
+    {
+      "path": "include/libavutil/hash.h",
+      "size": 8457,
+      "sha256": "b0896571267220736679eea28c454783795a02a0f1aef008ebe7c40489a75fdd"
+    },
+    {
+      "path": "include/libavutil/hdr_dynamic_metadata.h",
+      "size": 14385,
+      "sha256": "0d64ba1388d67453ee677cd50227d4b3bedf3cda6e4572f3517b2331e7a8d017"
+    },
+    {
+      "path": "include/libavutil/hdr_dynamic_vivid_metadata.h",
+      "size": 8427,
+      "sha256": "91580e9f4eb39ef296365aa756ef48a170b57c07b288be4bb10affd98ede83f2"
+    },
+    {
+      "path": "include/libavutil/hmac.h",
+      "size": 2865,
+      "sha256": "d14d625a897d6bba0668acdf33dc597bb0050237c5c1a5f7e568fe36822782e7"
+    },
+    {
+      "path": "include/libavutil/hwcontext.h",
+      "size": 24170,
+      "sha256": "229c918d0809dbbaa0aaebd18848bece039ad458538f0fcafc11015fd2111fc2"
+    },
+    {
+      "path": "include/libavutil/hwcontext_amf.h",
+      "size": 1521,
+      "sha256": "5052281b4ce8276c7d9497c549170e7a0781cb4fd2b48bc5f5d5971c4f247c0f"
+    },
+    {
+      "path": "include/libavutil/hwcontext_cuda.h",
+      "size": 1843,
+      "sha256": "4878f46347271bc7a9ff26bb1573449a99cc81447684e1034a3edd4b0ff91d9a"
+    },
+    {
+      "path": "include/libavutil/hwcontext_d3d11va.h",
+      "size": 6669,
+      "sha256": "d99c1b5c5dab94c23709d4ce6cf489c2a0b4f4bd57bb04e2196371277dca5af7"
+    },
+    {
+      "path": "include/libavutil/hwcontext_d3d12va.h",
+      "size": 4189,
+      "sha256": "a195f11ad26806f4adab679611243d647cbd420cc2c914ba84836809f6d2aa04"
+    },
+    {
+      "path": "include/libavutil/hwcontext_drm.h",
+      "size": 4673,
+      "sha256": "b598f37f40cf1342f923c0b97784a6f2830b543868eccee046375e096fbd5f24"
+    },
+    {
+      "path": "include/libavutil/hwcontext_dxva2.h",
+      "size": 2411,
+      "sha256": "73a0333b65e99675834dcb1b63a5e9339638ccc619f1a2fcba85cdd0e179ade0"
+    },
+    {
+      "path": "include/libavutil/hwcontext_mediacodec.h",
+      "size": 1988,
+      "sha256": "8c602859ebca906ba6e43ea548ff28821cf2886b4500b2be1deaaf2d552496d4"
+    },
+    {
+      "path": "include/libavutil/hwcontext_oh.h",
+      "size": 1098,
+      "sha256": "62df338901602b1ac41b8a61fb26b2179de39662e78f3e2b87b6464c53895ddc"
+    },
+    {
+      "path": "include/libavutil/hwcontext_opencl.h",
+      "size": 3098,
+      "sha256": "c6e9ec709d824a24928e1dd9e5f80411b008657402320d6e02d149df83dc6c3c"
+    },
+    {
+      "path": "include/libavutil/hwcontext_qsv.h",
+      "size": 2515,
+      "sha256": "735168cd07100f41000e2cb4121786dcbd7d54fc12585b4682faae28f883d653"
+    },
+    {
+      "path": "include/libavutil/hwcontext_vaapi.h",
+      "size": 3787,
+      "sha256": "6f6c6a5250dd0f901cdc7de8b9b3db26102719b7e056cd17500009096bfd9b39"
+    },
+    {
+      "path": "include/libavutil/hwcontext_vdpau.h",
+      "size": 1360,
+      "sha256": "6c96373d9e5deb2c500004f3f55ee1d2cea0f76cdfaeabaf5a3ad3e4938e8252"
+    },
+    {
+      "path": "include/libavutil/hwcontext_videotoolbox.h",
+      "size": 3877,
+      "sha256": "71bbb6baf2dceff96c8673ef5afc5467548efb7b99c4d98d67df49c624f740c1"
+    },
+    {
+      "path": "include/libavutil/hwcontext_vulkan.h",
+      "size": 12398,
+      "sha256": "81f6342f561d6718e2c2e28b3787c3f14d0425c265a8aef657adfe21032d8f6a"
+    },
+    {
+      "path": "include/libavutil/iamf.h",
+      "size": 21534,
+      "sha256": "140c55b84d0f075e4cda8c50bea76505293265247cb12938498d8483b1c1f012"
+    },
+    {
+      "path": "include/libavutil/imgutils.h",
+      "size": 16326,
+      "sha256": "8e0055fd86fb10b7c9e435e9375736b6db201cb9930a38fb4ff1e1a1da8e0cff"
+    },
+    {
+      "path": "include/libavutil/intfloat.h",
+      "size": 1726,
+      "sha256": "3a29e4eebc8c269cfd867b96de91d8231773d392c12a8820e46eaba96d2b4ca1"
+    },
+    {
+      "path": "include/libavutil/intreadwrite.h",
+      "size": 19426,
+      "sha256": "6e9c404e70f71a02208af81910434e47c501cbe1b0a80116e731cb673f98c734"
+    },
+    {
+      "path": "include/libavutil/lfg.h",
+      "size": 2542,
+      "sha256": "6f094721480df57814cad6e6ce0f3f81867ffec24c58ee4d3e1800ec3484a061"
+    },
+    {
+      "path": "include/libavutil/log.h",
+      "size": 14088,
+      "sha256": "b8ef46be6210baadb3ad61eb72ee48e7dd7d6be39c17c3a8bbc8c81ba9e26110"
+    },
+    {
+      "path": "include/libavutil/lzo.h",
+      "size": 2048,
+      "sha256": "61e89928dee9d83030adececac06aa6c1ae2aada06c5682fde52c52015c53556"
+    },
+    {
+      "path": "include/libavutil/macros.h",
+      "size": 2304,
+      "sha256": "b63b3a268b096f0eed1e91b821714cff334e5dc5bb34365148704393ae15321e"
+    },
+    {
+      "path": "include/libavutil/mastering_display_metadata.h",
+      "size": 4284,
+      "sha256": "dbb1584931d4d8ff7d7a868b519097b6d92f0426d781543987cb784f80ba973a"
+    },
+    {
+      "path": "include/libavutil/mathematics.h",
+      "size": 9565,
+      "sha256": "e85c71fb77b0fe7823a88db904982e2a9b953e806ced0714fe6cc6b8a0951469"
+    },
+    {
+      "path": "include/libavutil/md5.h",
+      "size": 2092,
+      "sha256": "5b42de1758d289f78b4d20c47686f443e4ea8a5a6411c0deb357f709d2ef34d7"
+    },
+    {
+      "path": "include/libavutil/mem.h",
+      "size": 20457,
+      "sha256": "bf9a1d8c218c38b333efb16be076c5778d31d66a0691bdd6175f171c08283d7c"
+    },
+    {
+      "path": "include/libavutil/motion_vector.h",
+      "size": 1770,
+      "sha256": "dc0b0a15a638c8b91df95a418c5951ee5e787d518f22b6e3d70094922536e8bb"
+    },
+    {
+      "path": "include/libavutil/murmur3.h",
+      "size": 3507,
+      "sha256": "649258a51c4737fa19a025a489e2ac9e9b06a96eafa802f2765178c684382887"
+    },
+    {
+      "path": "include/libavutil/opt.h",
+      "size": 47238,
+      "sha256": "2a2cd99f0e8dbb799cff0fde4468e28e59e01249a63aeebf5d1dc43e29200120"
+    },
+    {
+      "path": "include/libavutil/parseutils.h",
+      "size": 7888,
+      "sha256": "e8efed69396851f429a8258d50e9c4f0431f921687a7c31bf6db13d14f7482c3"
+    },
+    {
+      "path": "include/libavutil/pixdesc.h",
+      "size": 16165,
+      "sha256": "5e5b269eae685c54a3f9aa2ff6ab3749e6237a5dfee5bfad1d2c4aef6171a66a"
+    },
+    {
+      "path": "include/libavutil/pixelutils.h",
+      "size": 2051,
+      "sha256": "339cd6ffb6460d06401801c5dfb91ca66b9bdc028e1acc9ff4a0f447cfd3785c"
+    },
+    {
+      "path": "include/libavutil/pixfmt.h",
+      "size": 47056,
+      "sha256": "cd4b5d4b5065084689f5cc7389ad9259f80b64f1d4885fa81d504121b9e4f946"
+    },
+    {
+      "path": "include/libavutil/random_seed.h",
+      "size": 1889,
+      "sha256": "4490fd79919aadb18f765caac0c210d22cafa4d63cddcf9275e6f5bf66e2fdea"
+    },
+    {
+      "path": "include/libavutil/rational.h",
+      "size": 6287,
+      "sha256": "f4fb850924b414f9ca35579df4e50d6f406734eb9735bbfbf388ae22ec5a0a9c"
+    },
+    {
+      "path": "include/libavutil/rc4.h",
+      "size": 2004,
+      "sha256": "61b69b7bc0183b17e5d6e4a56e991fa2452bb97c0d4512c4b0d70b69656ee305"
+    },
+    {
+      "path": "include/libavutil/refstruct.h",
+      "size": 12172,
+      "sha256": "8e7be80109d14fce52e3de7a30932efea283abe963ccdd755787e219a4699b19"
+    },
+    {
+      "path": "include/libavutil/replaygain.h",
+      "size": 1607,
+      "sha256": "4ec82edbdc4e5493fba3cae6a27566f0f15d1399ccf16e25073ffd50ba8187ea"
+    },
+    {
+      "path": "include/libavutil/ripemd.h",
+      "size": 2158,
+      "sha256": "df9ef8c29ee31e5bd8ea299b03d51bd25fe937583793a994db53d1df2b316620"
+    },
+    {
+      "path": "include/libavutil/samplefmt.h",
+      "size": 10301,
+      "sha256": "e844d8b4a691256238d10de762a6a536ffe52995705166aee0d7f01ce79778a9"
+    },
+    {
+      "path": "include/libavutil/sha.h",
+      "size": 2368,
+      "sha256": "91280db6995b1b99b9e5aad0aa211a3177dc4d2841da2fea097f54964b7891fd"
+    },
+    {
+      "path": "include/libavutil/sha512.h",
+      "size": 2413,
+      "sha256": "da265152798b221706d7fe95293a0e8cd18fa2b5087bf32504a8120f10e7658f"
+    },
+    {
+      "path": "include/libavutil/spherical.h",
+      "size": 8607,
+      "sha256": "ab945689e58b593157d8532f315c8fb8674fb4c9f4ac96c1106a5aa62be8889d"
+    },
+    {
+      "path": "include/libavutil/stereo3d.h",
+      "size": 7446,
+      "sha256": "32cc28caac01b5bf18ae016af4b0ffffbe40feb77e96cb434d723954a83b776a"
+    },
+    {
+      "path": "include/libavutil/tdrdi.h",
+      "size": 5280,
+      "sha256": "9b7ac5326cadef9f3956470e22cdb9ba751c0da90b39f9df4562bffc8e4115a3"
+    },
+    {
+      "path": "include/libavutil/tea.h",
+      "size": 2035,
+      "sha256": "3c1e93c566630bb4eeedad3ef3c8719bd6050081ac1c764b1fde81aba4969076"
+    },
+    {
+      "path": "include/libavutil/threadmessage.h",
+      "size": 3910,
+      "sha256": "9bb242d7adc48662b947726843108aff7c34547d7a4a0d0e6f58f54a00fc4c9f"
+    },
+    {
+      "path": "include/libavutil/time.h",
+      "size": 1800,
+      "sha256": "40e11fa242e0585996753affb054443e78be25919b7c3063042d0aaff1656760"
+    },
+    {
+      "path": "include/libavutil/timecode.h",
+      "size": 7843,
+      "sha256": "20936b639afa89e7a356bd5f5317b33745b1f4c3d467486ad043cb9b5d51527a"
+    },
+    {
+      "path": "include/libavutil/timestamp.h",
+      "size": 2726,
+      "sha256": "dfd2e2071577f04ddc3cae200abd96ba0fb7d38f53359025af319d4b902f1947"
+    },
+    {
+      "path": "include/libavutil/tree.h",
+      "size": 5408,
+      "sha256": "2f8e906917612a05c138036dea7ed9f8faee5899413a523fdad4eb51711bc1e5"
+    },
+    {
+      "path": "include/libavutil/twofish.h",
+      "size": 2245,
+      "sha256": "b71714336821e1c606b65620ba4b1ea47e431666be41f3174facbc51047fd814"
+    },
+    {
+      "path": "include/libavutil/tx.h",
+      "size": 7141,
+      "sha256": "a1c5c309f493cc22f4637e67696581be676cd33fdcaa0661a01f5bb4345c900a"
+    },
+    {
+      "path": "include/libavutil/uuid.h",
+      "size": 4895,
+      "sha256": "e669ce76a6b987e189b4d7ff62d0fd9ad6e334fa4967076cc6d912976574b646"
+    },
+    {
+      "path": "include/libavutil/version.h",
+      "size": 4195,
+      "sha256": "4502637d9ff4b9b3c94e412ed8ed752e4d27a1b9d8822b653a112400128740ad"
+    },
+    {
+      "path": "include/libavutil/video_enc_params.h",
+      "size": 5991,
+      "sha256": "f287486c4f828f82e579f93ea98fccb98749129544f660decfa56da6f818fd57"
+    },
+    {
+      "path": "include/libavutil/video_hint.h",
+      "size": 3585,
+      "sha256": "7ae7b1e152aa7daf0ae55e29b1ed673039678d62d3f7a11d9c9443cfc8236997"
+    },
+    {
+      "path": "include/libavutil/xtea.h",
+      "size": 2834,
+      "sha256": "2eb91f780cc4ad86095e4ebbce453475d40f4e9b8737d52bdf20a068dfafcdf0"
+    },
+    {
+      "path": "include/libswresample/swresample.h",
+      "size": 22361,
+      "sha256": "b23e625ab295d57a3d1ae0142c937b485dc386a36e4ed63f4b99ed886dc905e1"
+    },
+    {
+      "path": "include/libswresample/version.h",
+      "size": 1707,
+      "sha256": "ef5335ca64942dfab264b956bd7c7953a10fb20a8a99dbcd44e5dd346c8ab6cb"
+    },
+    {
+      "path": "include/libswresample/version_major.h",
+      "size": 1015,
+      "sha256": "5ded851cffe3a75e556e6914551ee8331c9b6eaa515307c88ceff8c9ab8b2dd1"
+    },
+    {
+      "path": "include/libswscale/swscale.h",
+      "size": 25058,
+      "sha256": "c01be7059260430c29322ceb1e45c4582d74a2cc12dee92c51dabb4df3cea925"
+    },
+    {
+      "path": "include/libswscale/version.h",
+      "size": 1589,
+      "sha256": "0208d01663f257985dd57b60952aeffa2785986cf52a7264a3539598389c7b90"
+    },
+    {
+      "path": "include/libswscale/version_major.h",
+      "size": 1175,
+      "sha256": "00be1f7f4faefb2a98269e901abeccaa28794f347e585bf1ad3cf975d1a3c616"
+    },
+    {
+      "path": "include/mpv/client.h",
+      "size": 85973,
+      "sha256": "3c073236a09cb456c6e80587d5523c8771c32fb22ca014e0f99cc3d43905b75c"
+    },
+    {
+      "path": "include/mpv/ohcodec_terminal.h",
+      "size": 2608,
+      "sha256": "e8556c6519258247809acc1657b5142a2a5533ea6357fd766d5c615fcc3c7b21"
+    },
+    {
+      "path": "include/mpv/render.h",
+      "size": 34271,
+      "sha256": "192691941602052f00df0587f126246c48785a1cf21de68d22a92ea1908d1c55"
+    },
+    {
+      "path": "include/mpv/render_gl.h",
+      "size": 7328,
+      "sha256": "48662c0ed9872a14dd9e1684105c97f69f94a0414709c254c5d372adc41d2e69"
+    },
+    {
+      "path": "include/mpv/stream_cb.h",
+      "size": 9589,
+      "sha256": "188e58b6d14383e15a5dffdc4ecebbdfbf2e412b9c099ff21b571f747a8ce32d"
+    }
+  ],
+  "licenses": [
+    {
+      "path": "licenses/ffmpeg-dependencies/gmp-6.3.0-COPYING",
+      "size": 35147,
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    },
+    {
+      "path": "licenses/ffmpeg-dependencies/gmp-6.3.0-COPYING.LESSERv3",
+      "size": 7639,
+      "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c"
+    },
+    {
+      "path": "licenses/ffmpeg-dependencies/gmp-6.3.0-COPYINGv2",
+      "size": 18092,
+      "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+    },
+    {
+      "path": "licenses/ffmpeg-dependencies/gmp-6.3.0-COPYINGv3",
+      "size": 35150,
+      "sha256": "e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195"
+    },
+    {
+      "path": "licenses/ffmpeg-dependencies/gnutls-3.8.7-LICENSE",
+      "size": 936,
+      "sha256": "3e043d77917e48e262301b8f880812fcd82236482630a421d555a38804eee643"
+    },
+    {
+      "path": "licenses/ffmpeg-dependencies/gnutls-3.8.7-doc-COPYING.LESSER",
+      "size": 26530,
+      "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
+    },
+    {
+      "path": "licenses/ffmpeg-dependencies/libtasn1-4.19.0-COPYING",
+      "size": 605,
+      "sha256": "7446831f659f7ebfd8d497acc7f05dfa8e31c6cb6ba1b45df33d4895ab80f5a6"
+    },
+    {
+      "path": "licenses/ffmpeg-dependencies/libtasn1-4.19.0-doc-COPYING.LESSER",
+      "size": 26530,
+      "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
+    },
+    {
+      "path": "licenses/ffmpeg-dependencies/nettle-3.9.1-COPYING.LESSERv3",
+      "size": 7639,
+      "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c"
+    },
+    {
+      "path": "licenses/ffmpeg-dependencies/nettle-3.9.1-COPYINGv2",
+      "size": 18092,
+      "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+    },
+    {
+      "path": "licenses/ffmpeg-dependencies/nettle-3.9.1-COPYINGv3",
+      "size": 35150,
+      "sha256": "e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195"
+    },
+    {
+      "path": "licenses/ffmpeg-dependencies/zlib-LICENSE",
+      "size": 1002,
+      "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243"
+    },
+    {
+      "path": "licenses/index.json",
+      "size": 42568,
+      "sha256": "b9bcbd8c80afc67078a99930bf47df90063a9b562d95dc286c219a691d33f8ec"
+    },
+    {
+      "path": "licenses/libplacebo/LICENSE",
+      "size": 24478,
+      "sha256": "b3aa400aca6d2ba1f0bd03bd98d03d1fe7489a3bbb26969d72016360af8a5c9d"
+    },
+    {
+      "path": "licenses/prebuilt-index.json",
+      "size": 2801,
+      "sha256": "692c99d16740d4705dead41d45e72ea4a28eb088f2fd71bf665a758978e91b23"
+    },
+    {
+      "path": "licenses/producer-native-index.json",
+      "size": 54468,
+      "sha256": "85629acba8c7abb6b749e9733d24d1908eff0659d2df271c8ba65b8cf952bb30"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/dovi/LICENSE",
+      "size": 1066,
+      "sha256": "f35d4515dd8d81c7996af2b20e9605561d1af0c21bc12ba7cc4fa4c60aed2178"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/dovi/dolby_vision/LICENSE",
+      "size": 1066,
+      "sha256": "f35d4515dd8d81c7996af2b20e9605561d1af0c21bc12ba7cc4fa4c60aed2178"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/fontconfig/AUTHORS",
+      "size": 62,
+      "sha256": "db6d73a160bb2de10268f88ef60aae91771fefdeee4992b791c76ce6592a4a4b"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/fontconfig/COPYING",
+      "size": 8616,
+      "sha256": "51a51aa9823704fd90bccc616cdd17ebabb5b2b3e9cbde886ca02c7002288067"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/freetype/LICENSE.TXT",
+      "size": 2074,
+      "sha256": "2e3bbb7d7c5c396368dd0853a790ec29ce5b8647163dde42a0493fb0d6556b2b"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/fribidi/AUTHORS",
+      "size": 1640,
+      "sha256": "cb173f55c9514c8f38f4647ac3fedd5f8611358d331e65ab955da931e826861c"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/fribidi/COPYING",
+      "size": 26440,
+      "sha256": "32434afcc8666ba060e111d715bfdb6c2d5dd8a35fa4d3ab8ad67d8f850d2f2b"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/harfbuzz/AUTHORS",
+      "size": 201,
+      "sha256": "19bfe8f5ed100636cd24ab0c90a3f71c21d8b02d9ba00719447a0faab364d49f"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/harfbuzz/COPYING",
+      "size": 1971,
+      "sha256": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/harfbuzz/src/ms-use/COPYING",
+      "size": 1141,
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/harfbuzz/test/COPYING",
+      "size": 4370,
+      "sha256": "9b35b8485f69cd298fccbb3c40a827dc06cf1185553bef827903497d2944a8d7"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/harfbuzz/test/shape/data/aots/COPYING",
+      "size": 593,
+      "sha256": "f55f74bf740db07bb032a90aa74af4307adea3d489c1ccba12453cf0c0a764cb"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/harfbuzz/test/shape/data/text-rendering-tests/COPYING",
+      "size": 584,
+      "sha256": "d24039e4d22c9bc72096f6174374539d92a3d6e1163938546ec59179fe095e6f"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/lcms2/AUTHORS",
+      "size": 999,
+      "sha256": "e4bb09b7cb67c8d9bb342de6c5e01e4729b0c2c4aeefdd78186f25c8724ac7dd"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/lcms2/LICENSE",
+      "size": 1080,
+      "sha256": "6dbd60437f8ef91d8de1f08ad75882547fd4931bfcc3566a0735f28db1484d31"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/lcms2/plugins/fast_float/COPYING.GPL3",
+      "size": 35146,
+      "sha256": "c53a65c2fd561c87eaabf1072ef5dcab8653042bc15308465f52413585eb6271"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/lcms2/plugins/threaded/COPYING.GPL3",
+      "size": 35146,
+      "sha256": "c53a65c2fd561c87eaabf1072ef5dcab8653042bc15308465f52413585eb6271"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/lcms2/utils/jpgicc/LICENSE_iccjpeg",
+      "size": 3234,
+      "sha256": "8baac37d14eed89b82ffcb041677dd701164eb5cc0f26e165fe47eb11afa0dca"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/libass/COPYING",
+      "size": 755,
+      "sha256": "f7e30699d02798351e7f839e3d3bfeb29ce65e44efa7735c225464c4fd7dfe9c"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/lua/doc/readme.html",
+      "size": 13160,
+      "sha256": "a686d9158c8878ee4c6e1c90d719949c2b70031b74d6e945e6e218a063ebcb20"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/shaderc/AUTHORS",
+      "size": 310,
+      "sha256": "9fb4b067e4c9a1f91ea1c26465b3d1c6b515cb24860e0dbb719879925a5a1248"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/shaderc/LICENSE",
+      "size": 11357,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/shaderc/kokoro/linux/license_check.sh",
+      "size": 945,
+      "sha256": "8b88ba8d4d0c8f912ef139f06d2b091b58e633eb7bfbe7e28ad6f53b56489e7c"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/shaderc/license-checker.cfg",
+      "size": 872,
+      "sha256": "ff39f110e4b17c6a2e24eacc14a32674c2c1f2385828bdc23a0399d3475fffc8"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/shaderc/third_party/LICENSE.glslang",
+      "size": 8280,
+      "sha256": "b5a00e94f058edc87e05978329b55730d8689abe61205d9018443d03de4f07da"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/shaderc/third_party/LICENSE.spirv-tools",
+      "size": 11650,
+      "sha256": "47e20ce182bc68fab1a0cfb129b03c326aaf4f2b6b7905aa9d376d31018bd29f"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/shaderc/third_party/glslang/LICENSE.txt",
+      "size": 54705,
+      "sha256": "adb783e734e906d1f46db5df29991dbde84bdb0ceab502ac2febb44fe3c2b5f4"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/shaderc/third_party/glslang/license-checker.cfg",
+      "size": 1686,
+      "sha256": "9bc9f672f477b34b7d1023a416616c00432c1e42db07f4a7143210144a87ef83"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/shaderc/third_party/spirv-headers/LICENSE",
+      "size": 23503,
+      "sha256": "ea43b1de38a6f90c488800d66dec1ed671e68cda530266bc96951fb5b6307613"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/shaderc/third_party/spirv-tools/LICENSE",
+      "size": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/shaderc/third_party/spirv-tools/utils/vscode/src/lsp/LICENSE",
+      "size": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/xml2/Copyright",
+      "size": 1314,
+      "sha256": "5d4873884a890122a4b9b20ad56ac6f7da1d796a5bfcf04a427970ac96217626"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/xml2/result/html-tokenizer/NOTICE",
+      "size": 1270,
+      "sha256": "d6a2cb265a0a249a234b89eeffa7f316ebe5bff546672a0a2b1a861dd2238460"
+    },
+    {
+      "path": "licenses/static-dependencies/native-source/xml2/test/html-tokenizer/NOTICE",
+      "size": 1270,
+      "sha256": "d6a2cb265a0a249a234b89eeffa7f316ebe5bff546672a0a2b1a861dd2238460"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/aho-corasick-1.1.3/COPYING",
+      "size": 126,
+      "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/aho-corasick-1.1.3/LICENSE-MIT",
+      "size": 1081,
+      "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/anstyle-1.0.11/LICENSE-APACHE",
+      "size": 11358,
+      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/anstyle-1.0.11/LICENSE-MIT",
+      "size": 1062,
+      "sha256": "6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/anyhow-1.0.98/LICENSE-APACHE",
+      "size": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/anyhow-1.0.98/LICENSE-MIT",
+      "size": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/autocfg-1.5.0/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/autocfg-1.5.0/LICENSE-MIT",
+      "size": 1054,
+      "sha256": "27995d58ad5c1145c1a8cd86244ce844886958a35eb2b78c6b772748669999ac"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/bitstream-io-4.3.0/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/bitstream-io-4.3.0/LICENSE-MIT",
+      "size": 1062,
+      "sha256": "7a65c85c057a5538fdd8215b7aa2f3e0353f3b07c3e00bb409070b2b81375895"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/bitvec-1.0.1/LICENSE.txt",
+      "size": 1082,
+      "sha256": "411781fd38700f2357a14126d0ab048164ab881f1dcb335c1bb932e232c9a2f5"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/bitvec_helpers-4.0.0/LICENSE",
+      "size": 1066,
+      "sha256": "f35d4515dd8d81c7996af2b20e9605561d1af0c21bc12ba7cc4fa4c60aed2178"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/bumpalo-3.19.0/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/bumpalo-3.19.0/LICENSE-MIT",
+      "size": 1059,
+      "sha256": "65f94e99ddaf4f5d1782a6dae23f35d4293a9a01444a13135a6887017d353cee"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/cast-0.3.0/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/cast-0.3.0/LICENSE-MIT",
+      "size": 1063,
+      "sha256": "005b3f9b4687364514bbaea2a25e96d54ce6a59277d157386e8259cbcae8e095"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/cfg-if-1.0.1/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/cfg-if-1.0.1/LICENSE-MIT",
+      "size": 1057,
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/ciborium-0.2.2/LICENSE",
+      "size": 11357,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/ciborium-io-0.2.2/LICENSE",
+      "size": 11357,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/ciborium-ll-0.2.2/LICENSE",
+      "size": 11357,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/clap-4.5.41/LICENSE-APACHE",
+      "size": 11358,
+      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/clap-4.5.41/LICENSE-MIT",
+      "size": 1062,
+      "sha256": "6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/clap_builder-4.5.41/LICENSE-APACHE",
+      "size": 11358,
+      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/clap_builder-4.5.41/LICENSE-MIT",
+      "size": 1062,
+      "sha256": "6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/clap_lex-0.7.5/LICENSE-APACHE",
+      "size": 11358,
+      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/clap_lex-0.7.5/LICENSE-MIT",
+      "size": 1062,
+      "sha256": "6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/core2-0.4.0/LICENSE-APACHE",
+      "size": 11358,
+      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/core2-0.4.0/LICENSE-MIT",
+      "size": 1085,
+      "sha256": "f21c3bfdc47749b5912eb55f0661b2b8fd9696b3e09e7d97a1fc78fb52c3eb1b"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/crc-3.3.0/LICENSE-APACHE",
+      "size": 10846,
+      "sha256": "470355a7eed93fcc4281ec2e0f82ca3b94e7af1e4d83629f91de8cfac34d750e"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/crc-3.3.0/LICENSE-MIT",
+      "size": 1074,
+      "sha256": "3488679340a49ecc34d342c4009d2dabf76f4a21f12aec2ca99b15805d656544"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/criterion-0.6.0/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/criterion-0.6.0/LICENSE-MIT",
+      "size": 1058,
+      "sha256": "4594f18866be94a3ce309ed8f94d92699f5b87739b76e1216addca75f5253fa7"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/criterion-plot-0.5.0/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/criterion-plot-0.5.0/LICENSE-MIT",
+      "size": 1058,
+      "sha256": "4594f18866be94a3ce309ed8f94d92699f5b87739b76e1216addca75f5253fa7"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/crossbeam-deque-0.8.6/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/crossbeam-deque-0.8.6/LICENSE-MIT",
+      "size": 1099,
+      "sha256": "5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/crossbeam-epoch-0.9.18/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/crossbeam-epoch-0.9.18/LICENSE-MIT",
+      "size": 1099,
+      "sha256": "5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/crossbeam-utils-0.8.21/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/crossbeam-utils-0.8.21/LICENSE-MIT",
+      "size": 1099,
+      "sha256": "5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/crunchy-0.2.4/LICENSE",
+      "size": 1082,
+      "sha256": "3eab77734a181b2a2e8418af9004f960f715f04aac4d76a26cf774f63a7b13d1"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/either-1.15.0/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/either-1.15.0/LICENSE-MIT",
+      "size": 1043,
+      "sha256": "7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/equivalent-1.0.2/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/equivalent-1.0.2/LICENSE-MIT",
+      "size": 1049,
+      "sha256": "7365cc8878a1d7ce155a58c4ca09c3d7a6be413efa5334a80ea842912b669349"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/funty-2.0.0/LICENSE.txt",
+      "size": 1082,
+      "sha256": "f790cc576999f5998c766d3d26d7d64dc368e805a98461484f65e8d961ec6d9f"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/half-2.6.0/LICENSE-APACHE",
+      "size": 10173,
+      "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/half-2.6.0/LICENSE-MIT",
+      "size": 1036,
+      "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/hashbrown-0.15.4/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/hashbrown-0.15.4/LICENSE-MIT",
+      "size": 1060,
+      "sha256": "ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/indexmap-2.10.0/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/indexmap-2.10.0/LICENSE-MIT",
+      "size": 1049,
+      "sha256": "ecc269ef87fd38a1d98e30bfac9ba964a9dbd9315c3770fed98d4d7cb5882055"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/itertools-0.10.5/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/itertools-0.10.5/LICENSE-MIT",
+      "size": 1043,
+      "sha256": "7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/itertools-0.13.0/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/itertools-0.13.0/LICENSE-MIT",
+      "size": 1043,
+      "sha256": "7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/itoa-1.0.15/LICENSE-APACHE",
+      "size": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/itoa-1.0.15/LICENSE-MIT",
+      "size": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/js-sys-0.3.77/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/js-sys-0.3.77/LICENSE-MIT",
+      "size": 1057,
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/libc-0.2.174/LICENSE-APACHE",
+      "size": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/libc-0.2.174/LICENSE-MIT",
+      "size": 1076,
+      "sha256": "a8d47ff51ca256f56a8932dba07660672dbfe3004257ca8de708aac1415937a1"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/log-0.4.27/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/log-0.4.27/LICENSE-MIT",
+      "size": 1071,
+      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/memchr-2.7.5/COPYING",
+      "size": 126,
+      "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/memchr-2.7.5/LICENSE-MIT",
+      "size": 1081,
+      "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/num-traits-0.2.19/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/num-traits-0.2.19/LICENSE-MIT",
+      "size": 1071,
+      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/once_cell-1.21.3/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/once_cell-1.21.3/LICENSE-MIT",
+      "size": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/oorandom-11.1.5/LICENSE-MIT",
+      "size": 1077,
+      "sha256": "e3f96201e81ea40ed151ec06694dd5b1d9e6b94a74f47a1c45779c4b8a293888"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/plotters-0.3.7/LICENSE",
+      "size": 10,
+      "sha256": "1e881ecf2862d01e6e5bc2b861e46886d2a6fb01499c0c508a209a7271b13cf2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/plotters-backend-0.3.7/LICENSE",
+      "size": 10,
+      "sha256": "1e881ecf2862d01e6e5bc2b861e46886d2a6fb01499c0c508a209a7271b13cf2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/plotters-svg-0.3.7/LICENSE",
+      "size": 10,
+      "sha256": "1e881ecf2862d01e6e5bc2b861e46886d2a6fb01499c0c508a209a7271b13cf2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/proc-macro2-1.0.95/LICENSE-APACHE",
+      "size": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/proc-macro2-1.0.95/LICENSE-MIT",
+      "size": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/quote-1.0.40/LICENSE-APACHE",
+      "size": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/quote-1.0.40/LICENSE-MIT",
+      "size": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/radium-0.7.0/LICENSE.txt",
+      "size": 1079,
+      "sha256": "13f4cc9fbc8d4a447b28aa84019c10ad4abf4b5f6919db061bf6690ccc23bc02"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/rayon-1.10.0/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/rayon-1.10.0/LICENSE-MIT",
+      "size": 1071,
+      "sha256": "0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/rayon-core-1.12.1/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/rayon-core-1.12.1/LICENSE-MIT",
+      "size": 1071,
+      "sha256": "0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/regex-1.11.1/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/regex-1.11.1/LICENSE-MIT",
+      "size": 1071,
+      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/regex-automata-0.4.9/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/regex-automata-0.4.9/LICENSE-MIT",
+      "size": 1071,
+      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/regex-syntax-0.8.5/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/regex-syntax-0.8.5/LICENSE-MIT",
+      "size": 1071,
+      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/regex-syntax-0.8.5/src/unicode_tables/LICENSE-UNICODE",
+      "size": 2847,
+      "sha256": "74db5baf44a41b1000312c673544b3374e4198af5605c7f9080a402cec42cfa3"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/roxmltree-0.20.0/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/roxmltree-0.20.0/LICENSE-MIT",
+      "size": 1083,
+      "sha256": "fffe218c1e349e1d482a05677f2ce850502f88298174d77f6ac7c04821db7899"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/rustversion-1.0.21/LICENSE-APACHE",
+      "size": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/rustversion-1.0.21/LICENSE-MIT",
+      "size": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/ryu-1.0.20/LICENSE-APACHE",
+      "size": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/ryu-1.0.20/LICENSE-BOOST",
+      "size": 1338,
+      "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/same-file-1.0.6/COPYING",
+      "size": 126,
+      "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/same-file-1.0.6/LICENSE-MIT",
+      "size": 1081,
+      "sha256": "cb3c929a05e6cbc9de9ab06a4c57eeb60ca8c724bef6c138c87d3a577e27aa14"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/serde-1.0.219/LICENSE-APACHE",
+      "size": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/serde-1.0.219/LICENSE-MIT",
+      "size": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/serde_derive-1.0.219/LICENSE-APACHE",
+      "size": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/serde_derive-1.0.219/LICENSE-MIT",
+      "size": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/serde_json-1.0.140/LICENSE-APACHE",
+      "size": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/serde_json-1.0.140/LICENSE-MIT",
+      "size": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/syn-2.0.104/LICENSE-APACHE",
+      "size": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/syn-2.0.104/LICENSE-MIT",
+      "size": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/tap-1.0.1/LICENSE.txt",
+      "size": 1090,
+      "sha256": "8b4e95f5cf0dc40269c99f7b787203ffe04ded245ca2427422c196efa2b2f42a"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/tinytemplate-1.2.1/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/tinytemplate-1.2.1/LICENSE-MIT",
+      "size": 1057,
+      "sha256": "b6d10b8851a36aa6ec9612a186e56c2fcea0ad7db7b90c3dda1d16ae27c0077e"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/tinyvec-1.9.0/LICENSE-APACHE.md",
+      "size": 11560,
+      "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/tinyvec-1.9.0/LICENSE-MIT.md",
+      "size": 1028,
+      "sha256": "4736b5d379253afa45744afc79ddb475912b213e939bdf7cb97d9a8b6f700e5f"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/tinyvec-1.9.0/LICENSE-ZLIB.md",
+      "size": 862,
+      "sha256": "682b4c81b85e83ce6cc6e1ace38fdd97aeb4de0e972bd2b44aa0916c54af8c96"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/unicode-ident-1.0.18/LICENSE-APACHE",
+      "size": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/unicode-ident-1.0.18/LICENSE-MIT",
+      "size": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/unicode-ident-1.0.18/LICENSE-UNICODE",
+      "size": 1995,
+      "sha256": "f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/walkdir-2.5.0/COPYING",
+      "size": 126,
+      "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/walkdir-2.5.0/LICENSE-MIT",
+      "size": 1081,
+      "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-0.2.100/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-0.2.100/LICENSE-MIT",
+      "size": 1057,
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-backend-0.2.100/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-backend-0.2.100/LICENSE-MIT",
+      "size": 1057,
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-macro-0.2.100/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-macro-0.2.100/LICENSE-MIT",
+      "size": 1057,
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-macro-support-0.2.100/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-macro-support-0.2.100/LICENSE-MIT",
+      "size": 1057,
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-shared-0.2.100/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/wasm-bindgen-shared-0.2.100/LICENSE-MIT",
+      "size": 1057,
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/web-sys-0.3.77/LICENSE-APACHE",
+      "size": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/web-sys-0.3.77/LICENSE-MIT",
+      "size": 1057,
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/winapi-util-0.1.9/COPYING",
+      "size": 126,
+      "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/winapi-util-0.1.9/LICENSE-MIT",
+      "size": 1081,
+      "sha256": "cb3c929a05e6cbc9de9ab06a4c57eeb60ca8c724bef6c138c87d3a577e27aa14"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows-sys-0.59.0/license-apache-2.0",
+      "size": 11351,
+      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows-sys-0.59.0/license-mit",
+      "size": 1141,
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows-targets-0.52.6/license-apache-2.0",
+      "size": 11351,
+      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows-targets-0.52.6/license-mit",
+      "size": 1141,
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_aarch64_gnullvm-0.52.6/license-apache-2.0",
+      "size": 11351,
+      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_aarch64_gnullvm-0.52.6/license-mit",
+      "size": 1141,
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_aarch64_msvc-0.52.6/license-apache-2.0",
+      "size": 11351,
+      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_aarch64_msvc-0.52.6/license-mit",
+      "size": 1141,
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_i686_gnu-0.52.6/license-apache-2.0",
+      "size": 11351,
+      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_i686_gnu-0.52.6/license-mit",
+      "size": 1141,
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_i686_gnullvm-0.52.6/license-apache-2.0",
+      "size": 11351,
+      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_i686_gnullvm-0.52.6/license-mit",
+      "size": 1141,
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_i686_msvc-0.52.6/license-apache-2.0",
+      "size": 11351,
+      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_i686_msvc-0.52.6/license-mit",
+      "size": 1141,
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_x86_64_gnu-0.52.6/license-apache-2.0",
+      "size": 11351,
+      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_x86_64_gnu-0.52.6/license-mit",
+      "size": 1141,
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_x86_64_gnullvm-0.52.6/license-apache-2.0",
+      "size": 11351,
+      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_x86_64_gnullvm-0.52.6/license-mit",
+      "size": 1141,
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_x86_64_msvc-0.52.6/license-apache-2.0",
+      "size": 11351,
+      "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/windows_x86_64_msvc-0.52.6/license-mit",
+      "size": 1141,
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+    },
+    {
+      "path": "licenses/static-dependencies/rust-vendor/wyz-0.5.1/LICENSE.txt",
+      "size": 1082,
+      "sha256": "411781fd38700f2357a14126d0ab048164ab881f1dcb335c1bb932e232c9a2f5"
+    },
+    {
+      "path": "licenses/upstream/ffmpeg/COPYING.GPLv2",
+      "size": 18092,
+      "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+    },
+    {
+      "path": "licenses/upstream/ffmpeg/COPYING.GPLv3",
+      "size": 35147,
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    },
+    {
+      "path": "licenses/upstream/ffmpeg/COPYING.LGPLv2.1",
+      "size": 26517,
+      "sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30"
+    },
+    {
+      "path": "licenses/upstream/ffmpeg/COPYING.LGPLv3",
+      "size": 7651,
+      "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+    },
+    {
+      "path": "licenses/upstream/ffmpeg/LICENSE.md",
+      "size": 4346,
+      "sha256": "2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af"
+    },
+    {
+      "path": "licenses/upstream/mpv/Copyright",
+      "size": 4096,
+      "sha256": "bfe9ee4cceabcb8ecbfadf208d04156f73d801e6a57369a5606bb8341e204a23"
+    },
+    {
+      "path": "licenses/upstream/mpv/LICENSE.GPL",
+      "size": 17984,
+      "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6"
+    },
+    {
+      "path": "licenses/upstream/mpv/LICENSE.LGPL",
+      "size": 26410,
+      "sha256": "72b672113d642cbb8ef5dcc76938db801983c56e50b1400ab930f1a64d6dc8d9"
+    }
+  ],
+  "evidence": [
+    {
+      "path": "provenance/ffmpeg-build/baseline-inputs.json",
+      "size": 1512227,
+      "sha256": "0f9aa71be56ab781b5726a260d8b883db89151abdd7a5a468055ac7e99190f23"
+    },
+    {
+      "path": "provenance/ffmpeg-build/commands.json",
+      "size": 1165,
+      "sha256": "61cfcc14913253e2f80ea4d994b60d3ef472edcee1d3fe741507e8ffb68cabfd"
+    },
+    {
+      "path": "provenance/ffmpeg-build/config.h",
+      "size": 23266,
+      "sha256": "5c79383333aead1ffee8e2e9aeabe3a59baa092356cf7a1961a3b0eb3f12ed94"
+    },
+    {
+      "path": "provenance/ffmpeg-build/config_components.h",
+      "size": 74680,
+      "sha256": "e434e2bfd9eb7aad74d7d7bbf0f1c1cf8bf4dbae680b2fca0f69474c2c4fd5dc"
+    },
+    {
+      "path": "provenance/ffmpeg-build/dependency-inputs.json",
+      "size": 24633,
+      "sha256": "8c8a43c58fead78b42ebae96f769e814f17ef3905140cd85bbe824087a510f64"
+    },
+    {
+      "path": "provenance/ffmpeg-build/inputs.lock.json",
+      "size": 2510,
+      "sha256": "9bb02046c4039932a85dc5d9f57e8e310baa62742b9e7699ce04e9c571169d9e"
+    },
+    {
+      "path": "provenance/ffmpeg-build/no-smb-abi.c",
+      "size": 459,
+      "sha256": "9fc7823e30e503c3738d28ff81e4c366fa7c072a993ad400c93c47e8e0102130"
+    },
+    {
+      "path": "provenance/ffmpeg-build/protocol_list.c",
+      "size": 964,
+      "sha256": "cf15d713393fbc56650a4f90b704900d2051ec64f32fdad7e7adba2636bb4329"
+    },
+    {
+      "path": "provenance/ffmpeg-build/recipe-digests.json",
+      "size": 383,
+      "sha256": "7fffccca72275e48b456d9775d60001631853e48e3e03a71b01a48fbddc0ddca"
+    },
+    {
+      "path": "provenance/ffmpeg-build/recover.patch",
+      "size": 6938,
+      "sha256": "55b1966f6d5a819a9f07747f3722bd8dcd39365224219520368e8b2845725293"
+    },
+    {
+      "path": "provenance/ffmpeg-build/source-inputs.json",
+      "size": 1512379,
+      "sha256": "a5df7703f3a18b39424ad594e3dbf5550a19bfb2d3ec3da166d80c5d807af0bd"
+    },
+    {
+      "path": "provenance/ffmpeg-build/toolchain.json",
+      "size": 443,
+      "sha256": "1cc16ed998263eae0c14f00c7a89b163cc83f4c95dd17a4e2b95f7bc39fc42b2"
+    },
+    {
+      "path": "provenance/ffmpeg-recovery-compatibility.json",
+      "size": 5754,
+      "sha256": "d0323293eaa3fe170c1f9ddb2764d529337a93a861c95a2a6b6ae6b3918fbab8"
+    },
+    {
+      "path": "provenance/ffmpeg-recovery-sdk.json",
+      "size": 38901,
+      "sha256": "1695bec04b410300dc06041e21c41cebdffa54b7a12d6009ce5d8d0ff44cdcd0"
+    },
+    {
+      "path": "provenance/mpv-build-profile.json",
+      "size": 380,
+      "sha256": "ea12cca56bb4a48eb1554b74843f91c483b5fd0435b0e7685223e5b1affc6b6d"
+    },
+    {
+      "path": "provenance/mpv-link-inputs.json",
+      "size": 38773,
+      "sha256": "8fb7d3d529957bd5883c9a152b2f99d8a06f15b524f60a77225645c086c88e6e"
+    },
+    {
+      "path": "provenance/mpv-script-identity.json",
+      "size": 671,
+      "sha256": "b6fd48a64f353c106d167bbcff99793cd80d5598801566405aa5c3bff8496090"
+    },
+    {
+      "path": "provenance/mpv-tools.json",
+      "size": 2295,
+      "sha256": "8d4e23b050d7207fb1c787b314f21442a38beca5c4a8ce8f5de60297b7656947"
+    },
+    {
+      "path": "provenance/normal-compile-binding.json",
+      "size": 30625,
+      "sha256": "067fa2bbb962f73222f9c1801d2997bc12c15d400cc8aa9f1540e4a4980f44b8"
+    },
+    {
+      "path": "provenance/sbom.json",
+      "size": 1629,
+      "sha256": "b6e8cacdfdadcb9c7675902efb1fe14904b2c2d1c04c4520936e817ef35f4f70"
+    },
+    {
+      "path": "provenance/source-lock.json",
+      "size": 2672,
+      "sha256": "a34a03263a9552a1cdc8837b544eb037d9ff49d92b89e48317348b2fb680c811"
+    }
+  ],
   "ffmpegRecovery": "provenance/ffmpeg-recovery-sdk.json",
-  "ffmpegRecoveryMerge": "provenance/ffmpeg-recovery-merge.json",
-  "compileDefinitionsScope": "libmpv.so",
-  "ffmpegCompileDefinitions": []
+  "compileEvidence": "provenance/normal-compile-binding.json",
+  "producerBinding": "provenance/source-lock.json"
 }

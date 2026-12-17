@@ -9,8 +9,7 @@ let faults=[];
 let creates = 0, configurations = 0, nativeReleases = 0, callbackFailure = false;
 const native = new Proxy({
   getRuntimeStatus: () => JSON.stringify({state, recovery, faults, terminal: state === 'terminal' ? {stage:1,platformError:-4,firstObservedMs:100,deadlineMs:3000,ownerTag:'1'} : undefined}),
-  configureRuntime: async (_root,_text,_deadline,policy) => { configuredPolicy=policy;configurations++;state='ready'; return {ok:true,handle:0,code:'OK'}; },
-  rejectRuntimeResources:()=>{state='failed';return {ok:false,handle:0,code:'RUNTIME_RESOURCE_FAILED'};},
+  configureRuntime: async (_root,_deadline,policy) => { configuredPolicy=policy;configurations++;state='ready'; return {ok:true,handle:0,code:'OK'}; },
   createSession: async (...args) => {requestedGeneration=args[5];creates++;return {ok:true,handle:1,code:'OK'};},
   setEventCallback:()=>({ok:!callbackFailure,handle:1,code:callbackFailure?'NATIVE_PLAYBACK_FAILED':'OK'}),
   releaseSession:async()=>{nativeReleases++;return {ok:true,handle:1,code:'RELEASED'};},
@@ -171,12 +170,11 @@ async function main(){
     const a=runtime.initializePlayerRuntime(context,options),b=runtime.initializePlayerRuntime(context,options);
     assert.equal(a,b);await a;assert.equal(configurations,1);await runtime.initializePlayerRuntime(context,options);assert.equal(configurations,1);
     await assert.rejects(runtime.initializePlayerRuntime(context,{...options,deadlineMs:4000}),/RUNTIME_CONFIG_CONFLICT/);
-  } else if(which==='resource-failed') {
-    const context={filesDir:'/private/app',resourceManager:{getRawFileContent:async()=>{throw Error('missing');}}};
+  } else if(which==='resource-free') {
+    const context={filesDir:'/private/app',get resourceManager(){throw Error('不允许读取旧 Samba 资源');}};
     const options={terminalPolicy:'controlled-app-exit',deadlineMs:3000};
-    await assert.rejects(runtime.initializePlayerRuntime(context,options),/RUNTIME_RESOURCE_FAILED/);
-    assert.equal(runtime.getPlayerRuntimeStatus().state,'failed');
-    await assert.rejects(runtime.initializePlayerRuntime(context,options),/RUNTIME_RESOURCE_FAILED/);assert.equal(configurations,0);
+    const ready=await runtime.initializePlayerRuntime(context,options);
+    assert.equal(ready.state,'ready');assert.equal(configurations,1);
   } else if(which==='constructor-terminal-replay') {
     state='ready';let reads=0;const events=[];
     // 首次 native 状态读取发生在 onPlayerTerminal 注册内，必须同步重放给调用方。

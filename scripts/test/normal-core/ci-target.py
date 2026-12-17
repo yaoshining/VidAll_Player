@@ -48,7 +48,7 @@ def discover_sdk(root,env,work,rows,lock,text):
  studio,version=selected_studio(text);studio=Path(studio).resolve();native=studio/'Contents/sdk/default/openharmony/native'
  identity=sdk_identity(native,lock);identity['selectionVersion']=version;identity['selectionEvidence']='clean.log';identity['cleanBeforeSDKIdentity']=True
  # 将 clean 实际选择固定给 build，禁止再次自动选择另一 SDK。
- child={**env,'DEVECO_CLI_STUDIO_PATH':str(studio),'LLVM_NM':str(native/'llvm/bin/llvm-nm')}
+ child={**env,'DEVECO_CLI_STUDIO_PATH':str(studio),'LLVM_NM':str(native/'llvm/bin/llvm-nm'),'LLVM_READELF':str(native/'llvm/bin/llvm-readelf')}
  (work/'toolchain.json').write_text(json.dumps(identity,ensure_ascii=False,indent=2)+'\n')
  return child,native
 

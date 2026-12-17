@@ -24,7 +24,7 @@ struct NativeResult{bool ok;uint64_t handle;const char*code;};
 NativeResult last;std::string encoded;std::vector<std::string> args;
 namespace vidall::runtime{
 TerminalPolicy seen=TerminalPolicy::ControlledAppExit;int configs=0;Status current{};FaultHistory history{};
-const char* Configure(const std::string&,const std::string&,unsigned,TerminalPolicy p){configs++;seen=p;return nullptr;}
+const char* Configure(const std::string&,unsigned,TerminalPolicy p){configs++;seen=p;return nullptr;}
 Status Snapshot(){return current;}
 FaultHistory Faults(){return history;}
 uint64_t CaptureGeneration(){return current.recoveryState==2?2:0;}
@@ -37,10 +37,10 @@ napi_value CreateString(napi_env,const std::string&text){encoded=text;return nul
 /* METHODS */
 int main(){
  using namespace vidall::runtime;
- args={"/app","config","3000"};ConfigureRuntime(nullptr,nullptr);assert(last.ok&&configs==1&&seen==TerminalPolicy::ControlledAppExit);
+ args={"/app","3000"};ConfigureRuntime(nullptr,nullptr);assert(last.ok&&configs==1&&seen==TerminalPolicy::ControlledAppExit);
  args.push_back("preserve-host");ConfigureRuntime(nullptr,nullptr);assert(last.ok&&configs==2&&seen==TerminalPolicy::PreserveHost);
- args[3]="unknown";ConfigureRuntime(nullptr,nullptr);assert(!last.ok&&configs==2);
- args[3]="preserve-host";args[2]="4294968296";ConfigureRuntime(nullptr,nullptr);assert(!last.ok&&configs==2);
+ args[2]="unknown";ConfigureRuntime(nullptr,nullptr);assert(!last.ok&&configs==2);
+ args[2]="preserve-host";args[1]="4294968296";ConfigureRuntime(nullptr,nullptr);assert(!last.ok&&configs==2);
  current.state=4;current.preservesHost=true;current.recoveryState=1;
  GetRuntimeStatus(nullptr,nullptr);assert(encoded.find("\"state\":\"pending\"")!=std::string::npos&&encoded.find("\"generation\":0")!=std::string::npos);
  current.faultSession=17;current.faultLoad=4;GetRuntimeStatus(nullptr,nullptr);
@@ -61,4 +61,4 @@ with tempfile.TemporaryDirectory() as td:
  assert status['faults'][0]['kind']=='session-quarantined'
  assert status['faults'][0]['attribution']=={'state':'known','sessionId':'17','loadGeneration':'4'}
  assert status['faults'][1]['kind']=='process-terminal' and status['faults'][1]['attribution']=={'state':'unknown'}
-print('PASS NAPI 策略透传、截止边界、旧签名和恢复状态')
+print('PASS NAPI 策略透传、截止边界、默认策略和恢复状态')

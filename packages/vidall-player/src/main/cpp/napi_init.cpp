@@ -2180,10 +2180,10 @@ void DeleteSession(NativeSession* session)
 #endif
 napi_value ConfigureRuntime(napi_env env, napi_callback_info info)
 {
-    napi_value args[4] = {nullptr}; size_t argc = 0;
-    std::string root, config, policy = "controlled-app-exit"; int64_t deadline = 0;
-    if (!GetArguments(env, info, 4, args, argc) || argc < 3 || argc > 4 || !ReadString(env,args[0],root) || !ReadString(env,args[1],config) || napi_get_value_int64(env,args[2],&deadline) != napi_ok) return nullptr;
-    if (argc == 4 && !ReadString(env,args[3],policy)) return nullptr;
+    napi_value args[3] = {nullptr}; size_t argc = 0;
+    std::string root, policy = "controlled-app-exit"; int64_t deadline = 0;
+    if (!GetArguments(env, info, 3, args, argc) || argc < 2 || argc > 3 || !ReadString(env,args[0],root) || napi_get_value_int64(env,args[1],&deadline) != napi_ok) return nullptr;
+    if (argc == 3 && !ReadString(env,args[2],policy)) return nullptr;
     std::shared_ptr<vidall::runtime::SessionIsolation> executor;
     try {
         static const auto shared = vidall::runtime::SessionIsolation::Acquire(
@@ -2193,20 +2193,15 @@ napi_value ConfigureRuntime(napi_env env, napi_callback_info info)
         OH_LOG_Print(LOG_APP, LOG_ERROR, LOG_DOMAIN, LOG_TAG, "Runtime executor unavailable");
     }
     const bool available = static_cast<bool>(executor);
-    return QueueNative(env, 0, [root,config,deadline,policy,available]() -> NativeResult {
+    return QueueNative(env, 0, [root,deadline,policy,available]() -> NativeResult {
         if (!available) return {false,0,"NATIVE_PLAYBACK_FAILED"};
         if (deadline < 1000 || deadline > 10000) return {false,0,"RUNTIME_CONFIG_INVALID"};
         if (policy != "controlled-app-exit" && policy != "preserve-host") return {false,0,"RUNTIME_CONFIG_INVALID"};
-        const char* error = vidall::runtime::Configure(root,config,static_cast<unsigned>(deadline),
+        const char* error = vidall::runtime::Configure(root,static_cast<unsigned>(deadline),
             policy == "preserve-host" ? vidall::runtime::TerminalPolicy::PreserveHost :
                                        vidall::runtime::TerminalPolicy::ControlledAppExit);
         return {error == nullptr, 0, error ? error : "OK"};
     }, false, false, {}, false, {}, executor);
-}
-napi_value RejectRuntimeResources(napi_env env, napi_callback_info)
-{
-    vidall::runtime::RejectResources();
-    return CreateResult(env,{false,0,"RUNTIME_RESOURCE_FAILED"});
 }
 napi_value GetRuntimeStatus(napi_env env, napi_callback_info)
 {
@@ -2683,7 +2678,6 @@ void CleanupSessions(void* context)
 napi_value Init(napi_env env, napi_value exports)
 {
     napi_property_descriptor descriptors[] = {
-        {"rejectRuntimeResources", nullptr, RejectRuntimeResources, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"configureRuntime", nullptr, ConfigureRuntime, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getRuntimeStatus", nullptr, GetRuntimeStatus, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"createSession", nullptr, CreateSession, nullptr, nullptr, nullptr, napi_default, nullptr},

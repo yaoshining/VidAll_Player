@@ -38,7 +38,7 @@ bool preserve=false,recoveryReady=false;
 std::atomic<bool> blockConfigure{false},configureEntered{false},configureDone{false};
 namespace vidall::runtime {
 enum class TerminalPolicy {ControlledAppExit,PreserveHost};
-const char* Configure(const std::string&,const std::string&,unsigned,TerminalPolicy){configureEntered=true;while(blockConfigure)std::this_thread::yield();configureDone=true;return nullptr;}
+const char* Configure(const std::string&,unsigned,TerminalPolicy){configureEntered=true;while(blockConfigure)std::this_thread::yield();configureDone=true;return nullptr;}
 struct Status{int state;};Status Snapshot(){return {terminal?4:configured?2:0};}
 const char* AdmissionError(bool recovery=false){if(terminal&&preserve&&recovery)return recoveryReady?nullptr:"PLAYER_RECOVERY_PENDING";return terminal?"PLAYER_TERMINAL":configured?nullptr:"RUNTIME_NOT_READY";}
 std::uint64_t CaptureGeneration(){return terminal?(preserve&&recoveryReady?2:0):configured?1:0;}
@@ -137,7 +137,7 @@ else if(mode=="cleanup-plain-retained" || mode=="cleanup-plain-terminal"){
  waitDestruction();if(destructs!=1||releases!=1)return 1;
 }
 else if(mode=="configure-timeout"){
- arguments={"/app","config","1000","preserve-host"};blockConfigure=true;
+ arguments={"/app","1000","preserve-host"};blockConfigure=true;
  auto before=std::chrono::steady_clock::now();ConfigureRuntime(nullptr,nullptr);run();
  auto elapsed=std::chrono::steady_clock::now()-before;
  if(last.ok||std::string(last.code)!="NATIVE_WORK_TIMEOUT"||!configureEntered||configureDone||

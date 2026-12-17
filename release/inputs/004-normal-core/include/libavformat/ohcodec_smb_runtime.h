@@ -8,9 +8,8 @@ struct ohcodec_smb_runtime_v1 {
     size_t struct_size;
     const char *config_file, *state_root, *cache_root, *resource_root;
 };
-/* Call before any SMB context is created. 0 succeeds, -1 sets errno.
- * Strings are copied. Caller owns the files/directories for process lifetime.
- * No reset, directory creation or environment mutation is performed. */
+/* ABI compatibility only: validates struct_size but ignores the paths.
+ * No SMB protocol is available in this FFmpeg build. */
 int ohcodec_smb_runtime_configure_v1(const struct ohcodec_smb_runtime_v1 *);
 #ifdef __cplusplus
 }

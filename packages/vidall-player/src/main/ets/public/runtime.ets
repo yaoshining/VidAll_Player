@@ -1,5 +1,4 @@
 import { common } from '@kit.AbilityKit';
-import { util } from '@kit.ArkTS';
 import nativeSession, { NativeSessionResult } from 'libvidall_player_native.so';
 
 export interface PlayerRuntimeOptions {
@@ -155,11 +154,7 @@ export function initializePlayerRuntime(context: common.Context, options: Player
   configuration = key;
   preserveHost = options.terminalPolicy === 'preserve-host';
   pending = (async (): Promise<PlayerRuntimeStatus> => {
-    let resource: Uint8Array;
-    try { resource = await context.resourceManager.getRawFileContent('vidall-runtime/smb.conf'); }
-    catch (_) { nativeSession.rejectRuntimeResources(); throw new Error('RUNTIME_RESOURCE_FAILED'); }
-    const text = new util.TextDecoder('utf-8').decodeToString(resource);
-    const result: NativeSessionResult = await nativeSession.configureRuntime(context.filesDir, text, options.deadlineMs, options.terminalPolicy);
+    const result: NativeSessionResult = await nativeSession.configureRuntime(context.filesDir, options.deadlineMs, options.terminalPolicy);
     if (!result.ok) throw new Error(result.code);
     assertPlayerRuntimeReady();
     if (timer < 0) timer = setInterval(() => { getPlayerRuntimeStatus(); }, 50);

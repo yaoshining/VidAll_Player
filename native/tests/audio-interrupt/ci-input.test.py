@@ -94,7 +94,7 @@ class AudioInputTests(unittest.TestCase):
         # pull_request 与 push(main) 都须触发，测试锁由 native/tests/** 覆盖。
         for path in ('native/patches/phase30/**','native/mpv/**','native/tests/**',
                      'native/scripts/prepare-audio-ci-input.py',
-                     'release/inputs/004-normal-core/provenance/host-recovery-input.json',
+                     'release/inputs/phase30-host-recovery/host-recovery-input.json',
                      'release/inputs/004-normal-core/arm64-v8a/libmpv.so'):
             self.assertEqual(workflow.count("      - '"+path+"'"),2,path)
 

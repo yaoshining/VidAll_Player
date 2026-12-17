@@ -87,7 +87,7 @@ def smb_abi(root,bridge,native,work,rows,env,abi):
  exports={line.split()[0] for line in command('smb2-exports','llvm-nm','-D','--defined-only','--format=posix').splitlines() if line.strip()}
  imports=set(abi['allUndefined']);smb_imports={s for s in imports if s.startswith('vidall_smb2_')}
  if (name not in abi['needed'] or 'libsmb2.so' in abi['needed'] or 'mpv_stream_cb_add_ro' not in imports or
-     any(s.startswith('smb2_') for s in imports) or not smb_imports or smb_imports!=exports or
+     any(s.startswith(('smb2_', 'ohcodec_smb_runtime_configure_v1')) for s in imports) or not smb_imports or smb_imports!=exports or
      re.findall(r'Library soname: \[([^\]]+)\]',dynamic)!=[name] or
      not set(re.findall(r'Shared library: \[([^\]]+)\]',dynamic)) <= {'libc.so','libm.so','libdl.so'} or
      re.search(r'\((RPATH|RUNPATH)\)',dynamic)):
@@ -134,7 +134,7 @@ def execute(root,out,studio,wrapper,common,env,timeout=1200):
   lock=json.loads(toolchain_lock_path().read_text());studio=studio.resolve();native=studio/'Contents/sdk/default/openharmony/native';node=studio/'Contents/tools/node/bin/node'
   identity=preflight(studio,wrapper,common,lock,platform.machine());TARGET.sdk_identity(native,lock['native'])
   result['toolchain']=identity;result['lockSHA256']=sha(toolchain_lock_path())
-  child={**child_environment(env,node,studio,out),'LLVM_NM':str(native/'llvm/bin/llvm-nm')}
+  child={**child_environment(env,node,studio,out),'LLVM_NM':str(native/'llvm/bin/llvm-nm'),'LLVM_READELF':str(native/'llvm/bin/llvm-readelf')}
   result['environmentIsolation']={'hvigorHomeIsolated':child['HVIGOR_USER_HOME']==str(out.resolve()/'hvigor-home'),'userHomePreserved':child.get('HOME')==env.get('HOME')}
   if Path(shutil.which('node',path=child['PATH']) or '').resolve()!=node.resolve():raise ValueError('子进程PATH选择非锁定Node')
   def cli(name,args):return TARGET.command(name,[node,wrapper,*args],root,child,work,rows,timeout)

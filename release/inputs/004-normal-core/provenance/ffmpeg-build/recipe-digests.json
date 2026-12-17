@@ -1,0 +1,6 @@
+{
+  "build.py": "2163dbf6e53d05897054bb5fc28af9e14600917056a0b0ee05110722f4bc4f45",
+  "build-libsmbclient.sh": "b350bc1e29d5fe44f65b8cc1d4dc1e351843caf6c648a093f21dce7136e41236",
+  "dependency-sources.lock.json": "70912366853b2948affd3faeaaa862e9ce0b2de25f00494adb236d61d0ca8e47",
+  "phase28/source/ffmpeg.patch": "79be2cb1fc52e48cd3edf1d426d66945f1c10c3e8b3f40e149074021260f2570"
+}

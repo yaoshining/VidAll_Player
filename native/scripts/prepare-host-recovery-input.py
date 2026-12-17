@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
-LOCK = ROOT/'release/inputs/004-normal-core/provenance/host-recovery-input.json'
+LOCK = ROOT/'release/inputs/phase30-host-recovery/host-recovery-input.json'
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 def relative(value):

@@ -1,0 +1,827 @@
+[
+  {
+    "path": "bin/asn1Coding",
+    "size": 144104,
+    "sha256": "429966e9d6a34e275207ece0045d73297767b4b95169f94eceaf5056a0e12281"
+  },
+  {
+    "path": "bin/asn1Decoding",
+    "size": 147408,
+    "sha256": "9703eb701ee51d9da2ab52a1347b0e6f45dd8d4cf2740cf0297abdf535ccc45a"
+  },
+  {
+    "path": "bin/asn1Parser",
+    "size": 142016,
+    "sha256": "90653cb956f9ebd9efec364fcd78e8f1a57a59bfbe270997af19a87c3190c05c"
+  },
+  {
+    "path": "bin/nettle-hash",
+    "size": 343744,
+    "sha256": "ca7b7e6d15c8d5c17d5ec6d3faafa8935aceb954f35a1ae3f29a5f167c42519a"
+  },
+  {
+    "path": "bin/nettle-lfib-stream",
+    "size": 21280,
+    "sha256": "df0fe69069078a3bff67481195e068fcc5b5a63a9e14caa6e0bd4b55181555c3"
+  },
+  {
+    "path": "bin/nettle-pbkdf2",
+    "size": 155328,
+    "sha256": "1758f48288acf24760e4d97c550986af9753d77d9e9a43ce0a9d21e30426915d"
+  },
+  {
+    "path": "bin/pkcs1-conv",
+    "size": 300112,
+    "sha256": "38d855481a7a561c6a553a88182d46669c88d72e1d11b10801ad978bfe40b526"
+  },
+  {
+    "path": "bin/sexp-conv",
+    "size": 220216,
+    "sha256": "a294555f8e5905b3340ed8cd480b0e7c02a5bf1c92e20f16331a66c4ef536fc6"
+  },
+  {
+    "path": "include/gmp.h",
+    "size": 84608,
+    "sha256": "cc327ddeb8deaf45c3b1513884b977ac6b340abf5b48788f7339ee160fb6d17f"
+  },
+  {
+    "path": "include/gnutls/abstract.h",
+    "size": 26277,
+    "sha256": "3854e085de5fe83991173648c3d114f238d05483a4b4d38c688a1bd7fb9828c0"
+  },
+  {
+    "path": "include/gnutls/compat.h",
+    "size": 9237,
+    "sha256": "74514d5dcfdd40598d5c2c63c1d4afa1bfcc7acac745c0fdb493886ff709c0b1"
+  },
+  {
+    "path": "include/gnutls/crypto.h",
+    "size": 11976,
+    "sha256": "7ff7c90b487905003c06353dcd41953a52c1dd8d7e85b9178785ed13ce422308"
+  },
+  {
+    "path": "include/gnutls/dtls.h",
+    "size": 2698,
+    "sha256": "e2ce062cf599dc13d9be1907d2908294065fd75bcf819dae5ad8456da9f98758"
+  },
+  {
+    "path": "include/gnutls/gnutls.h",
+    "size": 145531,
+    "sha256": "a208966d5437c271beb1547e6fcc0e42ff21ce01f6fbf5f1de8edcf4cfbce1ca"
+  },
+  {
+    "path": "include/gnutls/ocsp.h",
+    "size": 10123,
+    "sha256": "8adaadbfd8f8482978c12ffdeda2c14220a7386e700a7ed055cd963f9e75c0c8"
+  },
+  {
+    "path": "include/gnutls/openpgp.h",
+    "size": 14123,
+    "sha256": "2e700674ddba6081c649de8e6c7c4a4cacd45f4afef05d8a4d0209f6b0f78de8"
+  },
+  {
+    "path": "include/gnutls/pkcs11.h",
+    "size": 20876,
+    "sha256": "d54259907abc1920b74c42fafb210c3eb0d72bbddbdc34b0c2eeb007dbfa2a65"
+  },
+  {
+    "path": "include/gnutls/pkcs12.h",
+    "size": 5385,
+    "sha256": "726d1dadab84994043bc50c792f1764a306866885952ab070a815c45e8ded0e1"
+  },
+  {
+    "path": "include/gnutls/pkcs7.h",
+    "size": 5437,
+    "sha256": "9cb5c52b9fa16436e07159a18666c0f0334c705ee0f9606993e77501a165b667"
+  },
+  {
+    "path": "include/gnutls/self-test.h",
+    "size": 1552,
+    "sha256": "52edb58a874ebb7c78f06a4fe9a358b76050604584fc459c76780102889a42b0"
+  },
+  {
+    "path": "include/gnutls/socket.h",
+    "size": 1259,
+    "sha256": "a511b4dbbb7d415c7a87c2740dd16098acc0bb0c2ab2c7200a0a6a3a92cb9a25"
+  },
+  {
+    "path": "include/gnutls/system-keys.h",
+    "size": 1838,
+    "sha256": "d958661473709961933ceb52a1ef10921f04c809cc3151a18ecf4a5e76c9f310"
+  },
+  {
+    "path": "include/gnutls/tpm.h",
+    "size": 2223,
+    "sha256": "c2994177ad7cc5b45d5ff6f7972e7751fe58425e37737dbafbf248e8c744bc23"
+  },
+  {
+    "path": "include/gnutls/urls.h",
+    "size": 2440,
+    "sha256": "5d23fc23e7582cf32872c575f25dd9579d889261dd910f939277579e648c0a24"
+  },
+  {
+    "path": "include/gnutls/x509-ext.h",
+    "size": 8555,
+    "sha256": "5ffeae33b6cbd6da539a470787505cc37babb82477f1d55cd31926e0a6252d3c"
+  },
+  {
+    "path": "include/gnutls/x509.h",
+    "size": 63473,
+    "sha256": "472bd24f5d03715bc6d52852112bcafdcee06ed1c0ffc72aa2f0da292b9dfb5a"
+  },
+  {
+    "path": "include/libtasn1.h",
+    "size": 18101,
+    "sha256": "8493490c766056959470f54241fae531d68f390eafc2316f33a2117a05a24c82"
+  },
+  {
+    "path": "include/nettle/aes.h",
+    "size": 5221,
+    "sha256": "bc71d108394bf92a711a241f8bc69d9ee36d2b9810b6084f5475d1de620d960c"
+  },
+  {
+    "path": "include/nettle/arcfour.h",
+    "size": 1960,
+    "sha256": "5c770d26d23f2925086c809ab384e1a7e0bf3e57f4967d55bfcf081fab0368b0"
+  },
+  {
+    "path": "include/nettle/arctwo.h",
+    "size": 3013,
+    "sha256": "4f266529b2ac20c843d4c463aec035efb0269b22f0e3fc291a812160b045ff4f"
+  },
+  {
+    "path": "include/nettle/asn1.h",
+    "size": 4217,
+    "sha256": "c18dc28e2c89f79c07c706d3b1b5e8a27f0d4c5ec0efac53835526ee5d73abe2"
+  },
+  {
+    "path": "include/nettle/balloon.h",
+    "size": 3071,
+    "sha256": "708418f993b522f6663fe4eec7c2d638a2f34b6e8b6b677580031f33b433a962"
+  },
+  {
+    "path": "include/nettle/base16.h",
+    "size": 3097,
+    "sha256": "e061c93f76b002661fd4599869b3ae7452ede39ff48ca1843cf601fb41f2dd93"
+  },
+  {
+    "path": "include/nettle/base64.h",
+    "size": 5342,
+    "sha256": "b3463c83c0940d654b7fcdb453f0b46b5c8ed9cd6ac30a9e8b48024090b0a594"
+  },
+  {
+    "path": "include/nettle/bignum.h",
+    "size": 3331,
+    "sha256": "54ba51d57768bf53861a9fce86d9064d1675d6e18f20ed02299c0e1276acd243"
+  },
+  {
+    "path": "include/nettle/blowfish.h",
+    "size": 3063,
+    "sha256": "090750fb750e8b226a5764727ec92f170f304d1cd51b31eee5ba664091863541"
+  },
+  {
+    "path": "include/nettle/buffer.h",
+    "size": 2760,
+    "sha256": "a9a82aa50b0bedb47686d72f639a8d5e5e056f3659785a63433d884c79620a61"
+  },
+  {
+    "path": "include/nettle/camellia.h",
+    "size": 4252,
+    "sha256": "93e64783568a8c66d807785ed4d93d8d9637b28168afabbc2b3eb40b288480e8"
+  },
+  {
+    "path": "include/nettle/cast128.h",
+    "size": 2218,
+    "sha256": "0c9844236752c644fe3f870a5d9b18397c8cb03cb54ec9714be918c16ac89278"
+  },
+  {
+    "path": "include/nettle/cbc.h",
+    "size": 2965,
+    "sha256": "8ebe43c9fda756ced830e07cce163250dea96b8bfc5e75b7407189e5e3a31625"
+  },
+  {
+    "path": "include/nettle/ccm.h",
+    "size": 9775,
+    "sha256": "a8c611c49030441b849238845969d0a457e62b3c1b825d0de95002a97a064fe1"
+  },
+  {
+    "path": "include/nettle/cfb.h",
+    "size": 3495,
+    "sha256": "f4c8f046c0b8f85fa3a2e2263c92caf45bbd150f05527f5873674b51a64d9f3d"
+  },
+  {
+    "path": "include/nettle/chacha-poly1305.h",
+    "size": 2841,
+    "sha256": "be105a7c9294ec61afdebba0732a686bc1c7c2dff50309cf002b6e4fc9b4d5d5"
+  },
+  {
+    "path": "include/nettle/chacha.h",
+    "size": 2839,
+    "sha256": "d45d5f0087b7ea782fe986968c6a60d77e4cda21b876cf94c5c861ef949c3c86"
+  },
+  {
+    "path": "include/nettle/cmac.h",
+    "size": 6730,
+    "sha256": "e9dca7073be02fc557b1de8bd0728431f2dc81d19e5601e79b684b6f4846e6a8"
+  },
+  {
+    "path": "include/nettle/ctr.h",
+    "size": 1960,
+    "sha256": "fbc508d64a6d86fc804e12870d586641b5734834a94b0bc05f598d45480756c8"
+  },
+  {
+    "path": "include/nettle/curve25519.h",
+    "size": 1569,
+    "sha256": "e538cde50433b684782a74de44ba6f1725da1d8d6edf3bd442de21eac19adec6"
+  },
+  {
+    "path": "include/nettle/curve448.h",
+    "size": 1485,
+    "sha256": "fab160b9d84c1675cd99ca5ff3bf2df3c74c3e4ec8e06a5f15a88bda67077ace"
+  },
+  {
+    "path": "include/nettle/des.h",
+    "size": 2922,
+    "sha256": "879e6452a7ec997ad01688c122e6ec0fae489df64cea1a4a518d67d307e1b880"
+  },
+  {
+    "path": "include/nettle/dsa-compat.h",
+    "size": 5263,
+    "sha256": "6712bf45cff07d12ff9e797b284c898d67e4ccaa674026610bacb5bce0c834c2"
+  },
+  {
+    "path": "include/nettle/dsa.h",
+    "size": 5639,
+    "sha256": "eb757c014c62cb8bb40c4d69f68be536fce3e437e3d0d47ee942502d9e967b52"
+  },
+  {
+    "path": "include/nettle/eax.h",
+    "size": 5752,
+    "sha256": "9bc741f045a07a6d6a2e7b5bca36128cead2ae03585afec5fdcae5b6a1034daf"
+  },
+  {
+    "path": "include/nettle/ecc-curve.h",
+    "size": 1916,
+    "sha256": "b2a4a107ac04a9b0472186f9f7e77fe62bccc2c499eacdfe6b8f80f2ab79a3e0"
+  },
+  {
+    "path": "include/nettle/ecc.h",
+    "size": 4794,
+    "sha256": "7f80a92eae458bf1129fa7272f1804a488867ddba9f20b7fa9c88c4d7037934f"
+  },
+  {
+    "path": "include/nettle/ecdsa.h",
+    "size": 2893,
+    "sha256": "030e8bfa2082bb641771bf2d231525d2cda983de5f605889f790f458880cba9a"
+  },
+  {
+    "path": "include/nettle/eddsa.h",
+    "size": 2486,
+    "sha256": "1a6f5c04ed744d7a1e10b327d10382f091e3fd69dfaa0731089d07a4cc62d811"
+  },
+  {
+    "path": "include/nettle/gcm.h",
+    "size": 11630,
+    "sha256": "e34e86b47d66b80fb1bd2e51e22da520da9ea4e7f6bc9fdd92753ae61f603e6b"
+  },
+  {
+    "path": "include/nettle/gostdsa.h",
+    "size": 3042,
+    "sha256": "54132ac34279c1c1b869e06304da0bc95c6759f3280669752da2c2e56ab80c1e"
+  },
+  {
+    "path": "include/nettle/gosthash94.h",
+    "size": 3897,
+    "sha256": "8f50d6c92ed90e5f44762f10122e265d88247ff0137b0a4393c54b2f3f7b5025"
+  },
+  {
+    "path": "include/nettle/hkdf.h",
+    "size": 1774,
+    "sha256": "908555fdae5cd4cd0323abe8147cdcf2df68b6014bc58db7bddbd2c336635797"
+  },
+  {
+    "path": "include/nettle/hmac.h",
+    "size": 8539,
+    "sha256": "232424ca901861bf80155532c38e9c70247012e46ce4f6b00019bacdd44d56c3"
+  },
+  {
+    "path": "include/nettle/knuth-lfib.h",
+    "size": 2214,
+    "sha256": "34fb346030c568a182d4593bce236b47523d0141a4c25123f68ee5b1b106e191"
+  },
+  {
+    "path": "include/nettle/macros.h",
+    "size": 7309,
+    "sha256": "faa0a6c8ad612581fdc6fcd86157c70a1d022b27fb360ac6b7bdf225a6f2e835"
+  },
+  {
+    "path": "include/nettle/md2.h",
+    "size": 1893,
+    "sha256": "896445c24a53ee87ef413c5119d5c5b47475d1b01cf6eb755cbecf1b9b6da3cc"
+  },
+  {
+    "path": "include/nettle/md4.h",
+    "size": 2009,
+    "sha256": "433642a6b67b9ee6d908c61749ab53220ecf239d7d20c075bda85408ea2974a9"
+  },
+  {
+    "path": "include/nettle/md5-compat.h",
+    "size": 1585,
+    "sha256": "9671142df4f658aafeb665dba598ab2c28daeafa4b404efd16f9a270253bc50d"
+  },
+  {
+    "path": "include/nettle/md5.h",
+    "size": 2325,
+    "sha256": "b98eadd01faa288cd67b24908fbb5dbb269b1dab8467bd2d83ae29364add8936"
+  },
+  {
+    "path": "include/nettle/memops.h",
+    "size": 1528,
+    "sha256": "3db0e3fd7efd64e4e61da79ac60d9dc13263322097995695a04079f74b7d2d68"
+  },
+  {
+    "path": "include/nettle/memxor.h",
+    "size": 415,
+    "sha256": "e5f50e687f42d1176aa685818981d632780098df79e3a26f927b3f72efdc22f0"
+  },
+  {
+    "path": "include/nettle/nettle-meta.h",
+    "size": 9331,
+    "sha256": "0926c5d886bd0cdf47ef0a060a4cd19c9ba681a29a724e1d5cde0d91e35804eb"
+  },
+  {
+    "path": "include/nettle/nettle-types.h",
+    "size": 3635,
+    "sha256": "94fbd0d196da3856f9a02f471efee53425dace7edf2ccc96b2fc394afc0ed013"
+  },
+  {
+    "path": "include/nettle/nist-keywrap.h",
+    "size": 2993,
+    "sha256": "57d849025e2146007f437e97db46d9be67be66d33621beeeb9fae2107c214937"
+  },
+  {
+    "path": "include/nettle/ocb.h",
+    "size": 6067,
+    "sha256": "c00cf9426f055d32fee051355cf52b928ee05b90f398da9489b06c81efecb7ff"
+  },
+  {
+    "path": "include/nettle/pbkdf2.h",
+    "size": 3141,
+    "sha256": "2d722d2c63ec99875f69e62ee38bf01ca9a8996631d51876d75001062e012cf9"
+  },
+  {
+    "path": "include/nettle/pgp.h",
+    "size": 6337,
+    "sha256": "187afbaaf88b81016e1365adb5685c236b19e3af5d3c35e32da580fdd463331b"
+  },
+  {
+    "path": "include/nettle/pkcs1.h",
+    "size": 3062,
+    "sha256": "7fe5e7bd6bf6ca2379c82005de28169927a40827a246975d3db3f5c133390f9d"
+  },
+  {
+    "path": "include/nettle/poly1305.h",
+    "size": 3105,
+    "sha256": "1a4ff5eccc23da86164666cf6d2b08ddc16aba9373e0bad8e28973401cba6965"
+  },
+  {
+    "path": "include/nettle/pss-mgf1.h",
+    "size": 1481,
+    "sha256": "4579ab2bc313e69079cc89f4b5f6a66aa3ad9bc627632299398a485b4ef1115f"
+  },
+  {
+    "path": "include/nettle/pss.h",
+    "size": 1648,
+    "sha256": "1a47eee9b6f0b98568b351bcc85b5bf4dce6cf1c41a1ce27db097e3c24952af3"
+  },
+  {
+    "path": "include/nettle/realloc.h",
+    "size": 1295,
+    "sha256": "4c2a7c5247fcfddedea5bad32bce9adb4b3f317d842c3057481ac5fc645d52bb"
+  },
+  {
+    "path": "include/nettle/ripemd160.h",
+    "size": 2088,
+    "sha256": "49a7a4f4ea29a3b904ceffa415a6bcf341c0acb9f8290df8eec8f6752b41ece0"
+  },
+  {
+    "path": "include/nettle/rsa.h",
+    "size": 16409,
+    "sha256": "99022a9a979956bcb670d03826c67f9da7b7e6f887fdd9621ca9e7a8066dde2d"
+  },
+  {
+    "path": "include/nettle/salsa20.h",
+    "size": 2863,
+    "sha256": "a025e8f7c8da851cceeb22a40eb1c04d00e9e9e38cf41df85183ab91cc757c7e"
+  },
+  {
+    "path": "include/nettle/serpent.h",
+    "size": 3015,
+    "sha256": "25cc956eb037d6ad22ba2e3dfa19febc0a1606e4086adac2d6d1e01e4f93c723"
+  },
+  {
+    "path": "include/nettle/sexp.h",
+    "size": 5974,
+    "sha256": "0b01b2ae50f9d8eb8befd9c3e8d994c1dd29f53d329912adbb6871c0a381b75a"
+  },
+  {
+    "path": "include/nettle/sha.h",
+    "size": 1300,
+    "sha256": "1b22ed7bade0f944edfb8ba227e8b674d2a0175a45ddb2db177677c50ff1d2d8"
+  },
+  {
+    "path": "include/nettle/sha1.h",
+    "size": 2425,
+    "sha256": "b2a767fc2df89b9dc783f8be57b82310b19153121cc89a3a9fb0b78e931d7e48"
+  },
+  {
+    "path": "include/nettle/sha2.h",
+    "size": 5156,
+    "sha256": "74ed79ebef787eeaeaebec1c9bbe8d3100ddfa4940d7c0cf8047d4e286232635"
+  },
+  {
+    "path": "include/nettle/sha3.h",
+    "size": 4545,
+    "sha256": "99b54ab432360e37d698a98dda111deecaa394463468e1cef8b128e5b48a6e18"
+  },
+  {
+    "path": "include/nettle/siv-cmac.h",
+    "size": 4356,
+    "sha256": "6d0e1bc4b3d1f9bb03732be1a63de6f0cf6b8237f70b708b5de4ca361acc5d0e"
+  },
+  {
+    "path": "include/nettle/siv-gcm.h",
+    "size": 3430,
+    "sha256": "871e66654f14a2b00a7cf858d819021072d179c96ab2e14bc749078e9b0dd3c6"
+  },
+  {
+    "path": "include/nettle/sm3.h",
+    "size": 1970,
+    "sha256": "8aac70f2042f65fa2add745ad3581d86fda9f84255d31b44af2e907851b375d4"
+  },
+  {
+    "path": "include/nettle/sm4.h",
+    "size": 1736,
+    "sha256": "f2a3b9452e16c21a8b199c695f6cfc68fa5d6f8e7b075d72db62cdb5432009d8"
+  },
+  {
+    "path": "include/nettle/streebog.h",
+    "size": 2659,
+    "sha256": "2a94aa579113cd9220ea08b7321b36f22b379ca9b57a816ea5c489158731cdde"
+  },
+  {
+    "path": "include/nettle/twofish.h",
+    "size": 2717,
+    "sha256": "4e1d9f28d1cfe916fc5ff3d40148d689495405af78885586b6fefe20498885c4"
+  },
+  {
+    "path": "include/nettle/umac.h",
+    "size": 5584,
+    "sha256": "969f61cb628cb69c87d71069df9db205dde6a5203b079bbc20ca6ce7494b44a4"
+  },
+  {
+    "path": "include/nettle/version.h",
+    "size": 1655,
+    "sha256": "bc6c35653fd240b47f8adbdfced3d337c3154489151fd736c4af73eb9c77296d"
+  },
+  {
+    "path": "include/nettle/xts.h",
+    "size": 3983,
+    "sha256": "d86660f860aa9387192b9c2174f679531717c27d4b1c18366ac8be65a8cd06ea"
+  },
+  {
+    "path": "include/nettle/yarrow.h",
+    "size": 3684,
+    "sha256": "326d2f27f0997b621b25e775ed93403da8703d46d5dfc9a3bf0a71bc84c6f611"
+  },
+  {
+    "path": "include/zconf.h",
+    "size": 16464,
+    "sha256": "44e543ff4514c7a9a01d648019c2c9a81d1105cbfa3c77f1faf6cd86eafa8abd"
+  },
+  {
+    "path": "include/zlib.h",
+    "size": 96829,
+    "sha256": "8a5579af72ea4f427ff00a4150f0ccb3fc5c1e4379f726e101133b1ab9fc600c"
+  },
+  {
+    "path": "lib/libgmp.a",
+    "size": 1529154,
+    "sha256": "1175fb2010e6cb266c1f8ec8b55a4671e180f2717b0820976090b43affe69809"
+  },
+  {
+    "path": "lib/libgmp.la",
+    "size": 1073,
+    "sha256": "12edab7b4f08b96ccb79329624d062adf0ba3a45efa324772441faa1ab9eb74d"
+  },
+  {
+    "path": "lib/libgnutls.a",
+    "size": 5440788,
+    "sha256": "cba6d36183787a01d3ba5dda1f1dfc7934d63a270319011158b913402a528a3a"
+  },
+  {
+    "path": "lib/libgnutls.la",
+    "size": 1580,
+    "sha256": "08be9bf8bca118bb56926af98d852827c39f0db0ab1946872537833c809c5bdc"
+  },
+  {
+    "path": "lib/libhogweed.a",
+    "size": 1404388,
+    "sha256": "2a9500ac4812e870b897e76acb3c9cadf39c251bf8f062c3ca5ecaa66569709c"
+  },
+  {
+    "path": "lib/libnettle.a",
+    "size": 1998414,
+    "sha256": "24bbb51b0f54fb61b847c18997755b5a4eb0b43d9cedff5942655ba9f57aa8a9"
+  },
+  {
+    "path": "lib/libtasn1.a",
+    "size": 171566,
+    "sha256": "09000b0a6a74c16c870acbd8f338983f9a21fc98ab0296b07cb073eefb004f25"
+  },
+  {
+    "path": "lib/libtasn1.la",
+    "size": 1095,
+    "sha256": "98eb4cfb59929c14a5a7e5d38a8d62578641ace48fb30b8df3f1f85c398147f3"
+  },
+  {
+    "path": "lib/libz.a",
+    "size": 180956,
+    "sha256": "d05f2545b918a77230c8beeeb76acb334472fa5b272a6a9e3288c732e4de41df"
+  },
+  {
+    "path": "lib/pkgconfig/gmp.pc",
+    "size": 259,
+    "sha256": "c004b1c96f2a07cf133322222ca8660408da2d3d67ed8f4bb99736e2f0de14eb"
+  },
+  {
+    "path": "lib/pkgconfig/gnutls.pc",
+    "size": 773,
+    "sha256": "c0e4761b744b56329f29c843b5bc7ee6f23cc46ee09cc6a60ebae56fb49cd64c"
+  },
+  {
+    "path": "lib/pkgconfig/hogweed.pc",
+    "size": 549,
+    "sha256": "70df71d16d83a3f747bb6bec3888c1ed39032be407cf66535b91d13593cabcc8"
+  },
+  {
+    "path": "lib/pkgconfig/libtasn1.pc",
+    "size": 1113,
+    "sha256": "dc4e23673cd4d2ec2b03679b239836cd37a713ecac1fe73ec3d8aeb7ecdeadf4"
+  },
+  {
+    "path": "lib/pkgconfig/nettle.pc",
+    "size": 303,
+    "sha256": "d7391802c49d5cd304bd8ed5ec54b298d6e6fda8cbb95152567738348a4fe546"
+  },
+  {
+    "path": "lib/pkgconfig/zlib.pc",
+    "size": 266,
+    "sha256": "382ffe569ba9d8c986e827222fd8c818dde80fe7002c55e6780ff020c1441e51"
+  },
+  {
+    "path": "share/info/gmp.info",
+    "size": 5932,
+    "sha256": "fa17f953f39ccd59a529dc343ab450825ea858d63116039c60223042072721b8"
+  },
+  {
+    "path": "share/info/gmp.info-1",
+    "size": 300383,
+    "sha256": "ed759b294f9da8a59146b308774484c59203fc6f20f14a4235644b370e434d63"
+  },
+  {
+    "path": "share/info/gmp.info-2",
+    "size": 223745,
+    "sha256": "f4839a2f350914b08877a2cea3d9a9486a2832ed1ad98bfea08e8d8d2d25944f"
+  },
+  {
+    "path": "share/info/libtasn1.info",
+    "size": 83654,
+    "sha256": "8b752f0e3438291190edafe9f8fe80d58dbd706221dbd108dc06ce295cf8799c"
+  },
+  {
+    "path": "share/man/man1/asn1Coding.1",
+    "size": 1451,
+    "sha256": "58a90919c885f21b343d1fad2e60fdadbcdde72196c4e0200129cc6c8844e5bb"
+  },
+  {
+    "path": "share/man/man1/asn1Decoding.1",
+    "size": 1518,
+    "sha256": "25b7c30a7f46623bff718a25635b9d07410c96d8e8c40fffcf963db961c8f06b"
+  },
+  {
+    "path": "share/man/man1/asn1Parser.1",
+    "size": 1509,
+    "sha256": "59a8f86900a59e49904c4d34dc69b339c76ac872bff1f3207d619da454574392"
+  },
+  {
+    "path": "share/man/man3/asn1_array2tree.3",
+    "size": 1683,
+    "sha256": "7a38401c940e888d7ee66f50afb4b19af3445472115479779f326f02cc4387af"
+  },
+  {
+    "path": "share/man/man3/asn1_bit_der.3",
+    "size": 1607,
+    "sha256": "68450e409152e9caccdadb0400c24336ef304d95b0327bd726a32c83cb4ba87f"
+  },
+  {
+    "path": "share/man/man3/asn1_check_version.3",
+    "size": 1441,
+    "sha256": "8c647b243383e0c91f81328d93b7b32badcbf0fa21aaf232c7b5c99fc96e07df"
+  },
+  {
+    "path": "share/man/man3/asn1_copy_node.3",
+    "size": 1349,
+    "sha256": "b21282ece319c1f6098d5f3b404d6ca8d880d0a70ca0aff96622c0e4776ea61e"
+  },
+  {
+    "path": "share/man/man3/asn1_create_element.3",
+    "size": 1483,
+    "sha256": "f64949871395383c406d292419f18d3c1953c335c07ffa1ba7ae956d85cdfa23"
+  },
+  {
+    "path": "share/man/man3/asn1_decode_simple_ber.3",
+    "size": 1636,
+    "sha256": "bc2036c17f2867bf53c49e8c3898693570c53a7003aa9b0f50fc40d83278bd81"
+  },
+  {
+    "path": "share/man/man3/asn1_decode_simple_der.3",
+    "size": 1523,
+    "sha256": "b1f52f52531cc8db62c93bca33288108cd3172a8e91751070cfd487941679675"
+  },
+  {
+    "path": "share/man/man3/asn1_delete_element.3",
+    "size": 1291,
+    "sha256": "66b6a20c3dc51320a9a420a0f3f4b43c77e4cc9318ad424ac28fdd2852e86762"
+  },
+  {
+    "path": "share/man/man3/asn1_delete_structure.3",
+    "size": 1183,
+    "sha256": "9708708e086906f2dda1ac44c4daaf7699b8880ae183520a3ddf55c1cd15c97c"
+  },
+  {
+    "path": "share/man/man3/asn1_delete_structure2.3",
+    "size": 1292,
+    "sha256": "e7122bf2d9db7e182b1c7caeca6d4d2b628f4b0302d5bad7e59b1fc17a61a0c5"
+  },
+  {
+    "path": "share/man/man3/asn1_der_coding.3",
+    "size": 1871,
+    "sha256": "8f9f90193df1fc85e169851059f4bcb7e77f9409977a701874dc1b9d8125e16a"
+  },
+  {
+    "path": "share/man/man3/asn1_der_decoding.3",
+    "size": 1763,
+    "sha256": "ab0cd383be16d6ba9d036990eeb6d24a905ec3f2368ff54244d3070413c0b528"
+  },
+  {
+    "path": "share/man/man3/asn1_der_decoding2.3",
+    "size": 2224,
+    "sha256": "e49b25e12c5418d290e0e26a0324f5b8b6fa8e777dd05cf85987ddfd0b9f267e"
+  },
+  {
+    "path": "share/man/man3/asn1_der_decoding_element.3",
+    "size": 2142,
+    "sha256": "d525546e1d756549e6b9753023821491f28e2182e17363da8f1371806cdaccf7"
+  },
+  {
+    "path": "share/man/man3/asn1_der_decoding_startEnd.3",
+    "size": 2285,
+    "sha256": "945160efba6690ae543738cda162a6433946d5ef5f8a177b4a404326668d8082"
+  },
+  {
+    "path": "share/man/man3/asn1_dup_node.3",
+    "size": 1172,
+    "sha256": "44b7e47af801428011c721fb3081c7b98070d1babaab4ecfcd78f28bd718ad39"
+  },
+  {
+    "path": "share/man/man3/asn1_encode_simple_der.3",
+    "size": 1733,
+    "sha256": "db6be516a0450639fd06c4bcc16d3d4a40aa85538457bd654870771cd31fad77"
+  },
+  {
+    "path": "share/man/man3/asn1_expand_any_defined_by.3",
+    "size": 1601,
+    "sha256": "02aef48ae75f2b369c7a6f52f259b9c1569a30d7d5dcbe9bfb10103c49d9a2d5"
+  },
+  {
+    "path": "share/man/man3/asn1_expand_octet_string.3",
+    "size": 1838,
+    "sha256": "96d794bd7135b90477dd59d558639b8225c9c87800905ea3a9def1637b69dcd6"
+  },
+  {
+    "path": "share/man/man3/asn1_find_node.3",
+    "size": 1415,
+    "sha256": "55981f1d1a37bba53bdc6a576564bf06cc18fa5464864f78ccfc430f1195aba0"
+  },
+  {
+    "path": "share/man/man3/asn1_find_structure_from_oid.3",
+    "size": 1324,
+    "sha256": "aac678de9a02a4820f0bb30e432bc36ab09fa7a5859870dbdcb1faa3645ab4e4"
+  },
+  {
+    "path": "share/man/man3/asn1_get_bit_der.3",
+    "size": 1532,
+    "sha256": "6744089ece8fe599e1fecf88a9d4399a764217dc833feeb3286972e41389889d"
+  },
+  {
+    "path": "share/man/man3/asn1_get_length_ber.3",
+    "size": 1404,
+    "sha256": "128c0d65c9cd79397105fc29f11ae2c7b9b0c112ec1e3b910356dbe0bb9f1973"
+  },
+  {
+    "path": "share/man/man3/asn1_get_length_der.3",
+    "size": 1372,
+    "sha256": "28eb07e7661bf201884789afa5962f2826b992be05ede44543e439d64bf48253"
+  },
+  {
+    "path": "share/man/man3/asn1_get_object_id_der.3",
+    "size": 1527,
+    "sha256": "74b514493d43fd3a7dfb16e2c9a9b99bd3ccff6251da6de67315b92fe10bc9e9"
+  },
+  {
+    "path": "share/man/man3/asn1_get_octet_der.3",
+    "size": 1698,
+    "sha256": "faae020c512f5c3cf995167e27023cd0cd8c8b44b54d1f04d25ac83f24a5edac"
+  },
+  {
+    "path": "share/man/man3/asn1_get_tag_der.3",
+    "size": 1430,
+    "sha256": "2883c3b2654283688b7ee101f40158fbe42da738b9c19832e36abac0baaf29ac"
+  },
+  {
+    "path": "share/man/man3/asn1_length_der.3",
+    "size": 1421,
+    "sha256": "ba876799c01ec44af723b7bbcb947a421378452b42197752475311ec7543ca75"
+  },
+  {
+    "path": "share/man/man3/asn1_number_of_elements.3",
+    "size": 1429,
+    "sha256": "ee380db83f37b4f93e50d2544a115f7586cf65c5875226e92197b84dda827f46"
+  },
+  {
+    "path": "share/man/man3/asn1_object_id_der.3",
+    "size": 1539,
+    "sha256": "88376c147f3ce3f16aae97dc66fdd5eb33cc733b7fbe877674cd576eccfd9b0a"
+  },
+  {
+    "path": "share/man/man3/asn1_octet_der.3",
+    "size": 1619,
+    "sha256": "1cd296de72fdfa9871facf92d0a38b3b9479f86354b421a87a74deb053dc63cd"
+  },
+  {
+    "path": "share/man/man3/asn1_parser2array.3",
+    "size": 2173,
+    "sha256": "f0a413ffc362886fb216976438fb1611261ad47c502d23205f5e0b00e59cc334"
+  },
+  {
+    "path": "share/man/man3/asn1_parser2tree.3",
+    "size": 1863,
+    "sha256": "08ae5f27e4de6653827246aa7f1bb8be33cc41240b541661daf99188c3584c78"
+  },
+  {
+    "path": "share/man/man3/asn1_perror.3",
+    "size": 1123,
+    "sha256": "7204e0758ef9f2562cdd085f28250811b1e758818ee88117a94b5dc54a59c697"
+  },
+  {
+    "path": "share/man/man3/asn1_print_structure.3",
+    "size": 1480,
+    "sha256": "e9ae755db628781a7de4d57d60d4ba10da79276dfdb112a66db59383c65d55b4"
+  },
+  {
+    "path": "share/man/man3/asn1_read_node_value.3",
+    "size": 1214,
+    "sha256": "193be1c42e4be79ea7b94975a52bfc9d43358d3a8521cdc6ad62c58c6ce1f57c"
+  },
+  {
+    "path": "share/man/man3/asn1_read_tag.3",
+    "size": 1543,
+    "sha256": "bf4dbf957ab68f6afe25f5bbf37af40b55ad8e90592e06e127729f35df5b12fc"
+  },
+  {
+    "path": "share/man/man3/asn1_read_value.3",
+    "size": 3621,
+    "sha256": "35ff21f4df0c169ea22854adcf347f08fc7f6285b1a240fcb0102dbc3d85d4c8"
+  },
+  {
+    "path": "share/man/man3/asn1_read_value_type.3",
+    "size": 3741,
+    "sha256": "65906c3954cb836806a4c109e5e258c6f213ae2d1a31d7f49e710188a8c6912b"
+  },
+  {
+    "path": "share/man/man3/asn1_strerror.3",
+    "size": 1216,
+    "sha256": "9e646ca6905adec3c23145f536bff1af660f70da26dcd91ea499ca1864971d87"
+  },
+  {
+    "path": "share/man/man3/asn1_write_value.3",
+    "size": 4647,
+    "sha256": "b17a9f07ccacb0922ffe6460638104f3287391b9c7b556571615504cd9ff9646"
+  },
+  {
+    "path": "share/man/man3/zlib.3",
+    "size": 4476,
+    "sha256": "5aadb3f129c4c7e29f28bb6c5954dea061df3046d0fe3e134aff2ef4a217b1d6"
+  }
+]

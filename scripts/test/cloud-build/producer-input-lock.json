@@ -1,34 +1,91 @@
 {
   "schemaVersion": 1,
-  "acceptedDelivery": "004-normal-core-spec019-sw-render-rotation",
+  "acceptedDelivery": "004-normal-core-no-smb",
   "producerLatestNormalFullCloudRebuildVerified": false,
   "files": {
-    "manifest.json": "11bddff4b1e750878193395a394adbb27840a27b5e7dbdf9abb2c528a46f49e7",
-    "provenance/source-lock.json": "c41946daa448f36fff998113fdd895f8632ef1fcb6ebc8a9204aa17caf0875b0",
-    "provenance/normal-library-binding.json": "d4c37b4e716326f9f385b75090503ba5d0d177d9395ec5eb9f4197fdf7ea4c0e",
-    "provenance/normal-compile-binding.json": "067fa2bbb962f73222f9c1801d2997bc12c15d400cc8aa9f1540e4a4980f44b8",
-    "arm64-v8a/libavfilter.so.11": "82b431c76910f2a826c7679b3cfb9273dd131c1566d06cee1f80818f23c2622c",
-    "arm64-v8a/libavformat.so.62": "106d9d216b11c45fc96c5b0073288ff7f247018a5d9aeced1bfdf612d6f40a37",
-    "arm64-v8a/libswscale.so.9": "f1982cde4d2b6d899f99e38ae4cfb50dcda4859e9912a6b4f18913ebaf9836a0",
-    "arm64-v8a/libavcodec.so.62": "692a946baf97629287c4e23461c243b2080e91a825be11efb4ac4764972bbdd3",
-    "arm64-v8a/libmpv.so": "4e35bcc57b47745e7b94b8912b6ba2cbde50cb055c6a38afb38c3ca6e3e67ee2",
+    "manifest.json": "e23fd26b664b760725ed4d96177502bc49bf1ae50ca7d2db893fe4dc6099f3cb",
+    "SHA256SUMS": "2f818df75d0148dcb0d9c5d6989385fc8a1121c889da363162d0fe98152cbb24",
+    "licenses/index.json": "b9bcbd8c80afc67078a99930bf47df90063a9b562d95dc286c219a691d33f8ec",
+    "arm64-v8a/libavcodec.so.62": "f0a04680508919a3a327cbaa93b2181a7633c4fd8e2ef7a4da3dee823dfcb9f4",
+    "arm64-v8a/libavfilter.so.11": "0160c614897213960ea9e06735076296a6bf4d887562393ae1ebaec0c4250d04",
+    "arm64-v8a/libavformat.so.62": "4a764209ceac8ba9f9f859ac8a5db3dedb785687504329af6c0ad722b0c0fb84",
+    "arm64-v8a/libavutil.so.60": "d74d6fc8a973dfd48c13dcf0329e98d7da6b101ec68f3e3cf72b086c594bbcf3",
     "arm64-v8a/libc++_shared.so": "9b67147034bfc1d2b7b51b97b638713f90bd8ca9cf4acbcdac6cbc6d155f6042",
-    "arm64-v8a/libswresample.so.6": "4244a9e1e2697bd8ec35436148d55d5e8b2c09080c40754cc505a05c5fc52e3b",
-    "arm64-v8a/libavutil.so.60": "ba410532a07b16e018d6d57bc744576b3cfa2e246d4fa028c2adae95205777e2",
-    "provenance/ffmpeg-recovery-sdk.json": "7fd9cc6e5916b0b0b864e0c522e4134795774c1bb8c45e4f331d4788c17f4bbf",
-    "provenance/ffmpeg-recovery-merge.json": "3695ec4419c31999ade8fb947b24b465760f7e62ee54579ea5ee5c1ec9e81b6f",
-    "provenance/ffmpeg-recovery-compatibility.json": "5ef0794dc3bf73464fd0c19252643a1fce21ad62b520a56b5027e7206bd5bd10",
-    "provenance/host-recovery-input.json": "74a79db34446854914d09deda70a6b9e917e1db0c48b3be2b12b26da45529e46",
-    "provenance/host-recovery-static-validation.json": "b51d3d95b063230e1d10000d262661b5f2dc3b34cf8c35a10ff1934579c0df4d",
-    "provenance/host-recovery-input-check.json": "3794923f59563b018e361417660735a15f008036e79eeab4814d81283a3b768c"
+    "arm64-v8a/libmpv.so": "4e35bcc57b47745e7b94b8912b6ba2cbde50cb055c6a38afb38c3ca6e3e67ee2",
+    "arm64-v8a/libswresample.so.6": "314ac185290b1ea10c4757b3fd40e5323092005c657bfdb1f1bcb103fce62a71",
+    "arm64-v8a/libswscale.so.9": "82d12ad8e959a0d0be0eaf9550bed469d166210ded0f584fdf114f14450b1fa1",
+    "provenance/ffmpeg-build/baseline-inputs.json": "0f9aa71be56ab781b5726a260d8b883db89151abdd7a5a468055ac7e99190f23",
+    "provenance/ffmpeg-build/commands.json": "61cfcc14913253e2f80ea4d994b60d3ef472edcee1d3fe741507e8ffb68cabfd",
+    "provenance/ffmpeg-build/config.h": "5c79383333aead1ffee8e2e9aeabe3a59baa092356cf7a1961a3b0eb3f12ed94",
+    "provenance/ffmpeg-build/config_components.h": "e434e2bfd9eb7aad74d7d7bbf0f1c1cf8bf4dbae680b2fca0f69474c2c4fd5dc",
+    "provenance/ffmpeg-build/dependency-inputs.json": "8c8a43c58fead78b42ebae96f769e814f17ef3905140cd85bbe824087a510f64",
+    "provenance/ffmpeg-build/inputs.lock.json": "9bb02046c4039932a85dc5d9f57e8e310baa62742b9e7699ce04e9c571169d9e",
+    "provenance/ffmpeg-build/no-smb-abi.c": "9fc7823e30e503c3738d28ff81e4c366fa7c072a993ad400c93c47e8e0102130",
+    "provenance/ffmpeg-build/protocol_list.c": "cf15d713393fbc56650a4f90b704900d2051ec64f32fdad7e7adba2636bb4329",
+    "provenance/ffmpeg-build/recipe-digests.json": "7fffccca72275e48b456d9775d60001631853e48e3e03a71b01a48fbddc0ddca",
+    "provenance/ffmpeg-build/recover.patch": "55b1966f6d5a819a9f07747f3722bd8dcd39365224219520368e8b2845725293",
+    "provenance/ffmpeg-build/source-inputs.json": "a5df7703f3a18b39424ad594e3dbf5550a19bfb2d3ec3da166d80c5d807af0bd",
+    "provenance/ffmpeg-build/toolchain.json": "1cc16ed998263eae0c14f00c7a89b163cc83f4c95dd17a4e2b95f7bc39fc42b2",
+    "provenance/ffmpeg-recovery-compatibility.json": "d0323293eaa3fe170c1f9ddb2764d529337a93a861c95a2a6b6ae6b3918fbab8",
+    "provenance/ffmpeg-recovery-sdk.json": "1695bec04b410300dc06041e21c41cebdffa54b7a12d6009ce5d8d0ff44cdcd0",
+    "provenance/mpv-build-profile.json": "ea12cca56bb4a48eb1554b74843f91c483b5fd0435b0e7685223e5b1affc6b6d",
+    "provenance/mpv-link-inputs.json": "8fb7d3d529957bd5883c9a152b2f99d8a06f15b524f60a77225645c086c88e6e",
+    "provenance/mpv-script-identity.json": "b6fd48a64f353c106d167bbcff99793cd80d5598801566405aa5c3bff8496090",
+    "provenance/mpv-tools.json": "8d4e23b050d7207fb1c787b314f21442a38beca5c4a8ce8f5de60297b7656947",
+    "provenance/normal-compile-binding.json": "067fa2bbb962f73222f9c1801d2997bc12c15d400cc8aa9f1540e4a4980f44b8",
+    "provenance/sbom.json": "b6e8cacdfdadcb9c7675902efb1fe14904b2c2d1c04c4520936e817ef35f4f70",
+    "provenance/source-lock.json": "a34a03263a9552a1cdc8837b544eb037d9ff49d92b89e48317348b2fb680c811"
   },
   "formalArtifactAllowed": false,
   "acceptanceEvidence": {
-    "productionSourceCommit": "00e5a080b9a4afb5c5395352c78a56cd7d4785c6",
-    "ciRunUrl": "https://github.com/yaoshining/VidAll_Player/actions/runs/44306605463",
-    "ciEvidence": "specs/019-sw-render-rotation/ci-har.json",
-    "deviceEvidence": "specs/019-sw-render-rotation/api19-tv.json",
-    "scope": "本地锁定 ARM64 核心交叉构建，iMac GitHub Actions 封装 HAR，API 19 TV 模拟器软件路径正式入口旋转验收",
-    "ffmpegUpdated": false
+    "producerRepository": "ohos_ijkplayer",
+    "producerCommit": "c26d9c08b1c30618df7a5af30dfc757f1d83e8f6",
+    "archiveSHA256": "3b18bb5f0569f8e86dea36fe27b5145f04b073e729ddbe9e0c0973a79cc782ea",
+    "baselinePlayerCommit": "6613080a8449a4bc61e4c345b96a455dd5e914ce",
+    "baselineLibraries": {
+      "libavfilter.so.11": {
+        "sha256": "82b431c76910f2a826c7679b3cfb9273dd131c1566d06cee1f80818f23c2622c",
+        "size": 3942968,
+        "exportSetSHA256": "77ca209753a550c83c86652f48ae1bc925fe19cd5edd46eeec351e18ae6daadb"
+      },
+      "libavformat.so.62": {
+        "sha256": "106d9d216b11c45fc96c5b0073288ff7f247018a5d9aeced1bfdf612d6f40a37",
+        "size": 19264304,
+        "exportSetSHA256": "71b2cb10ea6e7d0c66b111273cb5c528a087e43520ab77f431b11c27b1d7ec93"
+      },
+      "libswscale.so.9": {
+        "sha256": "f1982cde4d2b6d899f99e38ae4cfb50dcda4859e9912a6b4f18913ebaf9836a0",
+        "size": 738672,
+        "exportSetSHA256": "e08a8bbe87b2a2ecdd4e0bc9e76460dfd550a0c7d72a88269e1c28a0c7ecdb17"
+      },
+      "libavcodec.so.62": {
+        "sha256": "692a946baf97629287c4e23461c243b2080e91a825be11efb4ac4764972bbdd3",
+        "size": 12305456,
+        "exportSetSHA256": "dc591690ef7cb639a4c132be73be01bdc65560dcbfbaff525d2b678d8a22fa06"
+      },
+      "libmpv.so": {
+        "sha256": "4e35bcc57b47745e7b94b8912b6ba2cbde50cb055c6a38afb38c3ca6e3e67ee2",
+        "size": 15724952,
+        "exportSetSHA256": "a3816421901648e078bf413855907d624ddc2222657c2014a2a7e07a59252575"
+      },
+      "libc++_shared.so": {
+        "sha256": "9b67147034bfc1d2b7b51b97b638713f90bd8ca9cf4acbcdac6cbc6d155f6042",
+        "size": 1262504,
+        "exportSetSHA256": "0e5e79932d88545f86bef175a0c21a3308556e5d61833a8840146bae30a5de05"
+      },
+      "libswresample.so.6": {
+        "sha256": "4244a9e1e2697bd8ec35436148d55d5e8b2c09080c40754cc505a05c5fc52e3b",
+        "size": 91704,
+        "exportSetSHA256": "f2d2e845b11c886326808a063543efb6f89160460ef1dbe7b0aa243948895b7d"
+      },
+      "libavutil.so.60": {
+        "sha256": "ba410532a07b16e018d6d57bc744576b3cfa2e246d4fa028c2adae95205777e2",
+        "size": 683352,
+        "exportSetSHA256": "4043e88c6ae8d2596042509d87a8337b2db49e3176c5b0403caaf513d4d3a0b8"
+      }
+    },
+    "scope": "生产者本地 ARM64 交叉构建、固定输入与静态 ABI；未声明新版核心已通过设备验证",
+    "ffmpegUpdated": true,
+    "targetRuntimeVerified": false
   }
 }
