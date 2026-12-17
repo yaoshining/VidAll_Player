@@ -198,7 +198,7 @@ jobs:
             --studio "$CI_OUT/environment/mounted/DevEco-Studio.app" \
             --wrapper "$CI_OUT/environment/cli/node_modules/@deveco/deveco-cli/cli.js" \
             --common "$CI_OUT/environment/cli/node_modules/@deveco/deveco-cli-common/dist/cli.js"
-      - name: 同一HAR的独立unsigned消费者构建与九库核验
+      - name: 同一 HAR 的独立 unsigned 消费者构建与 ARM64 库核验
         id: consumer
         run: |
           set -euo pipefail

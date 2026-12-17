@@ -100,7 +100,7 @@ class Execution(Contract):
 class LinkIdentity(unittest.TestCase):
  def setUp(self):self.m=module();self.t=tempfile.TemporaryDirectory();self.addCleanup(self.t.cleanup);self.root=Path(self.t.name)
  def fixture(self):
-  p=self.root/'build.ninja';runtime=self.root/'release/inputs/004-normal-core/arm64-v8a/libc++_shared.so';p.write_text('  LINK_FLAGS = -nostdlib++ -Wl,--no-undefined\n  LINK_LIBRARIES = -lace_napi.z '+str(runtime)+' -lm\n');return p
+  p=self.root/'build.ninja';runtime=self.root/'release/inputs/004-normal-core/arm64-v8a/libc++_shared.so';p.write_text('build /fake/obj/libvidall_player_native.so: CXX_SHARED_LIBRARY_LINKER__vidall_player_native_Debug object.o\n  LINK_FLAGS = -nostdlib++ -Wl,--no-undefined\n  LINK_LIBRARIES = -lace_napi.z '+str(runtime)+' -lm\n\nbuild /fake/obj/libvidall_player_smb2.so: C_SHARED_LIBRARY_LINKER__smb2_Debug other.o\n  LINK_FLAGS = -Wl,--no-undefined\n  LINK_LIBRARIES = -lm\n');return p
  def test_real_link_uses_fixed_runtime(self):self.assertTrue(self.m.link_identity(self.fixture(),self.root)['passed'])
  def test_sdk_automatic_link_rejected(self):
   p=self.fixture();p.write_text(p.read_text().replace('-nostdlib++',''))

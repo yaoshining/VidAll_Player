@@ -14,7 +14,7 @@
       "librariesInfo": [
         {
           "name": "libvidall_player_native.so",
-          "linkLibraries": ["libmpv.so", "libavcodec.so.62", "libavformat.so.62", "libavfilter.so.11", "libavutil.so.60", "libswresample.so.6", "libswscale.so.9"]
+          "linkLibraries": ["libvidall_player_smb2.so", "libmpv.so", "libavcodec.so.62", "libavformat.so.62", "libavfilter.so.11", "libavutil.so.60", "libswresample.so.6", "libswscale.so.9"]
         }
       ]
     }

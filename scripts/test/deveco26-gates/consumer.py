@@ -10,7 +10,7 @@ APIS=['initializePlayerRuntime','onPlayerTerminal','getPlayerRuntimeStatus','cre
 def verify_har_digest(har,expected):
  if not E.hash_valid(expected) or har.is_symlink() or not har.is_file() or E.sha(har)!=expected:raise ValueError('HAR不是本次target已核输出')
 def verify_hap(path,libraries):
- if set(libraries)!=E.TARGET.NAMES|{'libvidall_player_native.so'}:raise ValueError('预期九库集合不符')
+ if set(libraries)!=E.TARGET.HAR_NAMES:raise ValueError('预期 ARM64 库集合不符')
  with zipfile.ZipFile(path) as z:
   names=z.namelist()
   if len(names)!=len(set(names)) or any(PurePosixPath(n).is_absolute() or '..' in PurePosixPath(n).parts for n in names):raise ValueError('HAP重复或异常路径')
@@ -19,7 +19,7 @@ def verify_hap(path,libraries):
    if n.startswith('libs/') and not n.endswith('/'):
     if not n.startswith('libs/arm64-v8a/') or '/' in n[len('libs/arm64-v8a/'):]:raise ValueError('HAP含非预期架构/嵌套库')
     actual[n.split('/')[-1]]=hashlib.sha256(z.read(n)).hexdigest()
-  if actual!=libraries:raise ValueError('HAP九库与当次HAR不一致')
+  if actual!=libraries:raise ValueError('HAP 库与当次 HAR 不一致')
   api=E.api_metadata(json.loads(z.read('module.json'))['app'])
  return {'passed':True,'hapSHA256':E.sha(path),'libraries':actual,'api':api,'signed':False,'deviceVerified':False}
 def resolution_lock(entry,har,lock):
@@ -70,7 +70,7 @@ def installed_identity(project,libraries,har):
  if any(p!=actual for p in found):raise ValueError('存在不同来源的player解析')
  if not actual.is_relative_to(project.resolve()):raise ValueError('解析逃逸到工程外源码或旧缓存')
  libdir=actual/'libs/arm64-v8a';hashes={p.name:E.sha(p) for p in libdir.iterdir() if p.is_file()}
- if hashes!=libraries:raise ValueError('展开依赖九库并非当次HAR')
+ if hashes!=libraries:raise ValueError('展开依赖库并非当次 HAR')
  with tarfile.open(har) as t:expected=hashlib.sha256(t.extractfile('package/Index.d.ets').read()).hexdigest()
  if E.sha(actual/'Index.d.ets')!=expected:raise ValueError('展开公共声明不是当次HAR')
  result.update(installedRootInsideProject=True,installedLibraries=hashes,publicDeclarationSHA256=expected)

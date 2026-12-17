@@ -71,10 +71,7 @@ function nativeFailure(result: NativeSessionResult): PlayerFailure {
 // 之前 headers（含 WebDAV Authorization）被计算出来后从未转发给原生层，导致鉴权头静默丢失，
 // WebDAV 等需要认证的网络源会因 401/403 而无法渲染播放。
 // 已知限制：mpv 该选项以英文逗号分隔字段，若 header 值本身含逗号会被误拆分；当前鉴权场景
-// （Base64 Basic Authorization）不含逗号，暂不做转义处理。SMB 的 Authorization 头会在
-// extractSmbCredentials() 中单独解码转发给原生层的 demuxer-lavf-o/stream-lavf-o，
-// 这里对 kind='smb' 场景刻意留空 http-header-fields（原生层 Load() 也会按是否携带
-// smbUsername/smbPassword 清空/跳过 HTTP 鉴权头，双重保证凭据不会误发到 HTTP 层）。
+// （Base64 Basic Authorization）不含逗号，暂不做转义处理。SMB 不构造 HTTP 头。
 function buildHttpHeaderFieldsOption(headers: Record<string, string> | undefined): string {
   if (headers === undefined) {
     return '';
@@ -96,11 +93,8 @@ export interface SmbCredentials {
   password: string;
 }
 
-// direct smb:// 走 FFmpeg 的 demuxer-lavf-o/stream-lavf-o username=/password= 选项完成鉴权
-// （libsmbclient 已静态进入宿主统一打包的 libavformat.so），而不是 HTTP header——这与 WebDAV/HTTP(S) 的鉴权
-// 通道不同。为避免在公开 API 上新增 SMB 专属凭据字段（违反 specs/002-controlled-direct-smb
-// 的公开接口约束），SMB 凭据复用与 WebDAV 相同的 `headers.authorization: "Basic <base64>"`
-// 机制传入，这里解码出用户名/密码后转发给原生层；解码失败或匿名共享时返回空字符串（视为匿名）。
+// 保持 MediaSource 的 Basic Authorization 契约；解码后的凭据仅送进原生 libsmb2，
+// 不进入 mpv。未提供有效 Basic 时由原生层尝试 URI userinfo 或匿名连接。
 export function extractSmbCredentials(source: MediaSource): SmbCredentials {
   const empty: SmbCredentials = { username: '', password: '' };
   if (source.kind !== 'smb' || source.headers === undefined) {
@@ -114,7 +108,7 @@ export function extractSmbCredentials(source: MediaSource): SmbCredentials {
       break;
     }
   }
-  if (authorization === undefined || authorization.indexOf('Basic ') !== 0) {
+  if (authorization === undefined || authorization.substring(0, 6).toLowerCase() !== 'basic ') {
     return empty;
   }
   try {
@@ -190,7 +184,7 @@ class HarNativePlayerBridge implements NativePlayerBridge {
     onIdentity?: (identity: PlayerLoadIdentity) => void): Promise<void> {
     const credentials = extractSmbCredentials(source);
     const uri = source.uri;
-    const headers = buildHttpHeaderFieldsOption(source.headers);
+    const headers = source.kind === 'smb' ? '' : buildHttpHeaderFieldsOption(source.headers);
     return this.run((handle: number): Promise<NativeSessionResult> => {
       const generation = requestedGeneration ?? this.loadGeneration + 1;
       if (!Number.isSafeInteger(generation) || generation <= this.loadGeneration) {

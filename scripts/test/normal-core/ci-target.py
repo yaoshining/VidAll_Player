@@ -4,6 +4,9 @@ import argparse,hashlib,importlib.util,json,os,re,shlex,signal,subprocess,sys,ta
 from pathlib import Path
 HERE=Path(__file__).resolve().parent;ROOT=HERE.parents[2]
 NAMES={'libmpv.so','libavcodec.so.62','libavformat.so.62','libavfilter.so.11','libavutil.so.60','libswresample.so.6','libswscale.so.9','libc++_shared.so'}
+BUILT_NAMES={'libvidall_player_native.so','libvidall_player_smb2.so'}
+HAR_NAMES=NAMES|BUILT_NAMES
+
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 def load(name):
  spec=importlib.util.spec_from_file_location(name,HERE/(name+'.py'));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
@@ -66,11 +69,13 @@ def verify_har(har,libraries,bridge):
    prefix='package/libs/arm64-v8a/'
    if item.isreg() and item.name.startswith(prefix):
     name=item.name[len(prefix):];data=archive.extractfile(item).read();actual[name]=hashlib.sha256(data).hexdigest()
-    if name=='libvidall_player_native.so':
-     if len(data)<20 or data[:6]!=b'\x7fELF\x02\x01' or int.from_bytes(data[18:20],'little')!=183:raise ValueError('bridge 不是ARM64 ELF')
- if set(actual)!=NAMES|{'libvidall_player_native.so'}:raise ValueError('HAR ARM64九库集合不完整或混装')
+    if name in BUILT_NAMES:
+     if len(data)<20 or data[:6]!=b'\x7fELF\x02\x01' or int.from_bytes(data[18:20],'little')!=183:raise ValueError(name+' 不是 ARM64 ELF')
+ if set(actual)!=HAR_NAMES:raise ValueError('HAR ARM64 库集合不完整或混装')
  if any(actual[n]!=h for n,h in expected.items()):raise ValueError('HAR核心库与锁定输入不符')
- if not bridge.is_file() or actual['libvidall_player_native.so']!=sha(bridge):raise ValueError('HAR bridge不是本次目标输出')
+ for name in BUILT_NAMES:
+  path=bridge if name=='libvidall_player_native.so' else bridge.with_name(name)
+  if not path.is_file() or actual[name]!=sha(path):raise ValueError('HAR '+name+' 不是本次目标输出')
  return {'passed':True,'harSHA256':sha(har),'libraries':actual,'formalArtifactAllowed':False}
 
 def compiled_sources(root,cc,native):
@@ -99,7 +104,7 @@ def execute(root,out,env,timeout=1200):
   output=root/'packages/vidall-player/build/default/outputs/default'
   cc=root/'packages/vidall-player/.cxx/default/default/debug/arm64-v8a/compile_commands.json'
   bridge=root/'packages/vidall-player/build/default/intermediates/stripped_native_libs/default/arm64-v8a/libvidall_player_native.so'
-  if list(output.glob('*.har')) or cc.exists() or bridge.exists():raise ValueError('clean后仍有旧HAR/bridge/compile_commands，拒绝复用')
+  if list(output.glob('*.har')) or cc.exists() or any(bridge.with_name(n).exists() for n in BUILT_NAMES):raise ValueError('clean后仍有旧HAR/bridge/compile_commands，拒绝复用')
   command('har-build',['devecocli','build','--modules','vidall_player@default'],root,child,work,rows,timeout)
   hars=list(output.glob('*.har'))
   if len(hars)!=1:raise ValueError('构建未产生唯一HAR')
@@ -108,7 +113,7 @@ def execute(root,out,env,timeout=1200):
   if input_bytes(base,manifest['libraries'])!=before:raise ValueError('构建修改固定输入')
   cc=root/'packages/vidall-player/.cxx/default/default/debug/arm64-v8a/compile_commands.json'
   sources=compiled_sources(root,cc,native)
-  required={'packages/vidall-player/src/main/cpp/napi_init.cpp','native/runtime/process_runtime.cpp'}
+  required={'packages/vidall-player/src/main/cpp/napi_init.cpp','native/runtime/process_runtime.cpp','native/smb/mpv_smb_stream.cpp'}
   if not required.issubset({r['source'] for r in sources}):raise ValueError('目标编译单元缺失当前产品源码')
   result['sourceAfter']=identity.assert_snapshot(root,before_source)
   result.update(passed=True,inputs=before,compiledSources=sources,compileCommandsSHA256=sha(cc))

@@ -1,0 +1,6 @@
+本 HAR 包含 LGPL-2.1-or-later 动态库 libvidall_player_smb2.so。
+上游：libsmb2 7.0.0，commit 62a861a043fadb69ee375464efb17e94099f8f76
+源码和构建脚本：https://github.com/yaoshining/VidAll_Player （检出构建记录对应的提交，见 native/smb/）
+上游源码：https://github.com/sahlberg/libsmb2/tree/62a861a043fadb69ee375464efb17e94099f8f76
+许可原文：COPYING 和 LICENCE-LGPL-2.1.txt。
+可按项目相同 SDK 和 native/smb/build-libsmb2.cmake 重建、替换此独立动态库。

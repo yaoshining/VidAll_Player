@@ -13,7 +13,7 @@ class Consumer(unittest.TestCase):
  def subject(self):
   s=importlib.util.spec_from_file_location('consumer',Path(__file__).with_name('consumer.py'));m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
  def hap_fixture(self,missing=None,extra=None,duplicate=False,api=50003015):
-  t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);p=Path(t.name)/'app-unsigned.hap';libs={n:hashlib.sha256(n.encode()).hexdigest() for n in ['libmpv.so','libavcodec.so.62','libavfilter.so.11','libavformat.so.62','libavutil.so.60','libswscale.so.9','libswresample.so.6','libc++_shared.so','libvidall_player_native.so']}
+  t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);p=Path(t.name)/'app-unsigned.hap';libs={n:hashlib.sha256(n.encode()).hexdigest() for n in ['libmpv.so','libavcodec.so.62','libavfilter.so.11','libavformat.so.62','libavutil.so.60','libswscale.so.9','libswresample.so.6','libc++_shared.so','libvidall_player_native.so','libvidall_player_smb2.so']}
   with zipfile.ZipFile(p,'w') as z:
    z.writestr('module.json',json.dumps({'app':{'compileSdkVersion':'26.0.0.105','targetAPIVersion':60002022,'minAPIVersion':api}}))
    for n in libs:

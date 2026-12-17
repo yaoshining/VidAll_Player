@@ -27,7 +27,7 @@ python3 -B scripts/test/normal-core/run.py --out /tmp/vidall-normal-core-evidenc
 
 `.github/workflows/normal-core.yml` 目前只支持手动运行 Ubuntu 宿主契约，不执行目标构建；自动主线/PR 的宿主入口在 `deveco26-pr82-gates.yml`。事件身份辅助器仍覆盖 push、PR、手动和 merge_group；这些单元覆盖不代表仓库已启用 merge queue。
 
-宿主收证严格匹配 `host-checks.json` 的名称和预期退出码，拒绝缺失、额外、重复、同数替换、跳过/禁用及改写预期退出码；同时保留源码快照和逐项日志检查。同仓修复分支/PR 的完整 HAR 与独立消费者由 `branch-imac.yml` 使用 iMac 自托管运行器验证；实际 main 推送保留云端 Mac 完整流程。正常产物通过 `vidall_player@deveco26` 构建，含固定八库与当前桥组成的 ARM64 九库。不得将 iMac 或本地诊断构建称为云端 Mac，也不得以构建或软件模拟器结果替代真实硬件/音频验收。
+宿主收证严格匹配 `host-checks.json` 的名称和预期退出码，拒绝缺失、额外、重复、同数替换、跳过/禁用及改写预期退出码；同时保留源码快照和逐项日志检查。同仓修复分支/PR 的完整 HAR 与独立消费者由 `branch-imac.yml` 使用 iMac 自托管运行器验证；实际 main 推送保留云端 Mac 完整流程。正常产物通过 `vidall_player@deveco26` 构建，含固定八库、当前 NAPI 桥和独立构建的私有 libsmb2。不得将 iMac 或本地诊断构建称为云端 Mac，也不得以构建或软件模拟器结果替代真实硬件/音频验收。
 
 以下 `ci-target.py` 是保留的历史辅助器说明，不代表手动 normal-core 工作流仍调度该目标 job。
 

@@ -29,6 +29,7 @@
 #if VIDALL_MPV_AVAILABLE
 #include <ace/xcomponent/native_interface_xcomponent.h>
 #include <mpv/client.h>
+#include "mpv_smb_stream.h"
 #include <dlfcn.h>
 #include "../../../../../native/diagnostics/diagnostics.h"
 #include <mpv/render.h>
@@ -132,22 +133,6 @@ bool ReadHandle(napi_env env, napi_value value, std::uint64_t& output)
 }
 
 #if VIDALL_MPV_AVAILABLE
-// mpv 的 demuxer-lavf-o/stream-lavf-o 选项以逗号分隔 key=value 对；转义用户名/密码中的
-// 反斜杠、逗号与等号，避免凭据本身破坏选项解析（与旧版 entry/src/main/cpp/napi_bridge.cpp
-// 的实现保持一致，迁移到 @vidall/player HAR 时该转发逻辑此前被遗漏）。
-std::string EscapeMpvOptionValue(const std::string& value)
-{
-    std::string escaped;
-    escaped.reserve(value.size());
-    for (const char character : value) {
-        if (character == '\\' || character == ',' || character == '=') {
-            escaped.push_back('\\');
-        }
-        escaped.push_back(character);
-    }
-    return escaped;
-}
-
 // JSON 字符串转义：处理反斜杠和双引号，防止破坏 JSON 结构。
 std::string EscapeJsonString(const std::string& s)
 {
@@ -333,6 +318,8 @@ public:
                     const std::string& playbackMode = "standard")
     {
         if (!player_ || (playbackMode != "standard" && playbackMode != "compatible")) return false;
+        if (mpv_stream_cb_add_ro(player_.get(), vidall::smb::Registry::kProtocol,
+                                 &smb_, vidall::smb::Registry::Open) < 0) return false;
         const bool compatible = playbackMode == "compatible";
         compatible_ = compatible;
         mpv_set_option_string(player_.get(), "terminal", "no");
@@ -591,25 +578,29 @@ public:
             InvalidateCompletion();
             return {false, handle, uri.empty() ? "INPUT_INVALID" : "SURFACE_UNAVAILABLE"};
         }
-        // direct smb:// 走 FFmpeg 的 demuxer-lavf-o/stream-lavf-o username=/password= 选项
-        // 认证（libsmbclient 已静态进入宿主统一打包的 libavformat.so），不走 HTTP header；其余来源仍使用
-        // http-header-fields 转发 WebDAV/HTTP(S) 鉴权头。每次 load 都重设两类选项，避免
-        // 上一次加载的凭据残留到下一次无凭据/不同协议的加载。
-        const bool isSmb = !smbUsername.empty() || !smbPassword.empty();
+        // 按 URI scheme 路由（含匿名 SMB）。只把不含源地址或凭据的票据交给 mpv，
+        // 解析或 libsmb2 打开失败不得回退到原 SMB URI / FFmpeg libsmbclient。
+        const bool isSmb = vidall::smb::IsSmbUri(uri);
+        std::string smbUri;
+        if (isSmb) {
+            smbUri = smb_.Stage(uri, smbUsername, smbPassword);
+            if (smbUri.empty()) {
+                InvalidateCompletion();
+                return {false, handle, "INPUT_INVALID"};
+            }
+        } else {
+            smb_.Revoke();
+        }
         mpv_set_option_string(player_.get(), "http-header-fields", isSmb ? "" : headerFields.c_str());
-        const std::string smbOptions = isSmb
-            ? "username=" + EscapeMpvOptionValue(smbUsername) + ",password=" + EscapeMpvOptionValue(smbPassword)
-            : "";
-        mpv_set_option_string(player_.get(), "demuxer-lavf-o", smbOptions.c_str());
-        mpv_set_option_string(player_.get(), "stream-lavf-o", smbOptions.c_str());
         // COMMAND_REPLY / END_FILE 必须在 preparing 入队之后才能交付。
         std::lock_guard<std::mutex> terminalLock(completionMutex_);
-        const char* command[] = {"loadfile", uri.c_str(), "replace", nullptr};
+        const char* command[] = {"loadfile", isSmb ? smbUri.c_str() : uri.c_str(), "replace", nullptr};
         using HostLoad = int (*)(mpv_handle*, std::uint64_t, std::uint64_t, const char**);
         static const auto hostLoad = reinterpret_cast<HostLoad>(vidall::runtime::ResolveMpvSymbol("mpv_host_loadfile_async"));
         const int submitted = hostLoad ? hostLoad(player_.get(), request, handle, command) :
             mpv_command_async(player_.get(), request, command);
         if (submitted < 0) {
+            smb_.Revoke();
             completionEpoch_ = 0;
             return {false, handle, "NATIVE_PLAYBACK_FAILED"};
         }
@@ -741,6 +732,7 @@ public:
         if (const char* error = RuntimeAdmissionError()) return {false, handle, error};
         if (released_) return {false, handle, "RELEASED"};
         // 窗口分离后仍须停止已初始化的播放器，且撤销尚未交付的结束事件。
+        smb_.Revoke();
         InvalidateCompletion();
         if (!mpvInitialized_) return {false, handle, "SURFACE_UNAVAILABLE"};
         const char* command[] = {"stop", nullptr};
@@ -850,6 +842,7 @@ public:
         std::lock_guard<std::mutex> lock(lifecycleMutex_);
         vidall::runtime::ParkIfTerminal(IsRecoverySession());
         if (released_) return;
+        smb_.Revoke();
         InvalidateCompletion();
         released_ = true;
         // gpu-next 的 VO 由 mpv 持有，最终 destroy 时客户端与事件线程已消失。
@@ -1918,6 +1911,7 @@ private:
     std::shared_ptr<std::atomic<bool>> callbackOpen_;
     std::shared_ptr<vidall::runtime::SessionIsolation> isolation_;
     std::shared_ptr<vidall::runtime::SessionIsolation> executor_;
+    vidall::smb::Registry smb_; // 必须比 player_ 长寿，销毁 mpv 期间仍可能结束回调。
     std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> player_{nullptr, mpv_terminate_destroy};
     bool diagnosticsStopped_ = true; // lifecycleMutex_ 保护，stop 返回后立即屏蔽残留属性。
     std::mutex lifecycleMutex_;

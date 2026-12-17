@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('device_controller', HERE / 'controller.py')
 C = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(C)
-LIBS = ['libavcodec.so.62', 'libavfilter.so.11', 'libavformat.so.62', 'libavutil.so.60', 'libc++_shared.so', 'libmpv.so', 'libswresample.so.6', 'libswscale.so.9', 'libvidall_player_native.so']
+LIBS = ['libavcodec.so.62', 'libavfilter.so.11', 'libavformat.so.62', 'libavutil.so.60', 'libc++_shared.so', 'libmpv.so', 'libswresample.so.6', 'libswscale.so.9', 'libvidall_player_native.so', 'libvidall_player_smb2.so']
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
@@ -74,7 +74,7 @@ class Tests(unittest.TestCase):
         self.assertTrue(result['artifactVerified'])
         self.assertFalse(result['deviceVerified'])
         self.assertEqual(result['runAttempt'], 2)
-        self.assertEqual(len(result['libraries']), 9)
+        self.assertEqual(set(result['libraries']), set(LIBS))
 
     def test_merge_group_uses_group_checkout_not_pr_head(self):
         self.source.update(event='merge_group', headSHA=self.source['eventMergeSHA'])
