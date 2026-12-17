@@ -5,6 +5,8 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[2]
 NAMES = {'libmpv.so', 'libavcodec.so.62', 'libavformat.so.62', 'libavfilter.so.11', 'libavutil.so.60', 'libswresample.so.6', 'libswscale.so.9', 'libc++_shared.so'}
 BRIDGE = 'libvidall_player_native.so'
+SMB = 'libvidall_player_smb2.so'
+HAR_NAMES = NAMES | {BRIDGE, SMB}
 
 def safe_name(name):
     path = PurePosixPath(name)
@@ -25,13 +27,13 @@ def libraries(path, har):
             if not har and (entry.external_attr >> 16) & 0o170000 == 0o120000: raise ValueError('HAP 符号链接拒绝')
             if directory or not name.startswith(prefix): continue
             tail = name[len(prefix):]
-            if tail not in {'arm64-v8a/' + n for n in NAMES | {BRIDGE}}: raise ValueError('非预期架构或库成员')
+            if tail not in {'arm64-v8a/' + n for n in HAR_NAMES}: raise ValueError('非预期架构或库成员')
             stream = archive.extractfile(entry) if har else archive.open(entry)
             with stream: data = stream.read()
             if len(data) < 20 or data[:6] != b'\x7fELF\x02\x01' or int.from_bytes(data[18:20], 'little') != 183:
                 raise ValueError('库不是 ARM64 ELF')
             files[tail.split('/')[-1]] = data
-    if set(files) != NAMES | {BRIDGE}: raise ValueError('ARM64 九库集合不完整')
+    if set(files) != HAR_NAMES: raise ValueError('ARM64 库集合不完整')
     return files
 
 def verify(har, hap, records, readelf):
@@ -41,13 +43,15 @@ def verify(har, hap, records, readelf):
     digest = lambda data: hashlib.sha256(data).hexdigest()
     for name in NAMES:
         if digest(first[name]) != expected[name]: raise ValueError('HAR 核心库不匹配固定来源：' + name)
-    if first != second: raise ValueError('consumer 九库不是同一 HAR 的字节')
+    if first != second: raise ValueError('consumer 的库不是同一 HAR 的字节')
     # 不解包归档，只给实际 llvm-readelf 一个受控临时文件；保留旧动态依赖/RPATH 检查。
     with tempfile.TemporaryDirectory() as folder:
         native = Path(folder) / BRIDGE; native.write_bytes(first[BRIDGE])
         result = subprocess.run([str(readelf), '-d', str(native)], capture_output=True, text=True, timeout=20)
         if result.returncode != 0: raise ValueError('NAPI 动态段读取失败')
-        if not re.search(r'Shared library: \[libmpv\.so\]', result.stdout): raise ValueError('NAPI 缺少 libmpv DT_NEEDED')
+        needed = set(re.findall(r'Shared library: \[([^\]]+)\]', result.stdout))
+        if not {'libmpv.so', SMB} <= needed or 'libsmb2.so' in needed:
+            raise ValueError('NAPI 未绑定私有 libsmb2 与 libmpv')
         if re.search(r'\((RPATH|RUNPATH)\)', result.stdout): raise ValueError('NAPI 不得携带 RPATH/RUNPATH')
     return {'passed': True, 'libraries': {n: digest(d) for n,d in sorted(first.items())}, 'deviceVerified': False, 'formalArtifactAllowed': False}
 

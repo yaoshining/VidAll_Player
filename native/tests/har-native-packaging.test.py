@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 NAMES={'libmpv.so','libavcodec.so.62','libavformat.so.62','libavfilter.so.11','libavutil.so.60','libswresample.so.6','libswscale.so.9','libc++_shared.so'}
 def elf(needed='libmpv.so',rpath=False,machine=183):
- strings=b'\0'+needed.encode()+b'\0/private/build\0';offset=64+2*56;tags=[(1,1),(5,offset+5*16),(10,len(strings)),(15 if rpath else 21,1),(0,0)]
+ strings=b'\0'+needed.encode()+b'\0libvidall_player_smb2.so\0/private/build\0';offset=64+2*56;tags=[(1,1),(1,len(needed)+2),(5,offset+6*16),(10,len(strings)),(15 if rpath else 21,1),(0,0)]
  dynamic=b''.join(struct.pack('<qQ',*x) for x in tags);size=offset+len(dynamic)+len(strings)
  header=struct.pack('<16sHHIQQQIHHHHHH',b'\x7fELF\x02\x01\x01'+b'\0'*9,3,machine,1,0,64,0,0,64,56,2,64,0,0)
  return header+struct.pack('<IIQQQQQQ',1,4,0,0,0,size,size,4096)+struct.pack('<IIQQQQQQ',2,4,offset,offset,offset,len(dynamic),len(dynamic),8)+dynamic+strings
@@ -13,7 +13,7 @@ class Tests(unittest.TestCase):
   self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.d=Path(self.tmp.name)
   spec=importlib.util.spec_from_file_location('har_gate',ROOT/'native/tests/har-native-packaging.py');self.m=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.m)
   self.readelf=shutil.which('llvm-readelf') or '/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native/llvm/bin/llvm-readelf'
-  self.data={n:elf() for n in NAMES|{'libvidall_player_native.so'}};self.lock=[{'path':'arm64-v8a/'+n,'sha256':hashlib.sha256(v).hexdigest(),'size':len(v)} for n,v in self.data.items() if n in NAMES]
+  self.data={n:elf() for n in self.m.HAR_NAMES};self.lock=[{'path':'arm64-v8a/'+n,'sha256':hashlib.sha256(v).hexdigest(),'size':len(v)} for n,v in self.data.items() if n in NAMES]
  def archives(self,har_extra=None,hap_extra=None,omit=None,changed=None,bridge=None,duplicate=False,symlink=False):
   har=self.d/'test.har';hap=self.d/'test.hap';source=dict(self.data)
   if omit:source.pop(omit)
@@ -31,11 +31,13 @@ class Tests(unittest.TestCase):
    if hap_extra:z.writestr(hap_extra,b'x')
   return har,hap
  def verify(self,**kwargs):return self.m.verify(*self.archives(**kwargs),self.lock,self.readelf)
- def test_positive_arm64_nine_libraries(self):self.assertTrue(self.verify()['passed'])
+ def test_positive_arm64_libraries(self):self.assertTrue(self.verify()['passed'])
  def test_missing_or_changed_core_rejected(self):
   for n in NAMES:
    with self.subTest(name=n),self.assertRaises(ValueError):self.verify(omit=n)
    with self.subTest(changed=n),self.assertRaises(ValueError):self.verify(changed=n)
+ def test_missing_private_smb_rejected(self):
+  with self.assertRaises(ValueError):self.verify(omit=self.m.SMB)
  def test_extra_abi_and_unknown_library_rejected(self):
   for name in ['x86_64/libmpv.so','arm64-v8a/extra.so','arm64-v8a/nested/libmpv.so']:
    with self.subTest(har=name),self.assertRaises(ValueError):self.verify(har_extra='package/libs/'+name)

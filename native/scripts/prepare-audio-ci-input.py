@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT/'native/tests/audio-interrupt/ci-input-lock.json'
-RECOVERY = ROOT/'release/inputs/004-normal-core/provenance/host-recovery-input.json'
+RECOVERY = ROOT/'release/inputs/phase30-host-recovery/host-recovery-input.json'
 
 
 def digest(path):

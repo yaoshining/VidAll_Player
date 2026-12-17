@@ -62,5 +62,8 @@ fixtures/libmpv-player-consumer/oh-package-lock.json5
 
 # 本轮隔离输入闭包，旧候选仍保持原样
 !release/inputs/004-normal-core/**
+!release/inputs/phase30-host-recovery/README.md
+!release/inputs/phase30-host-recovery/host-recovery-input.json
+!release/inputs/phase30-host-recovery/host-recovery-static-validation.json
 scripts/test/normal-core/node_modules/
 fixtures/normal-core-consumer/entry/libs/

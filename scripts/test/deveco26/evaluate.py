@@ -80,9 +80,25 @@ def cpp_abi(root,bridge,native,work,rows,env):
  if missing:raise ValueError('新bridge需要固定八库未提供的C++符号：'+','.join(missing))
  return evidence
 
+def smb_abi(root,bridge,native,work,rows,env,abi):
+ name='libvidall_player_smb2.so';library=bridge.with_name(name)
+ def command(label,tool,*args):return TARGET.command(label,[native/'llvm/bin'/tool,*args,library],root,env,work,rows,60)
+ dynamic=command('smb2-dynamic','llvm-readelf','-d')
+ exports={line.split()[0] for line in command('smb2-exports','llvm-nm','-D','--defined-only','--format=posix').splitlines() if line.strip()}
+ imports=set(abi['allUndefined']);smb_imports={s for s in imports if s.startswith('vidall_smb2_')}
+ if (name not in abi['needed'] or 'libsmb2.so' in abi['needed'] or 'mpv_stream_cb_add_ro' not in imports or
+     any(s.startswith(('smb2_', 'ohcodec_smb_runtime_configure_v1')) for s in imports) or not smb_imports or smb_imports!=exports or
+     re.findall(r'Library soname: \[([^\]]+)\]',dynamic)!=[name] or
+     not set(re.findall(r'Shared library: \[([^\]]+)\]',dynamic)) <= {'libc.so','libm.so','libdl.so'} or
+     re.search(r'\((RPATH|RUNPATH)\)',dynamic)):
+  raise ValueError('私有 SMB 与 mpv 的 ABI/依赖隔离不符')
+ return {'passed':True,'soname':name,'exports':sorted(exports)}
+
 def link_identity(ninja,root):
  text=Path(ninja).read_text()
- flags=re.findall(r'^  LINK_FLAGS = (.*)$',text,re.M);libraries=re.findall(r'^  LINK_LIBRARIES = (.*)$',text,re.M)
+ bridge=re.findall(r'^build [^\n]*libvidall_player_native\.so: CXX_SHARED_LIBRARY_LINKER__[^\n]+\n((?:  [^\n]*\n)+)',text,re.M)
+ if len(bridge)!=1:raise ValueError('缺少唯一 bridge link 规则')
+ flags=re.findall(r'^  LINK_FLAGS = (.*)$',bridge[0],re.M);libraries=re.findall(r'^  LINK_LIBRARIES = (.*)$',bridge[0],re.M)
  if len(flags)!=1 or len(libraries)!=1 or '-nostdlib++' not in shlex.split(flags[0]):raise ValueError('缺少唯一真实link规则或SDK默认runtime未关闭')
  tokens=shlex.split(libraries[0].replace('$ ',r'\ '))
  if any(t in {'-lc++','-lc++_shared','-lstdc++'} for t in tokens):raise ValueError('真实link仍有自动runtime')
@@ -118,7 +134,7 @@ def execute(root,out,studio,wrapper,common,env,timeout=1200):
   lock=json.loads(toolchain_lock_path().read_text());studio=studio.resolve();native=studio/'Contents/sdk/default/openharmony/native';node=studio/'Contents/tools/node/bin/node'
   identity=preflight(studio,wrapper,common,lock,platform.machine());TARGET.sdk_identity(native,lock['native'])
   result['toolchain']=identity;result['lockSHA256']=sha(toolchain_lock_path())
-  child={**child_environment(env,node,studio,out),'LLVM_NM':str(native/'llvm/bin/llvm-nm')}
+  child={**child_environment(env,node,studio,out),'LLVM_NM':str(native/'llvm/bin/llvm-nm'),'LLVM_READELF':str(native/'llvm/bin/llvm-readelf')}
   result['environmentIsolation']={'hvigorHomeIsolated':child['HVIGOR_USER_HOME']==str(out.resolve()/'hvigor-home'),'userHomePreserved':child.get('HOME')==env.get('HOME')}
   if Path(shutil.which('node',path=child['PATH']) or '').resolve()!=node.resolve():raise ValueError('子进程PATH选择非锁定Node')
   def cli(name,args):return TARGET.command(name,[node,wrapper,*args],root,child,work,rows,timeout)
@@ -131,7 +147,7 @@ def execute(root,out,studio,wrapper,common,env,timeout=1200):
   if Path(selected).resolve()!=studio:raise ValueError('clean选择不同Studio')
   result['nativeClean']=clean_evaluation_native(root)
   output=root/'packages/vidall-player/build/default/outputs/deveco26';cc=root/'packages/vidall-player/.cxx/default/deveco26/debug/arm64-v8a/compile_commands.json';bridge=root/'packages/vidall-player/build/default/intermediates/stripped_native_libs/deveco26/arm64-v8a/libvidall_player_native.so'
-  if list(output.glob('*.har')) or cc.exists() or bridge.exists():raise ValueError('clean残留旧输出')
+  if list(output.glob('*.har')) or cc.exists() or any(bridge.with_name(n).exists() for n in TARGET.BUILT_NAMES):raise ValueError('clean残留旧输出')
   TARGET.command('input-audit',[sys.executable,'-B',root/'scripts/audit/normal-core-verify.py'],root,child,work,rows,120)
   built=cli('har-build',['build','--modules','vidall_player@deveco26']);selected,_=TARGET.selected_studio(built)
   if Path(selected).resolve()!=studio:raise ValueError('build选择不同Studio')
@@ -141,10 +157,11 @@ def execute(root,out,studio,wrapper,common,env,timeout=1200):
   with tarfile.open(hars[0]) as t:
    result['api']=api_metadata(json.load(t.extractfile('package/src/main/module.json'))['app'])
   result['compiledSources']=TARGET.compiled_sources(root,cc,native)
-  required={'packages/vidall-player/src/main/cpp/napi_init.cpp','native/runtime/process_runtime.cpp'}
+  required={'packages/vidall-player/src/main/cpp/napi_init.cpp','native/runtime/process_runtime.cpp','native/smb/mpv_smb_stream.cpp'}
   if not required.issubset({x['source'] for x in result['compiledSources']}):raise ValueError('缺少真实产品编译单元')
   result['linkIdentity']=link_identity(cc.parent/'build.ninja',root)
   result['compileCommandsSHA256']=sha(cc);result['abi']=cpp_abi(root,bridge,native,work,rows,child)
+  result['smbAbi']=smb_abi(root,bridge,native,work,rows,child,result['abi'])
   if TARGET.input_bytes(base,manifest['libraries'])!=inputs:raise ValueError('构建修改固定八库')
   preflight(studio,wrapper,common,lock,platform.machine());result['sourceAfter']=CONTEXT.assert_snapshot(root,before);result['passed']=True
  except Exception as e:result.update(errorType=type(e).__name__,error=redact(str(e)))

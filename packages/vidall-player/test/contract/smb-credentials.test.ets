@@ -1,15 +1,9 @@
-// SMB 凭据转发回归测试：本会话早前把 entry 从自有原生模块（entry/src/main/cpp/napi_bridge.cpp，
-// 已用 demuxer-lavf-o/stream-lavf-o 的 username=/password= 选项实现真实可用的认证 SMB）
-// 迁移到 @vidall/player HAR 时，遗漏了移植 SMB 凭据注入逻辑，导致 gate 已开、原生库也支持
-// libsmbclient，但凭据永远传不到 mpv。这里覆盖 extractSmbCredentials() 从
-// MediaSource.headers.authorization（"Basic <base64>"）解码用户名/密码的行为，
-// 确保修复后不再回归。
-//
-// TDD：先写测试固定预期行为，再验证 nativeBridge.ets 的实现使其通过。
+// 固定 MediaSource 的 Basic 解码契约与仅 SMB 可使用 URI userinfo 的行为。
 
 import { util } from '@kit.ArkTS';
 import { MediaSource } from '@vidall/player';
 import { extractSmbCredentials, SmbCredentials } from '../../src/main/ets/native/nativeBridge';
+import { validateMediaSource } from '../../src/main/ets/internal/inputValidator';
 
 function basicAuthorization(username: string, password: string): string {
   const bytes = new util.TextEncoder('utf-8').encode(`${username}:${password}`);
@@ -18,9 +12,7 @@ function basicAuthorization(username: string, password: string): string {
 
 function assertCredentials(actual: SmbCredentials, expectedUsername: string, expectedPassword: string, context: string): void {
   if (actual.username !== expectedUsername || actual.password !== expectedPassword) {
-    throw new Error(
-      `${context}: expected username=${expectedUsername} password=${expectedPassword}, got username=${actual.username} password=${actual.password}`
-    );
+    throw new Error(`${context}: SMB 凭据不符合预期`);
   }
 }
 
@@ -63,9 +55,20 @@ export async function extractSmbCredentials_headerNameCaseInsensitive(): Promise
   const source: MediaSource = {
     kind: 'smb',
     uri: 'smb://fixture.invalid/share/video.mp4',
-    headers: { Authorization: basicAuthorization('bob', 'hunter2') }
+    headers: { Authorization: basicAuthorization('用户', '例:密码').replace('Basic', 'bAsIc') }
   };
-  assertCredentials(extractSmbCredentials(source), 'bob', 'hunter2', 'case-insensitive header lookup');
+  assertCredentials(extractSmbCredentials(source), '用户', '例:密码', 'case-insensitive header lookup');
+}
+
+export async function validateMediaSource_allowsUserinfoOnlyForSmb(): Promise<void> {
+  validateMediaSource({ kind: 'smb', uri: 'smb://us%40er:p%3Ass@[::1]:1445/share/中文%23.mkv' });
+  let rejected: boolean = false;
+  try {
+    validateMediaSource({ kind: 'https', uri: 'https://user:pass@fixture.invalid/video.mkv' });
+  } catch (_) {
+    rejected = true;
+  }
+  if (!rejected) throw new Error('HTTPS userinfo 必须保持禁用');
 }
 
 // ══════════════════════════════════════════════════════════════════

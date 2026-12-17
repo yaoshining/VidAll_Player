@@ -51,10 +51,20 @@ static constexpr int napi_tsfn_nonblocking=0,napi_ok=0;
 static bool legacyCore=std::getenv("VIDALL_TEST_LEGACY_LOAD")!=nullptr;
 static uint64_t requested=0,boundSession=0;static int submitResult=0,hostCalls=0;
 static std::function<void()> onSubmit;
+static std::string submittedUri;
+// Completion 测试不连接 NAS；Registry 本身另由 smb-stream/run.sh 验证。
+namespace vidall::smb {
+static bool IsSmbUri(const std::string& uri){return uri.compare(0,6,"smb://")==0;}
+struct TicketStub {
+ bool active=false;
+ std::string Stage(const std::string&,const std::string&,const std::string&){active=true;return "vidallsmb://1";}
+ void Revoke(){active=false;}
+};
+}
 
 #define mpv_command_async test_command_async
 #include <mpv/client.h>
-extern "C" int test_command_async(mpv_handle*,uint64_t userdata,const char**){requested=userdata;if(onSubmit)onSubmit();return submitResult;}
+extern "C" int test_command_async(mpv_handle*,uint64_t userdata,const char**args){requested=userdata;submittedUri=args[1]?args[1]:"";if(onSubmit)onSubmit();return submitResult;}
 #define RTLD_DEFAULT nullptr
 static int host_load(mpv_handle*p,uint64_t generation,uint64_t session,const char**args){boundSession=session;hostCalls++;return test_command_async(p,generation,args);}
 namespace vidall::runtime { static void* ResolveMpvSymbol(const char*name){assert(!strcmp(name,"mpv_host_loadfile_async"));return legacyCore?nullptr:reinterpret_cast<void*>(host_load);} }
@@ -69,6 +79,7 @@ std::shared_ptr<std::atomic<bool>> callbackOpen_;
 std::mutex completionMutex_,callbackMutex_,lifecycleMutex_;void* eventTsfn_=this;bool rendererReady_=true;std::atomic<uint64_t> eventEpoch_{0},generation_{1},eventSequence_{0};std::atomic<bool> released_{false};
 uint64_t completionEpoch_=0,completionGeneration_=0;int64_t completionEntry_=-1;bool completionReplied_=false;std::vector<mpv_event_end_file> completionEnded_;bool mpvInitialized_=true;int64_t activeEntry=-1;
 static std::string EscapeMpvOptionValue(const std::string& input){return input;}
+vidall::smb::TicketStub smb_;
 int mpv_set_option_string(void*,const char*,const char*){return 0;}
 Handle player_;bool diagnosticsStopped_=false,firstFrameSent_=false; EXTRAS
 std::vector<uint64_t> errors;std::vector<std::pair<uint64_t,uint64_t>> sent;std::mutex testMutex;std::condition_variable cv;bool block=false,entered=false,unblock=false;
@@ -99,6 +110,11 @@ int main(){
  }
  {Harness h;h.rendererReady_=false;assert(!h.load().ok);h.rendererReady_=true;assert(h.load().ok);h.reply(requested,10);h.end(10);assert(h.sent.size()==1&&h.sent[0].first==2);}
  {Harness h;submitResult=-1;h.load();submitResult=0;h.reply(requested,10);h.end(10);assert(h.sent.empty());}
+ {Harness h;assert(h.Load("smb://host/share/video.mkv","","","",1).ok);
+  assert(submittedUri=="vidallsmb://1"&&h.smb_.active);const auto e=requested;
+  h.reply(e,10);h.Stop(1);assert(!h.smb_.active);h.end(10);assert(h.sent.empty());
+  submitResult=-1;assert(!h.Load("smb://host/share/video.mkv","","","",1).ok);
+  assert(!h.smb_.active);submitResult=0;}
  {Harness h;assert(h.Load("same://input","","","",1,3).ok);assert(requested==3&&h.eventEpoch_==3);
   h.reply(3,10);assert(!h.Load("same://input","","","",1,3).ok);assert(h.eventEpoch_==3);h.end(10);assert(h.sent.size()==1);
   assert(!h.Load("same://input","","","",1,2).ok);assert(!h.Load("same://input","","","",1,9007199254740992ULL).ok);

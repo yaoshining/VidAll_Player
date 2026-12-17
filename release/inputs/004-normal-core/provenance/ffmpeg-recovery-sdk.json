@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": "phase30-close-recovery",
+  "id": "phase30-close-recovery-no-smb",
   "producer": "ohos_ijkplayer",
   "targetAbi": "arm64-v8a",
   "source": {
@@ -11,7 +11,7 @@
     "ohdecBaselineSHA256": "d7c4bcc960d54dcae930168a56fcd6cf2b064e8758294b9e6a98c80768f19499",
     "ohdecPatchedSHA256": "b1638535c6c13786110ce2b7bc0758e5c0b89355d63929763bfb58891a0e7ae4",
     "patchSHA256": "55b1966f6d5a819a9f07747f3722bd8dcd39365224219520368e8b2845725293",
-    "dependencyInventorySHA256": "61c6ae018636ac015e60423dd23ee7a4132eda93bac856390a2a87ff5a0c6c66",
+    "dependencyInventorySHA256": "c835c099675546c132a718c8782c86dbab1eb9fa971d8cdf91b2a675163892c7",
     "dependencyLicenses": [
       {
         "path": "gmp-6.3.0-COPYING",
@@ -58,18 +58,11 @@
         "sha256": "e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195"
       },
       {
-        "path": "popt-COPYING",
-        "sha256": "2b488b239927935f34769a39309c0680be16e3725a1f55dbb06ed20d53852801"
-      },
-      {
-        "path": "samba-COPYING",
-        "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
-      },
-      {
         "path": "zlib-LICENSE",
         "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243"
       }
-    ]
+    ],
+    "noSmbABISHA256": "9fc7823e30e503c3738d28ff81e4c366fa7c072a993ad400c93c47e8e0102130"
   },
   "diagnosticInjection": false,
   "buildOrigin": "local",
@@ -81,18 +74,43 @@
     },
     {
       "path": "evidence/commands.json",
-      "size": 1175,
-      "sha256": "319b572d04a8030c7506917f03eceef97235f413d74e15aa37a2ee2d0f4f283a"
+      "size": 1165,
+      "sha256": "61cfcc14913253e2f80ea4d994b60d3ef472edcee1d3fe741507e8ffb68cabfd"
+    },
+    {
+      "path": "evidence/config.h",
+      "size": 23266,
+      "sha256": "5c79383333aead1ffee8e2e9aeabe3a59baa092356cf7a1961a3b0eb3f12ed94"
+    },
+    {
+      "path": "evidence/config_components.h",
+      "size": 74680,
+      "sha256": "e434e2bfd9eb7aad74d7d7bbf0f1c1cf8bf4dbae680b2fca0f69474c2c4fd5dc"
     },
     {
       "path": "evidence/dependency-inputs.json",
-      "size": 40224,
-      "sha256": "e257b49c4f5b67e94b3a67fcc8803bf6bfbcf0eb85c01aa922684523661d1070"
+      "size": 24633,
+      "sha256": "8c8a43c58fead78b42ebae96f769e814f17ef3905140cd85bbe824087a510f64"
     },
     {
       "path": "evidence/inputs.lock.json",
       "size": 2510,
       "sha256": "9bb02046c4039932a85dc5d9f57e8e310baa62742b9e7699ce04e9c571169d9e"
+    },
+    {
+      "path": "evidence/no-smb-abi.c",
+      "size": 459,
+      "sha256": "9fc7823e30e503c3738d28ff81e4c366fa7c072a993ad400c93c47e8e0102130"
+    },
+    {
+      "path": "evidence/protocol_list.c",
+      "size": 964,
+      "sha256": "cf15d713393fbc56650a4f90b704900d2051ec64f32fdad7e7adba2636bb4329"
+    },
+    {
+      "path": "evidence/recipe-digests.json",
+      "size": 383,
+      "sha256": "7fffccca72275e48b456d9775d60001631853e48e3e03a71b01a48fbddc0ddca"
     },
     {
       "path": "evidence/recover.patch",
@@ -101,8 +119,8 @@
     },
     {
       "path": "evidence/source-inputs.json",
-      "size": 1512227,
-      "sha256": "01dfe388d243ee484cb60882061ceee360d78fff672149dc5db49628a497dda4"
+      "size": 1512379,
+      "sha256": "a5df7703f3a18b39424ad594e3dbf5550a19bfb2d3ec3da166d80c5d807af0bd"
     },
     {
       "path": "evidence/toolchain.json",
@@ -271,8 +289,8 @@
     },
     {
       "path": "include/libavformat/ohcodec_smb_runtime.h",
-      "size": 583,
-      "sha256": "b952497cd47e840dfffd2262cfd874caa8521175a88bdc595d9f9910f23c9f26"
+      "size": 490,
+      "sha256": "ec765abbe40eec4dfb1d9cd1cf1d28f535a11106e56345f344b5af5a86af54ca"
     },
     {
       "path": "include/libavformat/version.h",
@@ -821,93 +839,93 @@
     },
     {
       "path": "lib/libavcodec.so",
-      "size": 12305456,
-      "sha256": "692a946baf97629287c4e23461c243b2080e91a825be11efb4ac4764972bbdd3"
+      "size": 12305424,
+      "sha256": "f0a04680508919a3a327cbaa93b2181a7633c4fd8e2ef7a4da3dee823dfcb9f4"
     },
     {
       "path": "lib/libavcodec.so.62",
-      "size": 12305456,
-      "sha256": "692a946baf97629287c4e23461c243b2080e91a825be11efb4ac4764972bbdd3"
+      "size": 12305424,
+      "sha256": "f0a04680508919a3a327cbaa93b2181a7633c4fd8e2ef7a4da3dee823dfcb9f4"
     },
     {
       "path": "lib/libavcodec.so.62.11.100",
-      "size": 12305456,
-      "sha256": "692a946baf97629287c4e23461c243b2080e91a825be11efb4ac4764972bbdd3"
+      "size": 12305424,
+      "sha256": "f0a04680508919a3a327cbaa93b2181a7633c4fd8e2ef7a4da3dee823dfcb9f4"
     },
     {
       "path": "lib/libavfilter.so",
-      "size": 3942968,
-      "sha256": "82b431c76910f2a826c7679b3cfb9273dd131c1566d06cee1f80818f23c2622c"
+      "size": 3942952,
+      "sha256": "0160c614897213960ea9e06735076296a6bf4d887562393ae1ebaec0c4250d04"
     },
     {
       "path": "lib/libavfilter.so.11",
-      "size": 3942968,
-      "sha256": "82b431c76910f2a826c7679b3cfb9273dd131c1566d06cee1f80818f23c2622c"
+      "size": 3942952,
+      "sha256": "0160c614897213960ea9e06735076296a6bf4d887562393ae1ebaec0c4250d04"
     },
     {
       "path": "lib/libavfilter.so.11.4.100",
-      "size": 3942968,
-      "sha256": "82b431c76910f2a826c7679b3cfb9273dd131c1566d06cee1f80818f23c2622c"
+      "size": 3942952,
+      "sha256": "0160c614897213960ea9e06735076296a6bf4d887562393ae1ebaec0c4250d04"
     },
     {
       "path": "lib/libavformat.so",
-      "size": 19264304,
-      "sha256": "106d9d216b11c45fc96c5b0073288ff7f247018a5d9aeced1bfdf612d6f40a37"
+      "size": 5977752,
+      "sha256": "4a764209ceac8ba9f9f859ac8a5db3dedb785687504329af6c0ad722b0c0fb84"
     },
     {
       "path": "lib/libavformat.so.62",
-      "size": 19264304,
-      "sha256": "106d9d216b11c45fc96c5b0073288ff7f247018a5d9aeced1bfdf612d6f40a37"
+      "size": 5977752,
+      "sha256": "4a764209ceac8ba9f9f859ac8a5db3dedb785687504329af6c0ad722b0c0fb84"
     },
     {
       "path": "lib/libavformat.so.62.3.100",
-      "size": 19264304,
-      "sha256": "106d9d216b11c45fc96c5b0073288ff7f247018a5d9aeced1bfdf612d6f40a37"
+      "size": 5977752,
+      "sha256": "4a764209ceac8ba9f9f859ac8a5db3dedb785687504329af6c0ad722b0c0fb84"
     },
     {
       "path": "lib/libavutil.so",
-      "size": 683352,
-      "sha256": "ba410532a07b16e018d6d57bc744576b3cfa2e246d4fa028c2adae95205777e2"
+      "size": 683336,
+      "sha256": "d74d6fc8a973dfd48c13dcf0329e98d7da6b101ec68f3e3cf72b086c594bbcf3"
     },
     {
       "path": "lib/libavutil.so.60",
-      "size": 683352,
-      "sha256": "ba410532a07b16e018d6d57bc744576b3cfa2e246d4fa028c2adae95205777e2"
+      "size": 683336,
+      "sha256": "d74d6fc8a973dfd48c13dcf0329e98d7da6b101ec68f3e3cf72b086c594bbcf3"
     },
     {
       "path": "lib/libavutil.so.60.8.100",
-      "size": 683352,
-      "sha256": "ba410532a07b16e018d6d57bc744576b3cfa2e246d4fa028c2adae95205777e2"
+      "size": 683336,
+      "sha256": "d74d6fc8a973dfd48c13dcf0329e98d7da6b101ec68f3e3cf72b086c594bbcf3"
     },
     {
       "path": "lib/libswresample.so",
-      "size": 91704,
-      "sha256": "4244a9e1e2697bd8ec35436148d55d5e8b2c09080c40754cc505a05c5fc52e3b"
+      "size": 91688,
+      "sha256": "314ac185290b1ea10c4757b3fd40e5323092005c657bfdb1f1bcb103fce62a71"
     },
     {
       "path": "lib/libswresample.so.6",
-      "size": 91704,
-      "sha256": "4244a9e1e2697bd8ec35436148d55d5e8b2c09080c40754cc505a05c5fc52e3b"
+      "size": 91688,
+      "sha256": "314ac185290b1ea10c4757b3fd40e5323092005c657bfdb1f1bcb103fce62a71"
     },
     {
       "path": "lib/libswresample.so.6.1.100",
-      "size": 91704,
-      "sha256": "4244a9e1e2697bd8ec35436148d55d5e8b2c09080c40754cc505a05c5fc52e3b"
+      "size": 91688,
+      "sha256": "314ac185290b1ea10c4757b3fd40e5323092005c657bfdb1f1bcb103fce62a71"
     },
     {
       "path": "lib/libswscale.so",
-      "size": 738672,
-      "sha256": "f1982cde4d2b6d899f99e38ae4cfb50dcda4859e9912a6b4f18913ebaf9836a0"
+      "size": 738640,
+      "sha256": "82d12ad8e959a0d0be0eaf9550bed469d166210ded0f584fdf114f14450b1fa1"
     },
     {
       "path": "lib/libswscale.so.9",
-      "size": 738672,
-      "sha256": "f1982cde4d2b6d899f99e38ae4cfb50dcda4859e9912a6b4f18913ebaf9836a0"
+      "size": 738640,
+      "sha256": "82d12ad8e959a0d0be0eaf9550bed469d166210ded0f584fdf114f14450b1fa1"
     },
     {
       "path": "lib/libswscale.so.9.1.100",
-      "size": 738672,
-      "sha256": "f1982cde4d2b6d899f99e38ae4cfb50dcda4859e9912a6b4f18913ebaf9836a0"
+      "size": 738640,
+      "sha256": "82d12ad8e959a0d0be0eaf9550bed469d166210ded0f584fdf114f14450b1fa1"
     },
     {
       "path": "lib/pkgconfig/libavcodec.pc",
@@ -921,8 +939,8 @@
     },
     {
       "path": "lib/pkgconfig/libavformat.pc",
-      "size": 564,
-      "sha256": "c48abe0910fe839dbed816965613e2847fa8c0244cd03cb1fa9f424acf0c2f38"
+      "size": 466,
+      "sha256": "79a50840006477aef7c66de384a5a531cd83ee742fdc32bf26677522c9ab24fa"
     },
     {
       "path": "lib/pkgconfig/libavutil.pc",
@@ -1013,16 +1031,6 @@
       "path": "licenses/static-dependencies/nettle-3.9.1-COPYINGv3",
       "size": 35150,
       "sha256": "e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195"
-    },
-    {
-      "path": "licenses/static-dependencies/popt-COPYING",
-      "size": 1061,
-      "sha256": "2b488b239927935f34769a39309c0680be16e3725a1f55dbb06ed20d53852801"
-    },
-    {
-      "path": "licenses/static-dependencies/samba-COPYING",
-      "size": 35147,
-      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
     },
     {
       "path": "licenses/static-dependencies/zlib-LICENSE",

@@ -65,7 +65,7 @@ api, libraries, media, test
 - `hap`：`path=device-unsigned.hap`、正整数 `bytes`、`sha256`。
 - `moduleName=entry`，`abilityName=EntryAbility`。`module.json` 必须实际包含相同 app bundle、module、唯一入口 ability 和 API；只检查 manifest 声明不算通过。
 - `api`：`minAPIVersion=50003015`、`targetAPIVersion=60002022`，保留产品 API 基线。
-- `libraries`：九个库名到 SHA256 的映射。要求实际 HAP 仅有 `libs/arm64-v8a/` 下的同一组九库：八个既有核心库和 `libvidall_player_native.so`；不允许缺库、加库或其他架构。
+- `libraries`：库名到 SHA256 的映射。要求实际 HAP 仅有 `libs/arm64-v8a/` 下的同一组库：八个既有核心库、`libvidall_player_native.so` 和 `libvidall_player_smb2.so`；不允许缺库、加库或其他架构。
 - `media`：精确含 `path, bytes, sha256, generatorSHA256, parameters, origin`。路径固定 `resources/rawfile/test_video.mp4`、`origin=generated-synthetic`；核对实际媒体字节。生成器 SHA 和参数由独立审批绑定，不根据媒体文件名推断来源。
 - `test`：精确含 `mode=normal-local-smoke`、`entrySourceSHA256`、`privateNasAllowed=false`、`freshSessionRequired=true`。
 

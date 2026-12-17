@@ -54,13 +54,24 @@ jobs:
         env:
           VIDALL_PHASE30_INPUT: ${{ vars.VIDALL_PHASE30_INPUT }}
         run: python3 -B native/tests/audio-interrupt/prepare.test.py ArchivedInputTests
+      - name: SMB 只读流宿主回归
+        run: bash native/tests/smb-stream/run.sh
+      - name: 检出锁定的 mpv 音频源（仅验证候选）
+        uses: actions/checkout@v4
+        with:
+          repository: ErBWs/mpv
+          ref: 6edeee00a07b9b76f197aa71eee3d029fb090de4
+          path: .cache/mpv-pause-candidate
+          persist-credentials: false
+      - name: OHAudio Pause 候选回归（不替换封存核心）
+        run: bash native/tests/host-survival/run-audio-pause-candidate.sh .cache/mpv-pause-candidate
       - name: 完整构建与审计 HAR
         id: target
         run: python3 -B scripts/test/deveco26/evaluate.py build --out "$CI_OUT" --studio "$STUDIO" --wrapper "$WRAPPER" --common "$COMMON"
       - name: 验证缺失公共 API 的消费端编译失败
         id: negative
         run: python3 -B scripts/test/deveco26-gates/consumer.py --negative-api --out "$CI_OUT" --studio "$STUDIO" --wrapper "$WRAPPER" --common "$COMMON"
-      - name: 使用同一 HAR 构建独立消费者并验证九库
+      - name: 使用同一 HAR 构建独立消费者并验证 ARM64 库
         id: consumer
         run: python3 -B scripts/test/deveco26-gates/consumer.py --out "$CI_OUT" --studio "$STUDIO" --wrapper "$WRAPPER" --common "$COMMON"
       - name: 使用同一 HAR 编译 Hypium 套件

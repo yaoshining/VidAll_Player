@@ -1,0 +1,35 @@
+diff --git a/audio/out/ao_ohaudio.c b/audio/out/ao_ohaudio.c
+--- a/audio/out/ao_ohaudio.c
++++ b/audio/out/ao_ohaudio.c
+@@ -522,11 +522,21 @@
+     return result;
+ }
+ 
++// 调用方持有当前代的控制锁，与 start/reset/退休清理串行。
++static OH_AudioStream_Result pause_if_running(OH_AudioRenderer *renderer)
++{
++    OH_AudioStream_State state;
++    OH_AudioStream_Result result = OH_AudioRenderer_GetCurrentState(renderer, &state);
++    if (result != AUDIOSTREAM_SUCCESS || state != AUDIOSTREAM_STATE_RUNNING)
++        return result;
++    return OH_AudioRenderer_Pause(renderer);
++}
++
+ static void reset(struct ao *ao)
+ {
+     struct priv *p = ao->priv;
+     if (!mp_host_audio_control_lock(p->recovery_token)) return;
+-    OH_AudioRenderer_Pause(p->renderer);
++    pause_if_running(p->renderer);
+     OH_AudioRenderer_Flush(p->renderer);
+     reset_timing(p);
+     mp_host_audio_control_unlock(p->recovery_token);
+@@ -537,7 +547,7 @@
+     struct priv *p = ao->priv;
+     if (!mp_host_audio_control_lock(p->recovery_token)) return false;
+     OH_AudioStream_Result result;
+-    if (paused) result = OH_AudioRenderer_Pause(p->renderer);
++    if (paused) result = pause_if_running(p->renderer);
+     else {
+         mp_mutex_lock(&p->timing_lock);
+         p->timestamp_valid = false;

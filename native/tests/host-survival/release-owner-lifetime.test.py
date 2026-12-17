@@ -41,7 +41,8 @@ struct Session {
  std::atomic<bool> allowLate{false},closeEntered{false};
  int mode=0;
  bool IsRecoverySession()const{return false;}
- void InvalidateCompletion(){}
+ struct {bool revoked=false;void Revoke(){revoked=true;}} smb_;
+ void InvalidateCompletion(){assert(smb_.revoked);}
  void StopRendererLocked(){assert(gpuClosed||renderBackend_==vidall::render::RenderBackend::Software||!mpvInitialized_);windowFreed=true;}
  void CloseCallbackLocked(){callbackClosed=true;}
  void CloseIsolatedCallbacks(){std::lock_guard<std::mutex>l(callbackMutex_);CloseCallbackLocked();}

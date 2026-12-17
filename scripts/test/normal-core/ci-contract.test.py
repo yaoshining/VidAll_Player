@@ -85,8 +85,8 @@ class Contracts(unittest.TestCase):
   m=module('ci-target');base=self.root/'inputs';base.mkdir();names=['libmpv.so','libavcodec.so.62','libavformat.so.62','libavfilter.so.11','libavutil.so.60','libswresample.so.6','libswscale.so.9','libc++_shared.so'];rows=[]
   for n in names:
    p=base/n;p.write_bytes(('core-'+n).encode());rows.append({'path':n,'sha256':sha(p)})
-  bridge=bytearray(64);bridge[:6]=b'\x7fELF\x02\x01';bridge[18:20]=(183).to_bytes(2,'little');bp=self.root/'bridge';bp.write_bytes(bridge)
-  for mode in ['normal','wrong-core','missing-bridge','wrong-bridge','duplicate']:
+  bridge=bytearray(64);bridge[:6]=b'\x7fELF\x02\x01';bridge[18:20]=(183).to_bytes(2,'little');bp=self.root/'bridge';bp.write_bytes(bridge);bp.with_name('libvidall_player_smb2.so').write_bytes(bridge)
+  for mode in ['normal','wrong-core','missing-bridge','wrong-bridge','missing-smb','wrong-smb','duplicate']:
    har=self.root/(mode+'.har')
    with tarfile.open(har,'w:gz') as t:
     for row in rows:
@@ -95,6 +95,8 @@ class Contracts(unittest.TestCase):
      data=b'duplicate';i=tarfile.TarInfo('package/libs/arm64-v8a/libmpv.so');i.size=len(data);t.addfile(i,io.BytesIO(data))
     if mode!='missing-bridge':
      data=b'wrong' if mode=='wrong-bridge' else bytes(bridge);i=tarfile.TarInfo('package/libs/arm64-v8a/libvidall_player_native.so');i.size=len(data);t.addfile(i,io.BytesIO(data))
+    if mode!='missing-smb':
+     data=bytes(bridge)+(b'drift' if mode=='wrong-smb' else b'');i=tarfile.TarInfo('package/libs/arm64-v8a/libvidall_player_smb2.so');i.size=len(data);t.addfile(i,io.BytesIO(data))
    if mode=='normal':self.assertTrue(m.verify_har(har,rows,bp)['passed'])
    else:
     with self.assertRaises(ValueError):m.verify_har(har,rows,bp)
@@ -155,7 +157,7 @@ class Contracts(unittest.TestCase):
 
  def test_host_finish_rejects_post_context_change(self):
   m=module('ci-evidence');identity=module('ci-context');self.repo();before=identity.snapshot(self.root);out=self.root/'evidence';(out/'work').mkdir(parents=True);(out/'suite/public').mkdir(parents=True)
-  (out/'work/context.json').write_text(json.dumps({'passed':True,**before}));checks=[{'name':name,'passed':True,'exit':code,'expectedExit':code} for name,code in json.loads((HERE/'host-checks.json').read_text())['checks'].items()];self.assertEqual(len(checks),102)
+  (out/'work/context.json').write_text(json.dumps({'passed':True,**before}));checks=[{'name':name,'passed':True,'exit':code,'expectedExit':code} for name,code in json.loads((HERE/'host-checks.json').read_text())['checks'].items()];self.assertEqual(len(checks),97)
   (out/'suite/public/summary.json').write_text(json.dumps({'passed':True,'checks':checks}));(out/'suite/public/source-identities.json').write_text('{}')
   for c in checks:(out/'suite/public'/(c['name']+'.log')).write_text('PASS')
   (out/'suite/public/index.json').write_text('{}');steps={s:{'outcome':'success'} for s in ['context','dependencies','contracts','host']}
@@ -213,7 +215,7 @@ class Contracts(unittest.TestCase):
   helpers=self.root/'helpers';helpers.mkdir()
   for name in ['ci-context.py','normalize-har.py']:(helpers/name).write_bytes((HERE/name).read_bytes())
   (helpers/'ci-toolchain-lock.json').write_text(json.dumps(lock));m.HERE=helpers
-  sources=['packages/vidall-player/src/main/cpp/napi_init.cpp','native/runtime/process_runtime.cpp']
+  sources=['packages/vidall-player/src/main/cpp/napi_init.cpp','native/runtime/process_runtime.cpp','native/smb/mpv_smb_stream.cpp']
   for name in sources:p=self.root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('source')
   self.git('add','.');self.git('commit','-m','SDK fixture')
   output=self.root/'packages/vidall-player/build/default/outputs/default';cc=self.root/'packages/vidall-player/.cxx/default/default/debug/arm64-v8a/compile_commands.json';bridge=self.root/'packages/vidall-player/build/default/intermediates/stripped_native_libs/default/arm64-v8a/libvidall_player_native.so'
@@ -230,13 +232,13 @@ class Contracts(unittest.TestCase):
      if mode=='ambiguous':text+='[DEBUG] [ToolProvider] Using auto → /second/Studio.app (6.1.1.268)\n'
      if mode=='clean-fail':code=7
      if mode=='wrong-hash':(actual/'llvm/bin/clang').write_text('drift')
-     for p in [cc,bridge,*output.glob('*.har')]:p.unlink(missing_ok=True)
+     for p in [cc,bridge,bridge.with_name('libvidall_player_smb2.so'),*output.glob('*.har')]:p.unlink(missing_ok=True)
     elif args==['devecocli','build','--modules','vidall_player@default']:
      self.assertEqual(child['DEVECO_CLI_STUDIO_PATH'],str(studio.resolve()))
-     blob=bytearray(64);blob[:6]=b'\x7fELF\x02\x01';blob[18:20]=(183).to_bytes(2,'little');bridge.parent.mkdir(parents=True,exist_ok=True);bridge.write_bytes(blob);output.mkdir(parents=True,exist_ok=True)
+     blob=bytearray(64);blob[:6]=b'\x7fELF\x02\x01';blob[18:20]=(183).to_bytes(2,'little');bridge.parent.mkdir(parents=True,exist_ok=True);bridge.write_bytes(blob);bridge.with_name('libvidall_player_smb2.so').write_bytes(blob);output.mkdir(parents=True,exist_ok=True)
      with tarfile.open(output/'fixture.har','w:gz') as t:
-      for n in sorted(m.NAMES|{'libvidall_player_native.so'}):
-       data=bytes(blob) if n=='libvidall_player_native.so' else (base/n).read_bytes();item=tarfile.TarInfo('package/libs/arm64-v8a/'+n);item.size=len(data);t.addfile(item,io.BytesIO(data))
+      for n in sorted(m.HAR_NAMES):
+       data=bytes(blob) if n in m.BUILT_NAMES else (base/n).read_bytes();item=tarfile.TarInfo('package/libs/arm64-v8a/'+n);item.size=len(data);t.addfile(item,io.BytesIO(data))
      cc.parent.mkdir(parents=True,exist_ok=True);cc.write_text(json.dumps([{'file':str(self.root/n),'arguments':[str(actual/'llvm/bin/clang'),'--sysroot='+str(actual/'sysroot'),'-c',str(self.root/n)]} for n in sources]))
     (work/(name+'.log')).write_text(text);rows.append({'name':name,'exit':code,'passed':code==0})
     if code:raise RuntimeError(name+' 失败：'+str(code))

@@ -4,6 +4,8 @@
 **日期**：2026-07-27
 **Issue**：#41
 
+以下记录原受控核心的历史契约。Player HAR 播放路由及 SMB userinfo 例外以 [Spec 020](../020-mpv-libsmb2-stream/spec.md) 为准；本规格不再描述 HAR 的现行 SMB 路径。
+
 ## 用户场景与验收
 
 用户可以通过公开 ArkTS API 传入不含 userinfo 的 `smb://host/share/path` URI。若服务器允许匿名访问，播放器不注入凭据；若服务器要求认证，凭据只能通过内部原生桥接的运行时安全通道提供，不能出现于 URI、公开类型、事件、日志、SBOM、审计或制品。

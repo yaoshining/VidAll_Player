@@ -22,19 +22,25 @@ function inputFailure(code: string, message: string): PlayerFailure {
   });
 }
 
-export function parseUri(uri: string): ParsedUri {
+export function parseUri(uri: string, smbUserinfo: boolean = false): ParsedUri {
   const match = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)([^?#]*)?(?:\?[^#]*)?(?:#.*)?$/i.exec(uri);
   if (match === null) {
     throw inputFailure('INVALID_URI', 'Media URI must be an absolute URI.');
   }
-  const authority = match[2];
-  if (authority.indexOf('@') >= 0) {
-    throw inputFailure('URL_USERINFO_FORBIDDEN', 'Media URI must not contain user information.');
+  const scheme = match[1].toLowerCase();
+  let authority = match[2];
+  const separator = authority.indexOf('@');
+  if (separator >= 0) {
+    if (!smbUserinfo || scheme !== 'smb') {
+      throw inputFailure('URL_USERINFO_FORBIDDEN', 'Media URI must not contain user information.');
+    }
+    // 仅用于校验，凭据交由原生 SMB 私有通道处理。
+    authority = authority.substring(separator + 1);
   }
   if (authority.length === 0) {
     throw inputFailure('INVALID_URI', 'Network media URI must include a host.');
   }
-  return { scheme: match[1].toLowerCase(), authority: authority.toLowerCase(), path: match[3] ?? '' };
+  return { scheme, authority: authority.toLowerCase(), path: match[3] ?? '' };
 }
 
 function validateHeaders(headers?: Record<string, string>): void {
@@ -109,7 +115,7 @@ function isLoopbackAuthority(authority: string): boolean {
 // 在输入校验直接拒绝并给出稳定错误码，避免静默失败或误导消费者宣称支持。
 const UNVERIFIED_OPTIONAL_PROTOCOLS: string[] = ['rtsp', 'rtmp', 'udp', 'srt'];
 
-// direct SMB 已由受控 ARM64 libmpv 制品提供，并在 CI 中完成 ELF 与符号审计。
+// direct SMB 由 ARM64 HAR 内的 mpv 自定义流提供。
 function isDirectSmbAvailable(): boolean {
   return true;
 }
@@ -123,7 +129,7 @@ function validateSmbUri(parsed: ParsedUri): void {
   }
 
   const segments = parsed.path.substring(1).split('/');
-  if (segments.length === 0 || segments[0].length === 0) {
+  if (segments.length < 2 || segments[0].length === 0) {
     throw inputFailure('INVALID_SMB_URI', 'SMB media URI must include a share name.');
   }
   for (let index = 0; index < segments.length; index++) {
@@ -154,7 +160,7 @@ export function validateMediaSource(source: MediaSource): void {
       throw inputFailure('URL_USERINFO_FORBIDDEN', 'Media URI must not contain user information.');
     }
   } else {
-    const parsed = parseUri(source.uri);
+    const parsed = parseUri(source.uri, source.kind === 'smb');
     if (UNVERIFIED_OPTIONAL_PROTOCOLS.indexOf(parsed.scheme) >= 0) {
       throw inputFailure('PROTOCOL_NOT_VERIFIED',
         `可选协议 ${parsed.scheme} 尚未完成真机验证 (Optional protocol ${parsed.scheme} is not verified on device).`);

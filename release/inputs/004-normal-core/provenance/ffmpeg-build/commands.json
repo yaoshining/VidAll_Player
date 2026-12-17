@@ -1,0 +1,43 @@
+[
+  [
+    "src/configure",
+    "--prefix=/opt/ohos-ffmpeg8",
+    "--arch=aarch64",
+    "--target-os=linux",
+    "--enable-cross-compile",
+    "--cc=./toolchain/llvm/bin/aarch64-unknown-linux-ohos-clang",
+    "--cxx=./toolchain/llvm/bin/aarch64-unknown-linux-ohos-clang++",
+    "--ar=./toolchain/llvm/bin/llvm-ar",
+    "--nm=./toolchain/llvm/bin/llvm-nm",
+    "--ranlib=./toolchain/llvm/bin/llvm-ranlib",
+    "--strip=./toolchain/llvm/bin/llvm-strip",
+    "--sysroot=./toolchain/sysroot",
+    "--extra-cflags=-fPIC -I./deps/include",
+    "--extra-ldflags=-L./deps/lib",
+    "--pkg-config-flags=--static",
+    "--disable-static",
+    "--enable-shared",
+    "--enable-pic",
+    "--disable-programs",
+    "--disable-doc",
+    "--disable-avdevice",
+    "--disable-autodetect",
+    "--disable-xlib",
+    "--disable-sdl2",
+    "--enable-network",
+    "--enable-gnutls",
+    "--enable-gpl",
+    "--enable-version3",
+    "--disable-nonfree",
+    "--enable-ohcodec"
+  ],
+  [
+    "make",
+    "-j12"
+  ],
+  [
+    "make",
+    "install",
+    "DESTDIR=/Users/yaoshining/.y3code/worktrees/ohos_ijkplayer/y3-4619b61a-1c1b02236bb3b049/out/arm64-no-smb.t2ZL1Z/build-01/install"
+  ]
+]

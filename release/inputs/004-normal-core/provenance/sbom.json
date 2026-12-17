@@ -1,98 +1,56 @@
 {
   "schemaVersion": 1,
-  "format": "项目配套清单（非认证 SPDX）",
+  "format": "project inventory",
   "runtime": [
     {
+      "path": "arm64-v8a/libavcodec.so.62",
+      "size": 12305424,
+      "sha256": "f0a04680508919a3a327cbaa93b2181a7633c4fd8e2ef7a4da3dee823dfcb9f4"
+    },
+    {
       "path": "arm64-v8a/libavfilter.so.11",
-      "sha256": "82b431c76910f2a826c7679b3cfb9273dd131c1566d06cee1f80818f23c2622c",
-      "size": 3942968
+      "size": 3942952,
+      "sha256": "0160c614897213960ea9e06735076296a6bf4d887562393ae1ebaec0c4250d04"
     },
     {
       "path": "arm64-v8a/libavformat.so.62",
-      "sha256": "106d9d216b11c45fc96c5b0073288ff7f247018a5d9aeced1bfdf612d6f40a37",
-      "size": 19264304
-    },
-    {
-      "path": "arm64-v8a/libswscale.so.9",
-      "sha256": "f1982cde4d2b6d899f99e38ae4cfb50dcda4859e9912a6b4f18913ebaf9836a0",
-      "size": 738672
-    },
-    {
-      "path": "arm64-v8a/libavcodec.so.62",
-      "sha256": "692a946baf97629287c4e23461c243b2080e91a825be11efb4ac4764972bbdd3",
-      "size": 12305456
-    },
-    {
-      "path": "arm64-v8a/libmpv.so",
-      "sha256": "c1997eee1f1190aca663e49ef86e98b96a1403cf5e2f99b16158cd217ef7d56a",
-      "size": 15718232
-    },
-    {
-      "path": "arm64-v8a/libc++_shared.so",
-      "sha256": "9b67147034bfc1d2b7b51b97b638713f90bd8ca9cf4acbcdac6cbc6d155f6042",
-      "size": 1262504
-    },
-    {
-      "path": "arm64-v8a/libswresample.so.6",
-      "sha256": "4244a9e1e2697bd8ec35436148d55d5e8b2c09080c40754cc505a05c5fc52e3b",
-      "size": 91704
+      "size": 5977752,
+      "sha256": "4a764209ceac8ba9f9f859ac8a5db3dedb785687504329af6c0ad722b0c0fb84"
     },
     {
       "path": "arm64-v8a/libavutil.so.60",
-      "sha256": "ba410532a07b16e018d6d57bc744576b3cfa2e246d4fa028c2adae95205777e2",
-      "size": 683352
+      "size": 683336,
+      "sha256": "d74d6fc8a973dfd48c13dcf0329e98d7da6b101ec68f3e3cf72b086c594bbcf3"
+    },
+    {
+      "path": "arm64-v8a/libc++_shared.so",
+      "size": 1262504,
+      "sha256": "9b67147034bfc1d2b7b51b97b638713f90bd8ca9cf4acbcdac6cbc6d155f6042"
+    },
+    {
+      "path": "arm64-v8a/libmpv.so",
+      "size": 15724952,
+      "sha256": "4e35bcc57b47745e7b94b8912b6ba2cbde50cb055c6a38afb38c3ca6e3e67ee2"
+    },
+    {
+      "path": "arm64-v8a/libswresample.so.6",
+      "size": 91688,
+      "sha256": "314ac185290b1ea10c4757b3fd40e5323092005c657bfdb1f1bcb103fce62a71"
+    },
+    {
+      "path": "arm64-v8a/libswscale.so.9",
+      "size": 738640,
+      "sha256": "82d12ad8e959a0d0be0eaf9550bed469d166210ded0f584fdf114f14450b1fa1"
     }
   ],
-  "staticLinkInputs": [
-    {
-      "path": "run/deps/lib/libass.a",
-      "sha256": "57031b8e8199a1d2a1343bc7880e8bd9988d3ae2d5193c8d39f866900be3023c"
-    },
-    {
-      "path": "run/deps/lib/libdovi.a",
-      "sha256": "cc4d8d41b6251afe6a36f427df7cec7fca533bf14ee9b7c26bd2248b9199e1dc"
-    },
-    {
-      "path": "run/deps/lib/libfontconfig.a",
-      "sha256": "3adb4b2916ca831bafaecd345d086a056c3f070a7e44ee159c001f21dc371641"
-    },
-    {
-      "path": "run/deps/lib/libfreetype.a",
-      "sha256": "21a5cf4d25ded30e97cce18ae8ed05df8fa10e8c13dd8c87f9c4bf6120d836f2"
-    },
-    {
-      "path": "run/deps/lib/libfribidi.a",
-      "sha256": "e159bd5688d004ee120885dd3a74bff338300f4d91aa94872e54898fb0f5db79"
-    },
-    {
-      "path": "run/deps/lib/libharfbuzz.a",
-      "sha256": "f67e156d0d67ddb3ebadb061e9e5692c7842fc0ceacb31ad6e8e64373348edf9"
-    },
-    {
-      "path": "run/deps/lib/liblcms2.a",
-      "sha256": "36c04ed4ae908dfde71ce3a7ed4de1bbb5382dd6567b573c5f14ffa6c094a602"
-    },
-    {
-      "path": "run/deps/lib/liblua.a",
-      "sha256": "21da61f7b45071e8c92b1713abea20db586a0f6fbfbba5671bc995b0a68b13fe"
-    },
-    {
-      "path": "run/deps/lib/libshaderc_combined.a",
-      "sha256": "0be975c2560a5aedb76ffe374ddd98e591dbbcd0d2481251984227cdbdebf346"
-    },
-    {
-      "path": "run/deps/lib/libxml2.a",
-      "sha256": "899918d31c9074dc71ed48438e534007fa4b22639577175d63d7d7986ab32d70"
-    },
-    {
-      "path": "run/libplacebo/install/lib/libplacebo.a",
-      "sha256": "a0c1e102b3403e84ca464dea4573fa16180b9b654c6f07325635e7370f808d57"
-    }
+  "tlsBuildInputs": [
+    "zlib-1.3.1",
+    "gmp-6.3.0",
+    "nettle-3.9.1",
+    "libtasn1-4.19.0",
+    "gnutls-3.8.7"
   ],
+  "mpvStaticLinkEvidence": "mpv-link-inputs.json",
   "licenseIndex": "../licenses/index.json",
-  "sourceLock": "source-lock.json",
-  "formalArtifactAllowed": false,
-  "scope": "核心动态库、静态链接输入与生产者来源/许可证索引；系统平台库不随包分发",
-  "ffmpegRuntimeSource": "ffmpeg-recovery-sdk.json",
-  "mpvCompileSourceLock": "source-lock.json"
+  "sourceLock": "source-lock.json"
 }

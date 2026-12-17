@@ -1,6 +1,5 @@
 #include "process_runtime.h"
 #include <mpv/ohcodec_terminal.h>
-#include <libavformat/ohcodec_smb_runtime.h>
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -15,7 +14,6 @@ uint32_t mpv_ohcodec_terminal_api_version(){return MPV_OHCODEC_TERMINAL_ABI_VERS
 int mpv_ohcodec_terminal_register(const mpv_ohcodec_terminal_config*){return 0;}
 int mpv_ohcodec_terminal_enable(){return 0;}
 int mpv_ohcodec_terminal_snapshot(mpv_ohcodec_terminal_record*r){if(!terminal)return 0;r->stage=1;r->platform_error=-4;return 1;}
-int ohcodec_smb_runtime_configure_v1(const ohcodec_smb_runtime_v1*){return 0;}
 #ifndef NO_RECOVERY_ABI
 uint32_t mpv_host_recovery_api_version(){return version;}
 #ifndef NO_FAULT_LOAD_ABI
@@ -31,7 +29,7 @@ int main(int argc,char**argv){
  assert(argc==3);mkdir(argv[2],0700);
  if(std::string(argv[1])=="abi")version=0;
  if(std::string(argv[1])=="old-version")version=0x10000;
- auto rc=vidall::runtime::Configure(argv[2],"[global]\nclient min protocol = SMB2_02\n",1000,vidall::runtime::TerminalPolicy::PreserveHost);
+ auto rc=vidall::runtime::Configure(argv[2],1000,vidall::runtime::TerminalPolicy::PreserveHost);
 #if defined(NO_RECOVERY_ABI) || defined(NO_FAULT_LOAD_ABI)
  version=0;
 #endif
@@ -46,7 +44,7 @@ int main(int argc,char**argv){
  assert(oldGeneration==1);
  assert(!vidall::runtime::SessionAdmissionError(oldGeneration,false));
  assert(!vidall::runtime::SessionAdmissionError(oldGeneration,true));
- assert(vidall::runtime::Configure(argv[2],"[global]\nclient min protocol = SMB2_02\n",1000));
+ assert(vidall::runtime::Configure(argv[2],1000));
  retired=true;assert(vidall::runtime::CaptureGeneration()==0);
  assert(vidall::runtime::SessionAdmissionError(oldGeneration,true));
  holdFault=true;terminal=true;

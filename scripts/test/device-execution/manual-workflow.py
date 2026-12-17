@@ -14,7 +14,8 @@ import io
 import zipfile
 
 HERE=Path(__file__).resolve().parent
-CONTROLLER_SHA256='7d9a5cf0bcb22531f4435a5760f2df4d67d099aff60965ec80afd859c5f17363'
+# 固定已审查的十库控制器；改动仅为加入 Player 私有 libsmb2，自此仍拒绝摘要漂移。
+CONTROLLER_SHA256='d8305fcec48d536f3b04265f71468e3ac74b7111e3b73d30514c8c43d8312701'
 REPO='yaoshining/VidAll_Player'
 WORKFLOW='.github/workflows/deveco26-pr82-gates.yml'
 BUNDLE='com.yaoshining.vidalldeviceprobe'

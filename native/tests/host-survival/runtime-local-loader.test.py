@@ -7,13 +7,11 @@ with tempfile.TemporaryDirectory() as d:
  (p/'core.cpp').write_text(r'''
 #include "host_recovery_api.h"
 #include <mpv/ohcodec_terminal.h>
-#include <libavformat/ohcodec_smb_runtime.h>
 extern "C" {
 uint32_t mpv_ohcodec_terminal_api_version(){return MPV_OHCODEC_TERMINAL_ABI_VERSION;}
 int mpv_ohcodec_terminal_register(const mpv_ohcodec_terminal_config*){return 0;}
 int mpv_ohcodec_terminal_enable(){return 0;}
 int mpv_ohcodec_terminal_snapshot(mpv_ohcodec_terminal_record*){return 0;}
-int ohcodec_smb_runtime_configure_v1(const ohcodec_smb_runtime_v1*){return 0;}
 uint32_t mpv_host_recovery_api_version(){return MPV_HOST_RECOVERY_ABI_VERSION;}
 uint64_t mpv_host_recovery_generation(){return 1;}
 unsigned mpv_host_recovery_audio_pending(){return 0;}
@@ -26,7 +24,7 @@ int mpv_host_fault_snapshot(mpv_host_fault_record*){return 0;}
 #include <dlfcn.h>
 extern "C" void* TestDlsym(void* handle,const char* name) { return handle==RTLD_DEFAULT?nullptr:dlsym(handle,name); }
 extern "C" const char* configure_local(const char* path) {
-return vidall::runtime::Configure(path,"[global]\\nclient min protocol = SMB2_02\\n",1000,vidall::runtime::TerminalPolicy::PreserveHost);
+return vidall::runtime::Configure(path,1000,vidall::runtime::TerminalPolicy::PreserveHost);
 }
 ''')
  flags=['clang++','-std=c++17','-shared','-fPIC','-pthread','-DVIDALL_MPV_AVAILABLE=1','-I'+str(root/'native/runtime'),'-I'+str(root/'native/mpv'),'-I'+str(root/'release/inputs/004-normal-core/include')]
