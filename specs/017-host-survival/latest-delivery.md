@@ -1,8 +1,18 @@
 # Spec017 当前候选与未完成交付
 
-2026-11-15：四项待办 **3/4完成**。当前原始CI HAR已完成API24 TV核心五项；已提交[PR #94](https://github.com/yaoshining/VidAll_Player/pull/94)，审查与iMac CI进行中，尚未合并，API19 TV正式文件入口仍未验收。多次永久挂起耗尽资源移至[#93](https://github.com/yaoshining/VidAll_Player/issues/93)，未解决但不再阻塞本次交付。
+2026-11-15：四项待办 **3/4完成**。[PR #94](https://github.com/yaoshining/VidAll_Player/pull/94)已合并main；主线云端完整门禁与同提交原始HAR构建均已通过。API19 TV正式入口、完整x86_64和[#93](https://github.com/yaoshining/VidAll_Player/issues/93)独立保持开放。
 
-## PR审查候选：bc85db8（不是已合并交付）
+## 最新主线交付：8a3ce57
+
+- 源提交：`8a3ce572fb4b534cb4308db4c5f7c356cea5332b`；[主线完整门禁](https://github.com/yaoshining/VidAll_Player/actions/runs/43724707208)全部通过；诊断与原生来源检查亦通过。
+- [下载原始HAR附件](https://github.com/yaoshining/VidAll_Player/actions/runs/43724960599/artifacts/14165139657)：ZIP内为`vidall_player.har`、`SOURCE_COMMIT`、`SHA256SUMS`；附件有效至北京时间2026-11-29 22:38。需要GitHub仓库访问权限。
+- 原始HAR SHA-256：`79260c2afdca171247498289c6d6ca68ae54de5e1e0c2c13f8f2ec716f0a1adf`。
+- 实际构建：GitHub托管云端Mac、`macos-26-arm64`，runner `GitHub Actions 1000005885`，工作流43724960599，模块目标`deveco26`。最终HAR不是iMac或本地产物；mpv/libplacebo封存输入此前在本地MacBook Pro交叉构建，FFmpeg沿用上游预编译SDK。
+- 完整播放仅`arm64-v8a`九库；[每库哈希与CI身份](device-evidence/t072-main-ci.json)。没有混入x86_64旧探针；当前未提供x86_64完整播放支持。
+- 主线门禁和下载包是同提交、同目标的两次独立构建，整体HAR/Player桥哈希不同，不能称为同一字节产物；八个封存依赖逐字节一致。差异核查结果与交付回执见[T072](device-evidence/t072-main-delivery.md)。当前原包尚未完成API19 TV设备验收。
+- TV按本文末尾迁移步骤及[宿主接入合同](../../docs/normal-core-integration.md)接入，不修改/重打包Player产物。API19待办`6j2g2F397Qhmp3jp`、x86_64待办`6j2g2Cx8C3QRMQvp`仍未完成。
+
+## 历史PR审查候选：bc85db8（不能替代新主线产物）
 
 - [iMac原始HAR构建43703061372](https://github.com/yaoshining/VidAll_Player/actions/runs/43703061372)，源提交`bc85db8f06037a3449c23911cdbecd07de348ffb`；原始HAR SHA-256：`ada5d4c78bede7191dd55530b793efaea30e5eafedc27c9636cf7935c03f2f0b`。
 - 实际runner为`yaoshiningdeiMac` / self-hosted macOS X64；[原HAR及九库记录](device-evidence/t069-ci.json)。仅ARM64九库，每库与下面T066/T068候选完全一致；总体HAR字节不同，不冒称已用新HAR完成设备重验。
