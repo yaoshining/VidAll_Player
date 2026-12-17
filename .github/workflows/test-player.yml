@@ -115,6 +115,7 @@ jobs:
           python3 -B native/tests/audio-interrupt/legacy-lifetime.test.py "$AUDIO_OUT/mpv" 2>&1 | tee "$AUDIO_OUT/legacy-lifetime.log"
           python3 -B native/tests/host-survival/audio-data.test.py "$AUDIO_OUT/mpv" 2>&1 | tee "$AUDIO_OUT/data.log"
           python3 -B native/tests/host-survival/audio-control.test.py "$AUDIO_OUT/mpv" 2>&1 | tee "$AUDIO_OUT/control.log"
+          bash native/tests/host-survival/run-audio-pause-candidate.sh .cache/mpv-interrupt 2>&1 | tee "$AUDIO_OUT/pause-candidate.log"
           python3 -B native/tests/host-survival/audio-lifecycle.test.py "$AUDIO_OUT/mpv" 2>&1 | tee "$AUDIO_OUT/lifecycle.log"
           python3 -B native/tests/host-survival/audio-clock.test.py "$AUDIO_OUT/mpv" 2>&1 | tee "$AUDIO_OUT/clock.log"
           python3 -B native/tests/host-survival/audio-close-order.test.py "$AUDIO_OUT/mpv" 2>&1 | tee "$AUDIO_OUT/close-order.log"

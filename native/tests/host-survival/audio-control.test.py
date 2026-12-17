@@ -7,6 +7,7 @@ def function(name):
  m=re.search(r'^static [\w *]+\b'+name+r'\([^;]*?\)\s*\n\{.*?^\}',s,re.M|re.S)
  assert m, name
  return m[0]
+helpers = ['pause_if_running'] if 'static OH_AudioStream_Result pause_if_running(' in s else []
 code=r'''
 #define _POSIX_C_SOURCE 200809L
 #include "host_recovery.h"
@@ -105,7 +106,7 @@ int main(int argc,char**argv){
  OH_AudioRenderer prepared={.state=AUDIOSTREAM_STATE_PREPARED};assert(stop_for_recovery(&prepared)==0&&prepared.stops==0);
  OH_AudioRenderer failed={.state=AUDIOSTREAM_STATE_RUNNING,.failed=1};assert(stop_for_recovery(&failed)!=0);
 }
-'''.replace('/* METHODS */','\n'.join(function(n) for n in ['stop_for_recovery','reset','set_pause','start']))
+'''.replace('/* METHODS */','\n'.join(function(n) for n in helpers + ['stop_for_recovery','reset','set_pause','start']))
 with tempfile.TemporaryDirectory() as d:
  p=Path(d);(p/'test.c').write_text(code)
  subprocess.run(['clang','-std=c11','-pthread','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-I'+str(root/'native/mpv'),str(p/'test.c'),str(root/'native/mpv/host_recovery.c'),'-o',str(p/'test')],check=True)
