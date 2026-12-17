@@ -226,7 +226,7 @@ T068结果见[核心五项与边界](device-evidence/t068-diagnosis.md)。API24 
 ### T069：PR与CI跟进（2026-11-15）
 - [x] 已提交[PR #94](https://github.com/yaoshining/VidAll_Player/pull/94)，正文显著标注API19/x86_64剩余缺口；Todoist `6j2cRxqXR7rG9RQG`。
 - [x] bc85db8的分支iMac43703061372与合并预览43703067320通过；原HAR/ARM64九库/实际runner核验，102项宿主CI通过，见[CI记录](device-evidence/t069-ci.json)；Todoist `6j2cRxrwQpXHm5wp`。后续提交的最终检查仍由下一子项逐head核对。
-- [ ] 验证并处理自动审查、最终检查和未解决线程；Todoist `6j2cRxw9HPpRP8xG`。
+- [x] 验证并处理审查、最终检查和未解决线程；19d8bfc实际执行检查通过、零未解决线程，用户明确授权后PR94合并main；第三方额度/体积跳过限制保留。Todoist `6j2cRxw9HPpRP8xG`。
 - [ ] 第4项最终交付及API19 TV正式入口；根任务`6j295Q7jffjHC3qp`保持开放。
 
 负责会话修复 issue #89 / local / `01a1bccc-e2cc-7a13-8cd6-31aae7079fb0`；复用Spec017分区`6j296fXM7c27Vg7p`。多次底层永久挂起耗尽资源移至#93，仍未解决但非本次交付前置。
@@ -246,3 +246,11 @@ Todoist `6j2fmV64v5vjrCFG`，负责会话修复 issue #89 / local / 01a1bccc-e2c
 - [x] 回归接入已有音频CI，接入约束先红后绿；不增加生产或平台改动。
 
 远端CI与审查线程处理结果以[PR94线程](https://github.com/yaoshining/VidAll_Player/pull/94#discussion_r4578674268)的逐提交回执为准，不以上述本地实现勾选冒称远端已通过。Todoist `6j2fv9rj8R447mwG`，负责会话修复 issue #89 / local / 01a1bccc-e2cc-7a13-8cd6-31aae7079fb0。
+
+### T072：主线合并与原始HAR交付
+- [x] 用户授权后核对19d8bfc绿色检查及零未解决线程，合并PR94，main提交8a3ce572fb4b534cb4308db4c5f7c356cea5332b。
+- [x] 主线云端完整门禁43724707208通过。
+- [x] 同提交deveco26原HAR构建43724960599通过，核验HAR/九库/机器身份及桥差异，交付TV迁移步骤；见device-evidence/t072-main-delivery.md。
+- [x] API19 TV和x86_64拆为独立待办，未提前验收。
+
+Todoist：交付`6j2g2F2QrPfrJFPp`；API19 `6j2g2F397Qhmp3jp`；x86_64 `6j2g2Cx8C3QRMQvp`。仍属Spec017分区6j296fXM7c27Vg7p，负责会话修复 issue #89 / local / 01a1bccc-e2cc-7a13-8cd6-31aae7079fb0。原第4项包含TV正式接入，未完成前根清单保持3/4。

@@ -1,0 +1,82 @@
+{
+  "sourceCommit": "8a3ce572fb4b534cb4308db4c5f7c356cea5332b",
+  "runId": 43724960599,
+  "runUrl": "https://github.com/yaoshining/VidAll_Player/actions/runs/43724960599",
+  "artifactId": 14165139657,
+  "artifactUrl": "https://github.com/yaoshining/VidAll_Player/actions/runs/43724960599/artifacts/14165139657",
+  "artifactExpiresAt": "2026-11-29T14:38:50Z",
+  "harFile": "vidall_player.har",
+  "harSHA256": "79260c2afdca171247498289c6d6ca68ae54de5e1e0c2c13f8f2ec716f0a1adf",
+  "libraries": {
+    "package/libs/arm64-v8a/libavcodec.so.62": "692a946baf97629287c4e23461c243b2080e91a825be11efb4ac4764972bbdd3",
+    "package/libs/arm64-v8a/libavfilter.so.11": "82b431c76910f2a826c7679b3cfb9273dd131c1566d06cee1f80818f23c2622c",
+    "package/libs/arm64-v8a/libavformat.so.62": "106d9d216b11c45fc96c5b0073288ff7f247018a5d9aeced1bfdf612d6f40a37",
+    "package/libs/arm64-v8a/libavutil.so.60": "ba410532a07b16e018d6d57bc744576b3cfa2e246d4fa028c2adae95205777e2",
+    "package/libs/arm64-v8a/libc++_shared.so": "9b67147034bfc1d2b7b51b97b638713f90bd8ca9cf4acbcdac6cbc6d155f6042",
+    "package/libs/arm64-v8a/libmpv.so": "405ce871811e9956fce593a19651a8f50b826a8ff46612881646f0c7685afa21",
+    "package/libs/arm64-v8a/libswresample.so.6": "4244a9e1e2697bd8ec35436148d55d5e8b2c09080c40754cc505a05c5fc52e3b",
+    "package/libs/arm64-v8a/libswscale.so.9": "f1982cde4d2b6d899f99e38ae4cfb50dcda4859e9912a6b4f18913ebaf9836a0",
+    "package/libs/arm64-v8a/libvidall_player_native.so": "801eec0d6af59efa42bff93f6fcf264b715c1d3a5eaadb61969b2ef042de3cef"
+  },
+  "architectures": [
+    "arm64-v8a"
+  ],
+  "runner": "GitHub Actions 1000005885",
+  "runnerType": "GitHub托管云端Mac / macos-26-arm64",
+  "target": "deveco26",
+  "mainGate": {
+    "runId": 43724707208,
+    "status": "success",
+    "runner": "GitHub Actions 1000005882",
+    "harSHA256": "37919d53e583933df20ace7498c2ada883e6441a523b8b4ca0ed5be2ededd327",
+    "libraries": {
+      "libavcodec.so.62": "692a946baf97629287c4e23461c243b2080e91a825be11efb4ac4764972bbdd3",
+      "libavfilter.so.11": "82b431c76910f2a826c7679b3cfb9273dd131c1566d06cee1f80818f23c2622c",
+      "libavformat.so.62": "106d9d216b11c45fc96c5b0073288ff7f247018a5d9aeced1bfdf612d6f40a37",
+      "libavutil.so.60": "ba410532a07b16e018d6d57bc744576b3cfa2e246d4fa028c2adae95205777e2",
+      "libc++_shared.so": "9b67147034bfc1d2b7b51b97b638713f90bd8ca9cf4acbcdac6cbc6d155f6042",
+      "libmpv.so": "405ce871811e9956fce593a19651a8f50b826a8ff46612881646f0c7685afa21",
+      "libswresample.so.6": "4244a9e1e2697bd8ec35436148d55d5e8b2c09080c40754cc505a05c5fc52e3b",
+      "libswscale.so.9": "f1982cde4d2b6d899f99e38ae4cfb50dcda4859e9912a6b4f18913ebaf9836a0",
+      "libvidall_player_native.so": "5b817d09c981cc84ba69fe122bd51b0471bddf76a2e383501384a9d52e556fd9"
+    }
+  },
+  "mainOtherChecks": [
+    {
+      "runId": 43724707130,
+      "status": "success"
+    },
+    {
+      "runId": 43724707137,
+      "status": "success"
+    }
+  ],
+  "sameLibrariesAsMainGate": false,
+  "api19Accepted": false,
+  "x86_64Supported": false,
+  "currentHarDeviceAccepted": false,
+  "todoist": {
+    "delivery": "6j2g2F2QrPfrJFPp",
+    "api19": "6j2g2F397Qhmp3jp",
+    "x86_64": "6j2g2Cx8C3QRMQvp"
+  },
+  "cancelledNonDeliveryRun": 43724782160,
+  "bridgeComparison": {
+    "changedInstructionCount": 1066,
+    "opcodes": {
+      "add": 1060,
+      "adrp": 1,
+      "adr": 5
+    },
+    "resolvedAddressReferences": 1065,
+    "sameReferencedBytesAfterPathNormalization": true,
+    "unhandled": [],
+    "differentResolvedReferences": 0,
+    "normalizedReadOnlyStringsEqual": true,
+    "relocatedReferencesEqual": {
+      ".dynsym": 14,
+      ".rela.dyn": 253
+    }
+  },
+  "bridgeDifferenceReason": "独立工作流在source子目录构建，内嵌napi_init.cpp绝对路径多source/；常量布局、地址引用、动态符号和重定位随之变化。路径归一后的只读字符串及所有变化引用一致；不是同一字节产物。"
+}
