@@ -6,5 +6,6 @@ Todoist「Player」分区待同步：`Spec 022 · OHAudio Pause 状态守卫`；
 
 - [x] T001 核对交付 ELF，确认两个无守卫调用，旧源码回归复现 `reset` 重复向 PAUSED 提交 Pause。
 - [x] T002 候选补丁及红/绿回归通过；回归覆盖非运行态、查询/平台失败、Resume、Flush、时钟和退休关闭链路。
-- [ ] T003 用完整锁定的 mpv 依赖重建并输出包含修复的新 HAR：当前历史 Phase30 A 封存路径和旧构建目录不可用，iMac 未配置封存输入变量。未替换现行 `libmpv.so`。
-- [ ] T004 整理中文 Player PR，不合并；MatePad 上的修复版压力回归须在 T003 之后。
+- [ ] T003 用完整锁定的 mpv 依赖重建并输出包含修复的新 HAR：历史 Phase30 A 封存路径、旧构建目录及历史 artifact 均不可用，iMac 未配置封存输入变量。未替换现行 `libmpv.so`，继续使用 Spec 021 已验瘦身 HAR。
+- [x] T004 [Player PR #97](https://github.com/yaoshining/VidAll_Player/pull/97) 已合并至 `main`（`c803051`）；[iMac 分支 CI](https://github.com/yaoshining/VidAll_Player/actions/runs/50000688026) 宿主候选及旧核心封装通过，未交付音频修复版。
+- [ ] T005 MatePad 音频压力回归须在 T003 之后；不能以旧核心封装代验。
