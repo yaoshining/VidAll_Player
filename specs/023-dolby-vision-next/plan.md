@@ -69,3 +69,7 @@ profile 1–127，compatibility 0–15，布尔 0/1，空值表示未知；elTyp
 ### 八库消费门禁
 
 `native/scripts/verify-dv-combined-sdk.py` 从独立隔离目录读取新组合（id 004-normal-core-ffmpeg9-dovi）及明确 producer/patch commit 和 manifest SHA；拒绝旧 ABI、额外文件/symlink、未锁定库和错误状态；核验真实动态 ELF、四个 OHCodec terminal 导出、FFmpeg9.1 versioned imports、六库 header/pkg-config 及 libdovi producer 来源。它不修改封存核心、不安装 HAR、不允许正式发布。独立 metadata 负例只验证门禁行为，待 A 实际组合 artifact 后再真实运行 ELF 与 SDK 消费。
+
+### Vulkan headers 真实 ARM64 编译适配
+
+A run 52076667078 MPV 已编到 249/258 objects；新版 Khronos 74d8a6c 不包含 OpenHarmony legacy `VK_OHOS_native_buffer` 的扩展字符串与 acquire/release PFN 声明，而两份 external_memory struct/sType 相符。第三层 mpv patch `mpv-v0.42.0-ohos-vulkan-headers.patch` 仅 guarded legacy 声明，源于 OpenHarmony 官方锁定 c412f30，保留两扩展检查和设备函数指针检查。特别保留旧 vendor NativeBuffer handle 0x2000，而新版 Khronos 的 0x8000 并非同一 ABI。此项只修复编译/保留历史 vendor 路径，不证明新 GPU driver 实际导入；必须真机验证，不以硬编码扩展或关闭 gate 回避。

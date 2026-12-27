@@ -44,6 +44,17 @@
       "path": "patches/libplacebo/support-external-yuv-zero-copy.patch",
       "gitBlob": "f00344a3ad8fa0bd937493f823b45b4218d8bf29",
       "note": "候选原始补丁来源；须与实际旧 producer 封存补丁审查对账"
+    },
+    "vulkanHeaders": {
+      "repository": "https://github.com/KhronosGroup/Vulkan-Headers.git",
+      "commit": "74d8a6cb930c68ef617b202c3ff3c59d919e086b"
+    },
+    "legacyOhVulkanHeaders": {
+      "repository": "https://github.com/openharmony/third_party_vulkan-headers.git",
+      "commit": "c412f30581628826de3e6421a319af260239bd17",
+      "path": "include/vulkan/vulkan_ohos.h",
+      "legacyHandleValue": "0x00002000",
+      "canonicalKhronosHandleValue": "0x00008000"
     }
   },
   "ffmpegCandidateLibraries": {
@@ -64,6 +75,7 @@
     "libplacebo": "native/patches/dolby-vision-next/libplacebo-v7.387.0-ohos-external-yuv.patch",
     "status": "lifecycle-context-port-awaiting-target-build",
     "mpvLifecycle": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-lifecycle.patch",
-    "elDecodePolicy": "OHOS-software-EL-until-separate-NativeImage-producers-verified"
+    "elDecodePolicy": "OHOS-software-EL-until-separate-NativeImage-producers-verified",
+    "mpvVulkanCompat": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-vulkan-headers.patch"
   }
 }

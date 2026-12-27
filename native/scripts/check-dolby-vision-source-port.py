@@ -71,11 +71,13 @@ def main():
     opts.add_argument("--mpv", type=Path, required=True)
     opts.add_argument("--libplacebo", type=Path, required=True)
     opts.add_argument("--ohos-builder", type=Path, required=True)
+    opts.add_argument("--vulkan-headers", type=Path, required=True)
+    opts.add_argument("--vendor-vulkan-headers", type=Path, required=True)
     args = opts.parse_args()
     lock = json.loads(LOCK.read_text(encoding="utf-8"))
     sources = lock["sources"]
     patches = lock["initialPorts"]
-    for root, key in ((args.mpv, "mpv"), (args.libplacebo, "libplacebo"), (args.ohos_builder, "ohosLibplaceboPatch")):
+    for root, key in ((args.mpv, "mpv"), (args.libplacebo, "libplacebo"), (args.ohos_builder, "ohosLibplaceboPatch"), (args.vulkan_headers, "vulkanHeaders"), (args.vendor_vulkan_headers, "legacyOhVulkanHeaders")):
         verify_checkout(root, sources[key]["commit"])
     builder = sources["ohosLibplaceboPatch"]
     blob = run(args.ohos_builder, "rev-parse", "HEAD:" + builder["path"])
@@ -87,13 +89,22 @@ def main():
         with scratch_worktree(args.libplacebo, sources["libplacebo"]["commit"]) as (libpl, _):
             apply(mpv, ROOT / patches["mpv"])
             apply(mpv, ROOT / patches["mpvLifecycle"])
+            apply(mpv, ROOT / patches["mpvVulkanCompat"])
             apply(libpl, libpl_patch)
             verify_external_yuv(mpv, libpl)
             host_compile(mpv, temp)
+            for header_root in (args.vulkan_headers, args.vendor_vulkan_headers):
+                binary = temp / "vk-ohos-headers-test"
+                subprocess.run(["cc", "-std=c11", "-Werror", "-I" + str(mpv),
+                    "-I" + str(header_root / "include"),
+                    str(ROOT / "native/tests/dolby-vision-vulkan-headers.test.c"),
+                    "-o", str(binary)], check=True, timeout=60)
+                subprocess.run([str(binary)], check=True, timeout=5)
     verify_checkout(args.mpv, sources["mpv"]["commit"])
     verify_checkout(args.libplacebo, sources["libplacebo"]["commit"])
     print(json.dumps({"sourcePatchApplyCheckPassed": True, "lifecyclePatchApplyCheckPassed": True,
         "externalYuvSourceContractPassed": True, "hostTerminalAndDrainPairVerified": True,
+        "legacyAndKhronosVulkanHeaderCompileVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))
