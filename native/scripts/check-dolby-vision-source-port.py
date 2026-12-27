@@ -110,9 +110,21 @@ def main():
             apply(mpv, ROOT / patches["mpvLifecycle"])
             apply(mpv, ROOT / patches["mpvVulkanCompat"])
             apply(mpv, ROOT / patches["mpvHostRecovery"])
+            apply(mpv, ROOT / patches["mpvDVObservation"])
             apply(libpl, libpl_patch)
+            apply(libpl, ROOT / patches["libplaceboDVObservation"])
             verify_external_yuv(mpv, libpl)
             host_compile(mpv, temp)
+            binary = temp / "dv-observation"
+            subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                "-I" + str(mpv), str(ROOT / "native/tests/dolby-vision-observation.test.c"),
+                "-o", str(binary)], check=True, timeout=60)
+            subprocess.run([str(binary)], check=True, timeout=10)
+            # Both marker labels must originate in the exact libplacebo shader source.
+            colorspace = (libpl / "src/shaders/colorspace.c").read_text()
+            for marker in ("vidall-dovi-reshape", "vidall-dovi-fel-nlq"):
+                if colorspace.count('sh_describe(sh, "' + marker + '");') != 1:
+                    raise ValueError("missing unique DV shader marker: " + marker)
             for header_root in (args.vulkan_headers, args.vendor_vulkan_headers):
                 binary = temp / "vk-ohos-headers-test"
                 subprocess.run(["cc", "-std=c11", "-Werror", "-I" + str(mpv),
@@ -126,6 +138,7 @@ def main():
         "externalYuvSourceContractPassed": True, "hostTerminalAndDrainPairVerified": True,
         "legacyAndKhronosVulkanHeaderCompileVerified": True,
         "hostRecoveryAudioAndFaultSnapshotVerified": True,
+        "hostPairDecisionAndDispatchSubmitEvidenceVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))

@@ -78,6 +78,8 @@
     "elDecodePolicy": "OHOS-software-EL-until-separate-NativeImage-producers-verified",
     "mpvVulkanCompat": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-vulkan-headers.patch",
     "mpvHostRecovery": "native/patches/dolby-vision-next/mpv-v0.42.0-preserve-host-recovery.patch",
-    "hostRecoveryPortBasis": "phase30 historical 0001–0015 + candidate 0016 pause guard + legacy mpv/0001 and render capability mpv/0002; 3 context adaptations; common/host_recovery sources copied unchanged; public ABI header installed"
+    "hostRecoveryPortBasis": "phase30 historical 0001–0015 + candidate 0016 pause guard + legacy mpv/0001 and render capability mpv/0002; 3 context adaptations; common/host_recovery sources copied unchanged; public ABI header installed",
+    "mpvDVObservation": "native/patches/dolby-vision-next/mpv-v0.42.0-dv-observation.patch",
+    "libplaceboDVObservation": "native/patches/dolby-vision-next/libplacebo-v7.387.0-dv-observation.patch"
   }
 }

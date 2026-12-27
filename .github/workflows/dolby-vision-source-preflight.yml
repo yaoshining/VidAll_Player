@@ -8,6 +8,7 @@ on:
       - 'native/patches/dolby-vision-next/**'
       - 'native/scripts/check-dolby-vision-source-port.py'
       - 'native/tests/dolby-vision-port-host.test.c'
+      - 'native/tests/dolby-vision-observation.test.c'
       - 'native/tests/dolby-vision-vulkan-headers.test.c'
       - '.github/workflows/dolby-vision-source-preflight.yml'
   workflow_dispatch:
