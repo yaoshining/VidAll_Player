@@ -63,3 +63,9 @@ profile 1–127，compatibility 0–15，布尔 0/1，空值表示未知；elTyp
 ### P7 合成输入可重复生成门禁
 
 独立生成器锁定 GPL-3.0 upstream 文件 Git blob，不复制其源码到本项目。运行临时独立 Python 模块生成原创 24 帧 4K BL/1080p EL，RPU 为固定 MIT 384 bytes 测试矢量，工具 dovi_tool CLI 2.3.5 单独锁 SHA（不等于运行时 libdovi 3.3.2）。工作流仅上传两份短 raw HEVC 和证据清单，独立核验 BL marker 每帧顺序，FEL EL marker 与残差，MEL EL 中性，RPU access unit 数、实际 profile7/MEL/FEL。宿主 FFmpeg/x265 版本写报告；MP4Box 与新版 FFprobe container check 仍独立门禁，raw HEVC 不被误报为 MP4/可真实播放的 P7。待合法生成 MP4 使用同样锁定工具链运行原生成器完整路径，目标验收必须记录同一素材启用和禁用 EL 的像素/渲染差异。
+
+已通过 CI 52074741055 的独立 raw + MP4 封装验证，artifact 17961992897 包含两个原创样本、报告和源锁；两者 P7 L6 compatibilityId=0，实际 BL/EL/RPU 标志及 hvcE 存在，24 帧每包一 RPU、时间戳有效。FEL 中心残差代码 512→640、MEL 保持 512，独立解码 marker 顺序 0..23。Mac 后验已复核并保存测试素材。本证据只覆盖输入，不是设备实际显示。新增 host C fixture 测试 FFmpeg9.1 dovi_split 对完整容器真实包的 BL+RPU/纯 EL 选择、hvcE 交接与 PTS/DTS，严格与目标设备验证隔离。
+
+### 八库消费门禁
+
+`native/scripts/verify-dv-combined-sdk.py` 从独立隔离目录读取新组合（id 004-normal-core-ffmpeg9-dovi）及明确 producer/patch commit 和 manifest SHA；拒绝旧 ABI、额外文件/symlink、未锁定库和错误状态；核验真实动态 ELF、四个 OHCodec terminal 导出、FFmpeg9.1 versioned imports、六库 header/pkg-config 及 libdovi producer 来源。它不修改封存核心、不安装 HAR、不允许正式发布。独立 metadata 负例只验证门禁行为，待 A 实际组合 artifact 后再真实运行 ELF 与 SDK 消费。

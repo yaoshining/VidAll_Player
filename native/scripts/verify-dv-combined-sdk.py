@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""独立消费新八库候选：复核真实哈希、ABI、符号及依赖闭包。不替换正式 HAR。"""
+import argparse
+import hashlib
+import importlib.util
+import json
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[2]
+LOCK = ROOT / "native/config/dolby-vision-next.lock.json"
+# Reuse only shared deterministic path and ELF validation helpers.
+spec = importlib.util.spec_from_file_location("ffmpeg_sdk", ROOT / "native/scripts/verify-ffmpeg9-sdk.py")
+base = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(base)
+
+TERMINAL = {"mpv_ohcodec_terminal_api_version", "mpv_ohcodec_terminal_register",
+            "mpv_ohcodec_terminal_enable", "mpv_ohcodec_terminal_snapshot"}
+VERSIONED_AV = re.compile(r"@LIB(?:AV(?:CODEC|FORMAT|FILTER|UTIL)|SW(?:SCALE|RESAMPLE))_\d+")
+PRIVATE_DEP = re.compile(r"^lib(?:smbclient|samba|krb5|talloc|tevent|gnutls|nettle|hogweed|gmp|tasn1|placebo|dovi|shaderc)")
+
+
+def all_rows(root, entries):
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("缺少完整文件清单")
+    rows = {}
+    for entry in entries:
+        p = entry.get("path")
+        path = base.unique_path(root, p)
+        if p in rows or type(entry.get("size")) is not int or entry["size"] < 0 or (
+                not isinstance(entry.get("sha256"), str) or not base.HEX64.fullmatch(entry["sha256"])):
+            raise ValueError("文件清单记录无效")
+        if path.stat().st_size != entry["size"] or base.digest(path) != entry["sha256"]:
+            raise ValueError("新候选文件摘要不符: " + p)
+        rows[p] = (entry["size"], entry["sha256"])
+    return rows
+
+
+def metadata(root, manifest, lock, producer, patch_commit):
+    if not base.HEX40.fullmatch(producer) or not base.HEX40.fullmatch(patch_commit):
+        raise ValueError("需要固定的 producer/patch commit")
+    source = manifest.get("source", {})
+    status = ("formalArtifactAllowed", "targetRuntimeVerified", "diagnosticInjection",
+              "historicalToolchainIdentityProven", "completeSupplyChainCertification")
+    if (manifest.get("schemaVersion") != 1 or manifest.get("id") != lock["finalProducerPackageId"] or
+        manifest.get("producer") != "ohos_ijkplayer" or manifest.get("producerCommit") != producer or
+        manifest.get("targetAbi") != lock["targetAbi"] or
+        any(manifest.get(flag) is not False for flag in status) or
+        manifest.get("deviceAcceptanceStatus") != "pending" or
+        source.get("ffmpegCommit") != lock["sources"]["ffmpeg"]["commit"] or
+        source.get("version") != lock["sources"]["ffmpeg"]["version"] or
+        source.get("mpvCommit") != lock["sources"]["mpv"]["commit"] or
+        source.get("libplaceboCommit") != lock["sources"]["libplacebo"]["commit"] or
+        source.get("patchCommit") != patch_commit):
+        raise ValueError("新八库候选身份/状态/版本不符")
+    rows = all_rows(root, manifest["files"])
+    libs = all_rows(root, manifest["libraries"])
+    expected = {f"lib/{name}.so.{major}" for name, major in lock["ffmpegCandidateLibraries"].items()}
+    expected |= {"lib/libmpv.so", "lib/libc++_shared.so"}
+    if set(libs) != expected or any(row[0] <= 0 or rows.get(p) != row for p, row in libs.items()):
+        raise ValueError("八库 ABI 或完整清单绑定不符")
+    actual = set()
+    for p in root.rglob("*"):
+        if p.is_symlink():
+            raise ValueError("候选物理输入包含 symlink")
+        if p.is_file():
+            actual.add(p.relative_to(root).as_posix())
+    if actual != set(rows) | {"manifest.json"}:
+        raise ValueError("未列出或缺失的物理候选文件")
+    actual_libraries = {"lib/" + p.name for p in (root / "lib").iterdir()
+                        if p.is_file() and ".so" in p.name}
+    if actual_libraries != expected:
+        raise ValueError("候选目录有旧 ABI 或多余库")
+    for lib, major in lock["ffmpegCandidateLibraries"].items():
+        paths = [f"include/{lib}/version_major.h", f"include/{lib}/version.h"]
+        macro = re.compile(r"^\s*#\s*define\s+" + lib.upper() + r"_VERSION_MAJOR\s+" +
+                           re.escape(major) + r"(?:\s|$)", re.M)
+        if not any(path in rows and macro.search(base.unique_path(root, path).read_text()) for path in paths):
+            raise ValueError("header ABI mismatch: " + lib)
+        pc = base.unique_path(root, f"lib/pkgconfig/{lib}.pc").read_text()
+        if not re.search(r"^Version:\s*" + re.escape(major) + r"\.", pc, re.M):
+            raise ValueError("pkg-config ABI mismatch: " + lib)
+        if not re.search(r"(?:^|\s)-l:" + re.escape(f"{lib}.so.{major}") + r"(?:\s|$)", pc, re.M):
+            raise ValueError("pkg-config does not link the exact SONAME: " + lib)
+    configs = [name for name in rows if PurePosixPath(name).name == "config_components.h"]
+    if len(configs) != 1 or not re.search(r"^#define CONFIG_DOVI_SPLIT_BSF 1\s*$",
+            base.unique_path(root, configs[0]).read_text(), re.M):
+        raise ValueError("missing dovi_split compile config")
+    for name in ("include/mpv/client.h", "include/mpv/ohcodec_terminal.h",
+                 "include/libplacebo/vulkan.h", "include/libplacebo/opengl.h",
+                 "evidence/COMBINED-ELF-REPORT.json", "evidence/combined-sources.lock.json",
+                 "evidence/mpv-link.map"):
+        if name not in rows:
+            raise ValueError("new core evidence missing: " + name)
+    binding = json.loads(base.unique_path(root, "evidence/combined-sources.lock.json").read_text())["source"]
+    if binding["patchRepo"]["commit"] != patch_commit:
+        raise ValueError("embedded source patch provenance mismatch")
+    if binding["phase18"]["libdovi"]["observedCommit"] != lock["sources"]["libdovi"]["commit"]:
+        raise ValueError("embedded libdovi source identity mismatch")
+    return libs
+
+
+def elf_and_symbols(root, libs, readelf, nm):
+    allowed = {PurePosixPath(path).name for path in libs}
+    reports, imports, exports = {}, {}, {}
+    for rel in sorted(libs):
+        name = PurePosixPath(rel).name
+        path = base.unique_path(root, rel)
+        header = subprocess.check_output([readelf, "-h", str(path)], text=True, timeout=20)
+        dynamic = subprocess.check_output([readelf, "-d", str(path)], text=True, timeout=20)
+        deps = base.check_elf_text(header, dynamic, name, allowed)
+        if not re.search(r"Type:\s*DYN", header) or not re.search(r"Data:.*little endian", header):
+            raise ValueError("unexpected ELF type/byte order")
+        if re.search(r"\((?:RPATH|RUNPATH)\)", dynamic) or any(PRIVATE_DEP.match(dep) for dep in deps):
+            raise ValueError("private dynamic dependency or RPATH")
+        def syms(mode):
+            out = subprocess.check_output([nm, "-D", mode, "--format=posix", str(path)],
+                                          text=True, timeout=30)
+            return {line.split()[0].replace("@@", "@") for line in out.splitlines() if line.split()}
+        exports[name] = syms("--defined-only")
+        imported = syms("--undefined-only")
+        imports[name] = {sym for sym in imported if VERSIONED_AV.search(sym)}
+        if any(re.search(r"(^|_)smbc_|libsmbclient", sym) for sym in imported | exports[name]):
+            raise ValueError("Samba API unexpectedly present")
+        reports[name] = sorted(deps)
+    if not TERMINAL <= {sym.split("@")[0] for sym in exports["libmpv.so"]}:
+        raise ValueError("normal OHCodec terminal export missing")
+    if "libavcodec.so.63" not in reports["libmpv.so"] or not any(
+            sym.split("@")[0] == "av_ohcodec_release_buffer" for sym in imports["libmpv.so"]):
+        raise ValueError("MPV did not link FFmpeg9/OHCodec ABI")
+    for name in reports:
+        available = set().union(*(exports.get(dep, set()) for dep in reports[name]))
+        if imports[name] - available:
+            raise ValueError("unresolved direct FFmpeg ABI symbol: " + name)
+    return reports
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sdk", required=True, type=Path)
+    parser.add_argument("--expected-manifest-sha256", required=True)
+    parser.add_argument("--expected-producer-commit", required=True)
+    parser.add_argument("--expected-patch-commit", required=True)
+    parser.add_argument("--readelf", default="readelf")
+    parser.add_argument("--nm", default="llvm-nm")
+    a = parser.parse_args()
+    root = a.sdk.resolve(strict=True)
+    manifest_file = base.unique_path(root, "manifest.json")
+    if not base.HEX64.fullmatch(a.expected_manifest_sha256) or base.digest(manifest_file) != a.expected_manifest_sha256:
+        raise ValueError("manifest 未由审查方固定")
+    manifest = json.loads(manifest_file.read_text())
+    libs = metadata(root, manifest, json.loads(LOCK.read_text()), a.expected_producer_commit,
+                    a.expected_patch_commit)
+    deps = elf_and_symbols(root, libs, a.readelf, a.nm)
+    print(json.dumps({"combinedCandidateAbiVerified": True, "source": manifest["source"],
+        "producerCommit": manifest["producerCommit"], "dependencies": deps,
+        "devicePlaybackVerified": False, "formalArtifactAllowed": False}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -7,6 +7,7 @@ on:
       - 'native/config/dolby-vision-p7-fixture.lock.json'
       - 'native/scripts/generate-dolby-vision-p7-fixtures.py'
       - 'native/scripts/mux-dolby-vision-p7-fixtures.py'
+      - 'native/tests/dolby-vision-p7-split.test.c'
       - '.github/workflows/dolby-vision-p7-fixtures.yml'
   workflow_dispatch:
 
@@ -67,19 +68,26 @@ jobs:
           MP4Box -version
           python3 -B native/scripts/fetch-locked-source.py --repository https://github.com/FFmpeg/FFmpeg.git --commit 74e4393595cf2b5857f0da925c4e0dd74ea306e5 --destination "$RUNNER_TEMP/ffmpeg9-host" --timeout 120 --attempts 2
           cd "$RUNNER_TEMP/ffmpeg9-host"
-          ./configure --disable-autodetect --disable-doc --disable-debug --disable-x86asm --disable-ffmpeg --disable-ffplay --disable-everything --enable-ffprobe --enable-avformat --enable-avcodec --enable-avutil --enable-demuxer=mov --enable-parser=hevc --enable-decoder=hevc --enable-protocol=file
+          ./configure --disable-autodetect --disable-doc --disable-debug --disable-x86asm --disable-ffmpeg --disable-ffplay --disable-everything --enable-ffprobe --enable-avformat --enable-avcodec --enable-avutil --enable-demuxer=mov --enable-parser=hevc --enable-decoder=hevc --enable-bsf=dovi_split --enable-protocol=file
           make -j2 ffprobe
           ./ffprobe -version
       - name: 逐样本封装并核验 Profile7 双层与每包 RPU
         run: |
           set -euo pipefail
           python3 -B native/scripts/mux-dolby-vision-p7-fixtures.py --input "$RUNNER_TEMP/raw-fixtures" --out "$RUNNER_TEMP/dv-p7-mp4" --ffprobe "$RUNNER_TEMP/ffmpeg9-host/ffprobe" --mp4box "$(command -v MP4Box)"
+      - name: 真实 FFmpeg9.1 dovi_split 双样本 BL/RPU 与 EL 分流
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/ffmpeg9-host"
+          cc -O2 -I"$src" native/tests/dolby-vision-p7-split.test.c -o "$RUNNER_TEMP/p7-split" -Wl,--start-group "$src/libavformat/libavformat.a" "$src/libavcodec/libavcodec.a" "$src/libavutil/libavutil.a" -Wl,--end-group -pthread -lm -ldl
+          "$RUNNER_TEMP/p7-split" "$RUNNER_TEMP/dv-p7-mp4/synthetic-p7-mel.mp4" "$RUNNER_TEMP/dv-p7-mp4/synthetic-p7-fel.mp4" | tee "$RUNNER_TEMP/dv-p7-mp4/split-report.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: synthetic-dv-p7-mel-fel-mp4
           path: |
             ${{ runner.temp }}/dv-p7-mp4/*.mp4
             ${{ runner.temp }}/dv-p7-mp4/report.json
+            ${{ runner.temp }}/dv-p7-mp4/split-report.txt
             native/config/dolby-vision-p7-fixture.lock.json
           retention-days: 3
           if-no-files-found: error

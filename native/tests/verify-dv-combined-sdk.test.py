@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Combined metadata negative controls; actual ELF/target independent verification follows."""
+import copy
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("combined_sdk", ROOT / "native/scripts/verify-dv-combined-sdk.py")
+sdk = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sdk)
+
+
+class CombinedPreflight(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="dv-combined-test-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.lock = json.loads(sdk.LOCK.read_text())
+        self.producer, self.patch = "1" * 40, "2" * 40
+        self.libs = set()
+        for lib, version in self.lock["ffmpegCandidateLibraries"].items():
+            soname = f"{lib}.so.{version}"
+            self.libs.add("lib/" + soname)
+            self.put("lib/" + soname, "ELF test fixture")
+            self.put(f"include/{lib}/version_major.h",
+                     f"#define {lib.upper()}_VERSION_MAJOR {version}\n")
+            self.put(f"lib/pkgconfig/{lib}.pc",
+                     f"Version: {version}.0.0\nLibs: -l:{soname}\n")
+        for lib in ("libmpv.so", "libc++_shared.so"):
+            self.libs.add("lib/" + lib)
+            self.put("lib/" + lib, "candidate marker")
+        self.put("evidence/config_components.h", "#define CONFIG_DOVI_SPLIT_BSF 1\n")
+        for name in ("include/mpv/client.h", "include/mpv/ohcodec_terminal.h",
+                     "include/libplacebo/vulkan.h", "include/libplacebo/opengl.h",
+                     "evidence/COMBINED-ELF-REPORT.json", "evidence/mpv-link.map"):
+            self.put(name, "test text")
+        self.put("evidence/combined-sources.lock.json", json.dumps({"source": {
+            "patchRepo": {"commit": self.patch}, "phase18": {"libdovi": {
+                "observedCommit": self.lock["sources"]["libdovi"]["commit"]}}}}))
+        self.put("evidence/empty.log", "")
+        self.manifest = {
+            "schemaVersion": 1, "id": self.lock["finalProducerPackageId"],
+            "producer": "ohos_ijkplayer", "producerCommit": self.producer,
+            "targetAbi": "arm64-v8a", "formalArtifactAllowed": False,
+            "targetRuntimeVerified": False, "diagnosticInjection": False,
+            "historicalToolchainIdentityProven": False,
+            "completeSupplyChainCertification": False, "deviceAcceptanceStatus": "pending",
+            "source": {"ffmpegCommit": self.lock["sources"]["ffmpeg"]["commit"],
+                "version": self.lock["sources"]["ffmpeg"]["version"],
+                "mpvCommit": self.lock["sources"]["mpv"]["commit"],
+                "libplaceboCommit": self.lock["sources"]["libplacebo"]["commit"],
+                "patchCommit": self.patch},
+        }
+        self.refresh()
+
+    def put(self, name, value):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value)
+
+    def refresh(self):
+        rows = [{"path": p.relative_to(self.root).as_posix(), "size": p.stat().st_size,
+                 "sha256": sdk.base.digest(p)} for p in sorted(self.root.rglob("*"))
+                if p.is_file() and p.name != "manifest.json"]
+        self.manifest["files"] = rows
+        self.manifest["libraries"] = [row for row in rows if row["path"] in self.libs]
+        self.put("manifest.json", json.dumps(self.manifest))
+
+    def verify(self):
+        return sdk.metadata(self.root, self.manifest, self.lock, self.producer, self.patch)
+
+    def test_good_metadata_only(self):
+        self.assertEqual(len(self.verify()), 8)
+
+    def test_old_abi_with_updated_hashes(self):
+        self.put("lib/libavcodec.so.62", "old runtime")
+        self.refresh()
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_tamper(self):
+        self.put("lib/libmpv.so", "replaced bytes")
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_unlisted_file(self):
+        self.put("lib/libmpv-backup.so", "unknown runtime")
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_wrong_patch(self):
+        self.manifest["source"]["patchCommit"] = "3" * 40
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_formal_marker_rejected(self):
+        self.manifest["formalArtifactAllowed"] = True
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_link_name_must_be_exact(self):
+        self.put("lib/pkgconfig/libavcodec.pc", "Version: 63.0.0\nLibs: -lavcodec\n")
+        self.refresh()
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_symlink_rejected(self):
+        (self.root / "lib/libavcodec.so").symlink_to("libavcodec.so.63")
+        with self.assertRaises(ValueError):
+            self.verify()
+
+
+if __name__ == "__main__":
+    unittest.main()

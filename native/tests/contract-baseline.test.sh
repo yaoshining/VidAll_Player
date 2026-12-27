@@ -118,6 +118,7 @@ PY
 
 # 新 SDK 候选门禁独立于现有封存核心；测试夹具不提供真实目标通过结论。
 python3 -B "$ROOT/native/tests/verify-ffmpeg9-sdk.test.py"
+python3 -B "$ROOT/native/tests/verify-dv-combined-sdk.test.py"
 
 build_dir="$(mktemp -d)"
 trap 'rm -rf "$build_dir"' EXIT
