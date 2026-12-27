@@ -25,5 +25,20 @@
     "FEL"
   ],
   "formalArtifactAllowed": false,
-  "containerMuxVerified": false
+  "containerMuxVerified": false,
+  "containerTools": {
+    "ffprobe": {
+      "repository": "https://github.com/FFmpeg/FFmpeg.git",
+      "commit": "74e4393595cf2b5857f0da925c4e0dd74ea306e5",
+      "version": "9.1",
+      "purpose": "host observation only"
+    },
+    "mp4box": {
+      "signedRepository": "https://dist.gpac.io/gpac/linux/ubuntu",
+      "suite": "jammy",
+      "component": "main",
+      "release": "26.07",
+      "packageVersionRecordedAtRun": true
+    }
+  }
 }

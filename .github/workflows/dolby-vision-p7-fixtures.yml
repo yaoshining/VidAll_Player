@@ -6,6 +6,7 @@ on:
     paths:
       - 'native/config/dolby-vision-p7-fixture.lock.json'
       - 'native/scripts/generate-dolby-vision-p7-fixtures.py'
+      - 'native/scripts/mux-dolby-vision-p7-fixtures.py'
       - '.github/workflows/dolby-vision-p7-fixtures.yml'
   workflow_dispatch:
 
@@ -34,6 +35,51 @@ jobs:
           path: |
             ${{ runner.temp }}/dv-p7/evidence/*.hevc
             ${{ runner.temp }}/dv-p7/evidence/report.json
+            native/config/dolby-vision-p7-fixture.lock.json
+          retention-days: 3
+          if-no-files-found: error
+
+  synthetic-mp4:
+    needs: synthetic-input
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-dv-p7-mel-fel-input-only
+          path: ${{ runner.temp }}/raw-fixtures
+      - name: 临时使用 GPAC 官方签名 stable 仓与固定 FFmpeg 9.1 host 源
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ca-certificates curl
+          sudo install -m 0755 -d /etc/apt/keyrings
+          sudo curl --fail --silent --show-error --location https://dist.gpac.io/gpac/linux/gpg.asc -o /etc/apt/keyrings/gpac.asc
+          sudo chmod a+r /etc/apt/keyrings/gpac.asc
+          printf '%s\n' 'deb [signed-by=/etc/apt/keyrings/gpac.asc] https://dist.gpac.io/gpac/linux/ubuntu jammy main' | sudo tee /etc/apt/sources.list.d/gpac-stable.list
+          sudo apt-get update -qq
+          version="$(apt-cache madison gpac | awk '/dist.gpac.io/ && /26\.07/ {print $3; exit}')"
+          test -n "$version"
+          sudo apt-get install -y --no-install-recommends "gpac=$version"
+          MP4Box -version
+          python3 -B native/scripts/fetch-locked-source.py --repository https://github.com/FFmpeg/FFmpeg.git --commit 74e4393595cf2b5857f0da925c4e0dd74ea306e5 --destination "$RUNNER_TEMP/ffmpeg9-host" --timeout 120 --attempts 2
+          cd "$RUNNER_TEMP/ffmpeg9-host"
+          ./configure --disable-autodetect --disable-doc --disable-debug --disable-x86asm --disable-ffmpeg --disable-ffplay --disable-everything --enable-ffprobe --enable-avformat --enable-avcodec --enable-avutil --enable-demuxer=mov --enable-parser=hevc --enable-decoder=hevc --enable-protocol=file
+          make -j2 ffprobe
+          ./ffprobe -version
+      - name: 逐样本封装并核验 Profile7 双层与每包 RPU
+        run: |
+          set -euo pipefail
+          python3 -B native/scripts/mux-dolby-vision-p7-fixtures.py --input "$RUNNER_TEMP/raw-fixtures" --out "$RUNNER_TEMP/dv-p7-mp4" --ffprobe "$RUNNER_TEMP/ffmpeg9-host/ffprobe" --mp4box "$(command -v MP4Box)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-dv-p7-mel-fel-mp4
+          path: |
+            ${{ runner.temp }}/dv-p7-mp4/*.mp4
+            ${{ runner.temp }}/dv-p7-mp4/report.json
             native/config/dolby-vision-p7-fixture.lock.json
           retention-days: 3
           if-no-files-found: error
