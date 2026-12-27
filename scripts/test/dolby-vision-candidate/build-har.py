@@ -207,6 +207,7 @@ def preserve_native_bytes(profile_path, library_names):
 def har_integrity(har, libs, bridge, project, base, native, work):
     actual = {}
     recovery_core = work / "candidate-har-libmpv.so"
+    codec_bytes = b""
     with tarfile.open(har, "r:*") as tf:
         entries = tf.getmembers()
         safe_names([x.name for x in entries])
@@ -225,6 +226,8 @@ def har_integrity(har, libs, bridge, project, base, native, work):
             actual[name] = hashlib.sha256(data).hexdigest()
             if name == "libmpv.so":
                 recovery_core.write_bytes(data)
+            if name == "libavcodec.so.63":
+                codec_bytes = data
         api = E.api_metadata(json.load(tf.extractfile("package/src/main/module.json"))["app"])
         declaration = hashlib.sha256(tf.extractfile("package/Index.d.ets").read()).hexdigest()
     if (set(actual) != set(libs) | BUILT or
@@ -234,7 +237,9 @@ def har_integrity(har, libs, bridge, project, base, native, work):
     recovery_exports = subprocess.check_output([str(native / "llvm/bin/llvm-nm"), "-D", "--defined-only", "--format=posix", str(recovery_core)], text=True, timeout=30)
     combined = module("combined_candidate", ROOT / "native/scripts/verify-dv-combined-sdk.py")
     combined.check_public_exports({line.split()[0] for line in recovery_exports.splitlines() if line.split()})
-    combined.check_telemetry_markers(recovery_core.read_bytes())
+    mpv_bytes = recovery_core.read_bytes()
+    combined.check_telemetry_markers(mpv_bytes)
+    combined.check_cooperative_markers(codec_bytes, mpv_bytes)
     recovery_core.unlink()
     return actual, api, declaration
 

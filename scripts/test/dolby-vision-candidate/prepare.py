@@ -83,8 +83,10 @@ def unpack(zip_path, out, lock):
     if digest(sdk / "manifest.json") != lock["manifestSHA256"] or (
             sdk / "manifest.json").read_bytes() != external_manifest.read_bytes():
         raise ValueError("internal/external manifest mismatch")
-    if digest(sdk / "lib/libmpv.so") != lock["libmpvSHA256"]:
-        raise ValueError("actual libmpv SHA differs")
+    for name, key in (("libmpv.so", "libmpv"), ("libavcodec.so.63", "libavcodec")):
+        lib = sdk / "lib" / name
+        if lib.stat().st_size != lock[key + "Bytes"] or digest(lib) != lock[key + "SHA256"]:
+            raise ValueError("actual cooperative core size/SHA differs: " + name)
     return sdk
 
 

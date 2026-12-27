@@ -97,6 +97,20 @@ class CombinedPreflight(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sdk.check_public_exports(names | {leaked})
 
+    def test_cooperative_markers_require_exact_option_names_and_scheduler(self):
+        markers = sdk.COOPERATIVE_CODEC_MARKERS
+        codec = b"\x00".join(markers)
+        sdk.check_cooperative_markers(codec, sdk.COOPERATIVE_MPV_MARKER)
+        for missing in markers:
+            with self.assertRaises(ValueError):
+                sdk.check_cooperative_markers(b"\x00".join(m for m in markers if m != missing),
+                                              sdk.COOPERATIVE_MPV_MARKER)
+        with self.assertRaises(ValueError):
+            sdk.check_cooperative_markers(codec, b"")
+        with self.assertRaises(ValueError):
+            sdk.check_cooperative_markers(codec.replace(b"ohcodec_retry_pending\0",
+                                          b"ohcodec_retry_pending_extra\0"), sdk.COOPERATIVE_MPV_MARKER)
+
     def test_static_telemetry_markers_mandatory(self):
         markers = sdk.TELEMETRY_MARKERS
         sdk.check_telemetry_markers(b"\x00".join(markers))

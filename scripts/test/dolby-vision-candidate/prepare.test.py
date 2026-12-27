@@ -30,8 +30,9 @@ class CandidateTests(unittest.TestCase):
         tar = self.root / "fixture.tgz"
         content = b'{"candidate": true}'
         lib = b"test-library"
+        codec = b"test-codec-library"
         with tarfile.open(tar, "w:gz") as f:
-            for name, data in (("./manifest.json", content), ("./lib/libmpv.so", lib)):
+            for name, data in (("./manifest.json", content), ("./lib/libmpv.so", lib), ("./lib/libavcodec.so.63", codec)):
                 info = tarfile.TarInfo("../escape" if bad and "libmpv" in name else name)
                 info.size = len(data)
                 f.addfile(info, io.BytesIO(data))
@@ -39,18 +40,27 @@ class CandidateTests(unittest.TestCase):
         manifest.write_bytes(content)
         library = self.root / "libmpv.so"
         library.write_bytes(lib)
+        codec_library = self.root / "libavcodec.so.63"
+        codec_library.write_bytes(codec)
         archive = self.root / "artifact.zip"
         with zipfile.ZipFile(archive, "w") as z:
             z.write(tar, "004-normal-core-ffmpeg9-dovi-candidate.tar.gz")
             z.write(manifest, "dv-combined/combined/manifest.json")
         lock = {"zipBytes": archive.stat().st_size, "zipSHA256": P.digest(archive),
                 "tarSHA256": P.digest(tar), "manifestSHA256": P.digest(manifest),
-                "libmpvSHA256": P.digest(library)}
+                "libmpvSHA256": P.digest(library), "libmpvBytes": len(lib),
+                "libavcodecSHA256": P.digest(codec_library), "libavcodecBytes": len(codec)}
         return archive, lock
 
     def test_fixed_zip_and_tar(self):
         archive, lock = self.fixture()
         self.assertTrue(P.unpack(archive, self.root / "verified", lock).is_dir())
+
+    def test_wrong_cooperative_codec_hash(self):
+        archive, lock = self.fixture()
+        lock["libavcodecSHA256"] = "0" * 64
+        with self.assertRaises(ValueError):
+            P.unpack(archive, self.root / "verified", lock)
 
     def test_wrong_zip_hash(self):
         archive, lock = self.fixture()

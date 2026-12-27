@@ -56,6 +56,20 @@ def check_public_exports(exports):
 TELEMETRY_MARKERS = (b"DV_PAIR reason=", b"DV_RENDER reason=",
                      b"vidall-dovi-reshape", b"vidall-dovi-fel-nlq")
 
+COOPERATIVE_CODEC_MARKERS = (b"ohcodec_async_receive\0", b"ohcodec_retry_pending\0",
+                             b"OHCodec progress wait:", b"OHCodec progress flush:")
+COOPERATIVE_MPV_MARKER = b"OHCodec asynchronous retry scheduler enabled"
+
+def check_cooperative_markers(codec_data, mpv_data):
+    # NUL-delimited AVOption names plus concrete progress and scheduler strings.
+    # This is static binding evidence only, not proof of runtime negotiation.
+    missing = [m.rstrip(b"\0").decode("ascii") for m in COOPERATIVE_CODEC_MARKERS
+               if m not in codec_data]
+    if COOPERATIVE_MPV_MARKER not in mpv_data:
+        missing.append(COOPERATIVE_MPV_MARKER.decode("ascii"))
+    if missing:
+        raise ValueError("cooperative OHCodec markers missing from exact runtime: " + ", ".join(missing))
+
 def check_telemetry_markers(data):
     # Source/binary presence only; not evidence that the device executed shaders.
     missing = [marker.decode("ascii") for marker in TELEMETRY_MARKERS if marker not in data]
@@ -183,7 +197,10 @@ def elf_and_symbols(root, libs, readelf, nm):
     if not TERMINAL <= {sym.split("@")[0] for sym in exports["libmpv.so"]}:
         raise ValueError("normal OHCodec terminal export missing")
     check_public_exports(exports["libmpv.so"])
-    check_telemetry_markers(base.unique_path(root, "lib/libmpv.so").read_bytes())
+    mpv_data = base.unique_path(root, "lib/libmpv.so").read_bytes()
+    codec_data = base.unique_path(root, "lib/libavcodec.so.63").read_bytes()
+    check_telemetry_markers(mpv_data)
+    check_cooperative_markers(codec_data, mpv_data)
     if "libavcodec.so.63" not in reports["libmpv.so"] or not any(
             sym.split("@")[0] == "av_ohcodec_release_buffer" for sym in imports["libmpv.so"]):
         raise ValueError("MPV did not link FFmpeg9/OHCodec ABI")
@@ -214,6 +231,7 @@ def main():
     print(json.dumps({"combinedCandidateAbiVerified": True, "source": manifest["source"],
         "producerCommit": manifest["producerCommit"], "dependencies": deps,
         "telemetryMarkerPresenceVerified": [marker.decode("ascii") for marker in TELEMETRY_MARKERS],
+        "cooperativeMarkerPresenceVerified": [marker.rstrip(b"\0").decode("ascii") for marker in COOPERATIVE_CODEC_MARKERS] + [COOPERATIVE_MPV_MARKER.decode("ascii")],
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, indent=2))
     return 0
 
