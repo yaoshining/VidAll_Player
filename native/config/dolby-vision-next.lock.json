@@ -28,8 +28,10 @@
     },
     "libdovi": {
       "repository": "https://github.com/quietvoid/dovi_tool.git",
-      "tag": "libdovi-3.3.0",
-      "commit": "108f7892fa9c5c5b24caec29f2289cf805e52119"
+      "tag": "2.3.1",
+      "version": "3.3.2",
+      "commit": "b25558062e4a56973482ec70133bd7b891320e48",
+      "note": "Phase18 producer provenance lock, dolby_vision/Cargo.toml version 3.3.2; not the distinct libdovi-3.3.2 tag"
     },
     "ohosMpvFork": {
       "repository": "https://github.com/ErBWs/mpv.git",

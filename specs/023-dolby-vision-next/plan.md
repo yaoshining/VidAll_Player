@@ -59,3 +59,7 @@ profile 1–127，compatibility 0–15，布尔 0/1，空值表示未知；elTyp
 - 双 slot 同一 VO thread 的 drain 顺序：先检查已锁存 UNSAFE owner，GPU 完成后 reset queue，再执行 BL/EL drain，任一 UNSAFE 停后续清理并转 terminal，安全释放错误保留最高严重度。normal terminal 四个公共符号和首次锁存接管保留。EOF 只在真正新 packet/seek/close 消耗 reset，并保持 v0.42 keyframe gating。
 - 临时 detached worktree CI 验证连续两层 patch apply，libplacebo private external-YUV fields source contract，宿主编译运行真实 terminal C/公共 API 与双 slot drain-pair helper。宿主夹具不执行 OHOS NativeImage/Vulkan target 组件，不能代替完整交叉编译、GPU/设备或源闭包验收。
 - P5 受控样本 ID P5-L6-25、P5-L9-60、P5-L9-60-highrate，P8.1-L6-24 来自用户授权的匿名核验；不上传媒体。P7 MEL/FEL 使用自行生成、许可明确的独立 HEVC BL/EL+RPU 测试素材；公开 FATE 容器样品仅配置解析证据，不宣称 FEL 已应用。
+
+### P7 合成输入可重复生成门禁
+
+独立生成器锁定 GPL-3.0 upstream 文件 Git blob，不复制其源码到本项目。运行临时独立 Python 模块生成原创 24 帧 4K BL/1080p EL，RPU 为固定 MIT 384 bytes 测试矢量，工具 dovi_tool CLI 2.3.5 单独锁 SHA（不等于运行时 libdovi 3.3.2）。工作流仅上传两份短 raw HEVC 和证据清单，独立核验 BL marker 每帧顺序，FEL EL marker 与残差，MEL EL 中性，RPU access unit 数、实际 profile7/MEL/FEL。宿主 FFmpeg/x265 版本写报告；MP4Box 与新版 FFprobe container check 仍独立门禁，raw HEVC 不被误报为 MP4/可真实播放的 P7。待合法生成 MP4 使用同样锁定工具链运行原生成器完整路径，目标验收必须记录同一素材启用和禁用 EL 的像素/渲染差异。

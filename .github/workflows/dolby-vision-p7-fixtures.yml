@@ -1,0 +1,39 @@
+name: P7 MEL/FEL 合成输入候选
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'native/config/dolby-vision-p7-fixture.lock.json'
+      - 'native/scripts/generate-dolby-vision-p7-fixtures.py'
+      - '.github/workflows/dolby-vision-p7-fixtures.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-input:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 临时宿主工具
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends x265 ffmpeg
+      - name: 生成并独立验证 MEL/FEL raw HEVC 及帧标记
+        run: |
+          set -euo pipefail
+          python3 -B native/scripts/generate-dolby-vision-p7-fixtures.py --out "$RUNNER_TEMP/dv-p7"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-dv-p7-mel-fel-input-only
+          path: |
+            ${{ runner.temp }}/dv-p7/evidence/*.hevc
+            ${{ runner.temp }}/dv-p7/evidence/report.json
+            native/config/dolby-vision-p7-fixture.lock.json
+          retention-days: 3
+          if-no-files-found: error
