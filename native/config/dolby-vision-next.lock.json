@@ -30,6 +30,18 @@
       "repository": "https://github.com/quietvoid/dovi_tool.git",
       "tag": "libdovi-3.3.0",
       "commit": "108f7892fa9c5c5b24caec29f2289cf805e52119"
+    },
+    "ohosMpvFork": {
+      "repository": "https://github.com/ErBWs/mpv.git",
+      "commit": "6edeee00a07b9b76f197aa71eee3d029fb090de4",
+      "parent": "41f6a645068483470267271e1d09966ca3b9f413"
+    },
+    "ohosLibplaceboPatch": {
+      "repository": "https://github.com/ErBWs/libmpv-ohos-build.git",
+      "commit": "375719bfed00648800fefe1f7cf94284b8650b8e",
+      "path": "patches/libplacebo/support-external-yuv-zero-copy.patch",
+      "gitBlob": "f00344a3ad8fa0bd937493f823b45b4218d8bf29",
+      "note": "候选原始补丁来源；须与实际旧 producer 封存补丁审查对账"
     }
   },
   "ffmpegCandidateLibraries": {
@@ -44,5 +56,10 @@
   "targetAbi": "arm64-v8a",
   "finalProducerPackageId": "004-normal-core-ffmpeg9-dovi",
   "candidateProducerId": "ffmpeg9.1-ohcodec-no-smb",
-  "nativeDVWireVersion": "dv1"
+  "nativeDVWireVersion": "dv1",
+  "initialPorts": {
+    "mpv": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-initial.patch",
+    "libplacebo": "native/patches/dolby-vision-next/libplacebo-v7.387.0-ohos-external-yuv.patch",
+    "status": "initial-context-port-not-built"
+  }
 }

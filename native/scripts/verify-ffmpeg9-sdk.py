@@ -72,11 +72,12 @@ def verify_metadata(root, manifest, lock, expected_producer_commit):
     expected = {f"lib/{lib}.so.{major}" for lib, major in majors.items()}
     if set(libraries) != expected or not all(files.get(name) == row for name, row in libraries.items()):
         raise ValueError("六库 ABI 清单不匹配或不受完整清单绑定")
-    actual_ffmpeg_libraries = {rel for rel in files if re.fullmatch(r"lib/lib(?:avcodec|avformat|avfilter|avutil|swscale|swresample)\.so(?:\..*)?", rel)}
+    library_pattern = re.compile(r"lib/lib(?:avcodec|avformat|avfilter|avutil|swscale|swresample)\.so(?:\..*)?")
+    actual_ffmpeg_libraries = {rel for rel in files if library_pattern.fullmatch(rel)}
     if actual_ffmpeg_libraries != expected:
         raise ValueError("发现旧 ABI 或意外 FFmpeg 库")
     physical = {f"lib/{path.name}" for path in (root / "lib").iterdir()
-        if re.fullmatch(r"lib/lib(?:avcodec|avformat|avfilter|avutil|swscale|swresample)\\.so(?:\\..*)?", f"lib/{path.name}")}
+        if library_pattern.fullmatch(f"lib/{path.name}")}
     if physical != expected:
         raise ValueError("SDK 目录实际存在未锁定 FFmpeg 库")
     for lib, major in majors.items():

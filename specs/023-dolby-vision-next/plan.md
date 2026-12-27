@@ -13,8 +13,15 @@
 1. 从 upstream v0.42.0 原始提交分支出发，记录 ErBWs 0.41 OHOS patch delta（`6edeee00a07b9b76f197aa71eee3d029fb090de4`）及 A 侧真实 producer 的 phase28/29/30/31 恢复源。不要把旧整文件拖进新树；审计完整 patch inventory/hash/冲突。
 2. 重放原生 OHOS 窗口、vulkan `ohosvk`、EGL、OHCodec mapper、`ohaudio` 与私有 libmpv ABI；先做 idempotent standalone patch check，再构建 host 项目。上游新 `vo_gpu_next.c` 的 `hwdec_slot`/EL slot/ownership 与 producer 既有 `hwdec_ohcodec_pl.c`、`misc/dispatch.c`、`video/decode/vd_lavc.c`、`video/out/vo.c` fence 直接重叠。重点保留 BL/EL 分别取得、释放、seek/reset/EOF/terminate quarantine 及关联 API，而不是简单双 copy lock。
 3. 必须保持既有共享/私有符号和兼容：`mpv_ohcodec_terminal_api_version/register/enable/snapshot`、`mpv_host_recovery_api_version/generation/audio_pending/stop_audio`、`mpv_host_loadfile_async`、`mpv_host_fault_snapshot`（以新 manifest 对照实际旧全部必需导出），正常音频错位/永久挂起策略不变；A 必须检查上游新 ffmpeg API/头和 OHCodec ABI。
-4. libplacebo 新 shader `sh_dovi_compose_nlq` 只有存在 enhancement shader、Dolby Vision repr 且 `nlq_active` 时执行；`frame->enhancement_layer` 只代表已进入候选渲染路径。renderer 必须有实际合成执行、成功输出的可观测确认；如上游无已执行属性，新增仅改变诊断的最小 instrumentation、通过同代 frame 唯一归属做追踪。不得根据 vo/metadata 假造 rpuApplied/FEL。
-5. 依据实际设备 decode slot 可用性与媒体帧能力选择。不能为追求完整 FEL 强制开启两路硬解；若不足应证明资源释放、合理 fallback，P5 无兼容基层时 fail-safe，不错误输出色彩。现有 `--hwdec=no` 软解样本继续作为基准，4K 双层负载单独量化。
+4. OHOS 原生 interop 私有扩展不属于上游 vanilla libplacebo。现有 fork 使用 `PL_SAMPLER_EXTERNAL_YUV`、`pl_opengl_wrap_params.sampler_type` 与 `pl_vulkan_wrap_params.{pl_format,image_view,sampler}`，新版仍需迁移 [ErBWs external YUV 补丁](https://github.com/ErBWs/libmpv-ohos-build/blob/375719bfed00648800fefe1f7cf94284b8650b8e/patches/libplacebo/support-external-yuv-zero-copy.patch)。候选补丁已固定 commit/blob 且对 v7.387.0 的 9 文件共 20 个 hunk 唯一上下文匹配，真实 git apply/构建结果由独立 GitHub 宿主预检采集。不得据此认定 GPU descriptor/immutable sampler 及双 BL/EL 导入生命周期已验证。
+5. libplacebo 新 shader `sh_dovi_compose_nlq` 只有存在 enhancement shader、Dolby Vision repr 且 `nlq_active` 时执行；`frame->enhancement_layer` 只代表已进入候选渲染路径。renderer 必须有实际合成执行、成功输出的可观测确认；如上游无已执行属性，新增仅改变诊断的最小 instrumentation、通过同代 frame 唯一归属做追踪。不得根据 vo/metadata 假造 rpuApplied/FEL。
+6. 依据实际设备 decode slot 可用性与媒体帧能力选择。不能为追求完整 FEL 强制开启两路硬解；若不足应证明资源释放、合理 fallback，P5 无兼容基层时 fail-safe，不错误输出色彩。现有 `--hwdec=no` 软解样本继续作为基准，4K 双层负载单独量化。
+
+## 初始 source patch 预检
+
+`native/patches/dolby-vision-next/mpv-v0.42.0-ohos-initial.patch` 是从原 OHOS fork commit 6edeee00… 的 30 文件单提交 delta 重放到 v0.42.0 的初始适配：28 文件修改/新增，其中 vd_lavc autoprobe 与 Vulkan 扩展列表两处上下文映射；旧 9 个 set_color/GL/Vulkan/VO 通用 hunk 已被 v0.42 上游 bool 色彩回调及 external_params 流程取代，避免重复覆盖；两个新增 OHOS context wrapper 改为 bool 并返回既有 `vo_ohos_set_color`。上游双 mapper / EL pairing 代码不被覆盖。旧 OHOS vo_ohos_set_color 即便 Window setter 失败也可能返回真，不能当实际输出证明；该缺口应独立测试/修正，不作为 FEL 通过依据。
+
+独立 GitHub-hosted `Dolby Vision 源码补丁候选预检` 仅下载锁定的公开 mpv、libplacebo 和 builder commit 并执行 `git apply --check`。不触发 iMac 真机、不编译目标、不夸大源上下文匹配为 OHOS port 完成。A producer 需要继续移植 phase28–31 真实恢复/终局、音频 guard、SMB patch、Vulkan SDK headers（mpv 0.42 上游要求 Vulkan 1.4.309 headers，必须证实 OHOS SDK/扩展匹配，禁止定义虚假 feature），锁定最终补丁与完整 build evidence。libplacebo `remove-unnecessary-atomic-test.patch` 按真实目标工具链错误及已有 producer 使用情况重新审查，不提前绕过检测。
 
 ## SDK 预检与真实候选
 
