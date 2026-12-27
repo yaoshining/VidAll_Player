@@ -3,6 +3,7 @@
 import importlib.util
 import io
 import json
+import re
 from pathlib import Path
 import tarfile
 import tempfile
@@ -117,6 +118,19 @@ class CandidateTests(unittest.TestCase):
              "arguments": ["clang", "-I", "/not/candidate"]}]))
         with self.assertRaisesRegex(ValueError, "lacks pinned header root"):
             B.compile_header_bindings(project, project / B.CANDIDATE, cc)
+
+    def test_official_strip_exclusion_preserves_packaging(self):
+        profile = self.root / "build-profile.json5"
+        profile.write_text(json.dumps({"buildOption": {"nativeLib": {"librariesInfo": [
+            {"name": "libbridge.so", "linkLibraries": ["libmpv.so"]}]}}}))
+        result = B.preserve_native_bytes(profile, {"libmpv.so", "libavcodec.so.63"})
+        native = json.loads(profile.read_text())["buildOption"]["nativeLib"]
+        self.assertTrue(native["debugSymbol"]["strip"])
+        self.assertTrue(any(re.fullmatch(pattern, "arm64-v8a/libavcodec.so.63")
+                            for pattern in native["debugSymbol"]["exclude"]))
+        self.assertEqual(native["librariesInfo"][0]["linkLibraries"], ["libmpv.so"])
+        self.assertNotIn("filter", native)
+        self.assertNotEqual(result["beforeSHA256"], result["afterSHA256"])
 
 
 if __name__ == "__main__":

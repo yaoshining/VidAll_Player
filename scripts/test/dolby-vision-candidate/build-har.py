@@ -125,7 +125,73 @@ def safe_names(names):
         P.path_parts(name)
 
 
-def har_integrity(har, libs, bridge):
+class CandidateHarMismatch(ValueError):
+    def __init__(self, comparison):
+        self.comparison = comparison
+        super().__init__("HAR runtime differs from candidate bytes; see candidateRuntimeComparison")
+
+
+def compare_candidate_runtime(actual, libs, project, base, native, bridge, work):
+    expected_names = set(libs) | BUILT
+    missing = sorted(expected_names - set(actual))
+    extra = sorted(set(actual) - expected_names)
+    changed = {}
+    intermediates = project / "packages/vidall-player/build/default/intermediates"
+    diagnostic = work / "strip-comparison"
+    diagnostic.mkdir(exist_ok=True)
+    for name, wanted in sorted(libs.items()):
+        got = actual.get(name)
+        if got == wanted:
+            continue
+        staged = base / "arm64-v8a" / name
+        candidate_rows = [{"relative": p.relative_to(intermediates).as_posix(),
+                           "sha256": P.digest(p), "bytes": p.stat().st_size}
+                          for p in intermediates.rglob(name) if p.is_file() and not p.is_symlink()]
+        strip_matches = []
+        if got is not None and P.digest(staged) == wanted:
+            for flag in ("--strip-all", "--strip-unneeded", "--strip-debug"):
+                scratch = diagnostic / (name + "." + flag.removeprefix("--"))
+                shutil.copyfile(staged, scratch)
+                proc = subprocess.run([str(native / "llvm/bin/llvm-strip"), flag, str(scratch)],
+                                      capture_output=True, timeout=60)
+                if proc.returncode == 0 and P.digest(scratch) == got:
+                    strip_matches.append(flag)
+                scratch.unlink()
+        changed[name] = {"manifestSHA256": wanted, "stagedSHA256": P.digest(staged),
+                         "harSHA256": got, "stagedBytes": staged.stat().st_size,
+                         "intermediateCandidates": candidate_rows,
+                         "sdkStripExactMatches": strip_matches}
+    for name in BUILT:
+        path = bridge.with_name(name)
+        if path.is_file() and actual.get(name) != P.digest(path):
+            changed[name] = {"intermediateSHA256": P.digest(path),
+                             "harSHA256": actual.get(name), "sdkStripExactMatches": []}
+    report = {"missing": {name: libs.get(name) for name in missing},
+              "extra": {name: actual[name] for name in extra}, "changed": changed,
+              "stripRetryAllowed": bool(changed) and not missing and not extra and
+                  all(name in libs and row.get("sdkStripExactMatches") for name, row in changed.items())}
+    # Only candidate-relative intermediate paths and content digests, not host paths.
+    print("candidateRuntimeComparison=" + json.dumps(report, sort_keys=True), flush=True)
+    return report
+
+
+def preserve_native_bytes(profile_path, library_names):
+    """Official nativeLib.debugSymbol.exclude; does NOT exclude packaging."""
+    before = P.digest(profile_path)
+    config = json.loads(profile_path.read_text())
+    option = config.setdefault("buildOption", {}).setdefault("nativeLib", {}).setdefault("debugSymbol", {})
+    patterns = [".*" + re.escape(name) + "$" for name in sorted(library_names)]
+    prior = option.get("exclude", [])
+    if not isinstance(prior, list):
+        raise ValueError("unexpected native debugSymbol.exclude config")
+    option["strip"] = True
+    option["exclude"] = sorted(set(prior + patterns))
+    profile_path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n")
+    return {"beforeSHA256": before, "afterSHA256": P.digest(profile_path),
+            "strip": True, "exclude": patterns, "scope": "preserve candidate prebuilt bytes"}
+
+
+def har_integrity(har, libs, bridge, project, base, native, work):
     actual = {}
     with tarfile.open(har, "r:*") as tf:
         entries = tf.getmembers()
@@ -145,11 +211,10 @@ def har_integrity(har, libs, bridge):
             actual[name] = hashlib.sha256(data).hexdigest()
         api = E.api_metadata(json.load(tf.extractfile("package/src/main/module.json"))["app"])
         declaration = hashlib.sha256(tf.extractfile("package/Index.d.ets").read()).hexdigest()
-    if set(actual) != set(libs) | BUILT or any(actual[n] != h for n, h in libs.items()):
-        raise ValueError("HAR mixed or missing candidate runtime")
-    for name in BUILT:
-        if actual[name] != P.digest(bridge.with_name(name)):
-            raise ValueError("HAR bridge or SMB library not current output")
+    if (set(actual) != set(libs) | BUILT or
+        any(actual.get(n) != h for n, h in libs.items()) or
+        any(not bridge.with_name(n).is_file() or actual.get(n) != P.digest(bridge.with_name(n)) for n in BUILT)):
+        raise CandidateHarMismatch(compare_candidate_runtime(actual, libs, project, base, native, bridge, work))
     return actual, api, declaration
 
 
@@ -301,28 +366,54 @@ def main():
               "producerPatchCommit": candidate_lock["patchCommit"], "overlay": transforms}
     try:
         E.resolve_cli(node, a.wrapper, a.common, project, env, work, rows)
-        for label, args in (("candidate-clean", ["build", "clean"]),
-                            ("candidate-har", ["build", "--modules", "vidall_player@deveco26"])):
-            output = E.TARGET.command(label, [node, a.wrapper, *args], project, env, work, rows, 1200)
-            selected, _ = E.TARGET.selected_studio(output)
-            if Path(selected).resolve() != studio:
-                raise ValueError("candidate build SDK changed")
-            if label == "candidate-clean" and list((project / "packages/vidall-player/build").rglob("*.har")):
-                raise ValueError("candidate clean left stale HAR")
-        output = project / "packages/vidall-player/build/default/outputs/deveco26"
-        har_files = list(output.glob("*.har"))
-        if len(har_files) != 1:
-            raise ValueError("candidate build did not produce unique HAR")
-        har = har_files[0]
-        bridge = project / "packages/vidall-player/build/default/intermediates/stripped_native_libs/deveco26/arm64-v8a/libvidall_player_native.so"
-        cc = project / "packages/vidall-player/.cxx/default/deveco26/debug/arm64-v8a/compile_commands.json"
-        compiled = E.TARGET.compiled_sources(project, cc, native)
-        report["compileHeaderBindings"] = compile_header_bindings(project, base, cc)
-        required = {"packages/vidall-player/src/main/cpp/napi_init.cpp",
-                    "native/runtime/process_runtime.cpp", "native/smb/mpv_smb_stream.cpp"}
-        if not required.issubset({x["source"] for x in compiled}):
-            raise ValueError("missing actual candidate bridge compile units")
-        actual, api, declaration = har_integrity(har, libs, bridge)
+        def build_once(prefix):
+            for label, args in ((prefix + "-clean", ["build", "clean"]),
+                                (prefix + "-har", ["build", "--modules", "vidall_player@deveco26"])):
+                output = E.TARGET.command(label, [node, a.wrapper, *args], project, env, work, rows, 1200)
+                selected, _ = E.TARGET.selected_studio(output)
+                if Path(selected).resolve() != studio:
+                    raise ValueError("candidate build SDK changed")
+                if label.endswith("-clean"):
+                    if list((project / "packages/vidall-player/build").rglob("*.har")):
+                        raise ValueError("candidate clean left stale HAR")
+                    if prefix != "candidate":
+                        # Only the generated target folder in our disposable source project.
+                        generated = project / "packages/vidall-player/.cxx/default/deveco26"
+                        if generated.is_symlink() or not generated.resolve().is_relative_to(project.resolve()):
+                            raise ValueError("unsafe scratch generated path")
+                        if generated.exists():
+                            shutil.rmtree(generated)
+            output = project / "packages/vidall-player/build/default/outputs/deveco26"
+            har_files = list(output.glob("*.har"))
+            if len(har_files) != 1:
+                raise ValueError("candidate build did not produce unique HAR")
+            har = har_files[0]
+            bridge = project / "packages/vidall-player/build/default/intermediates/stripped_native_libs/deveco26/arm64-v8a/libvidall_player_native.so"
+            cc = project / "packages/vidall-player/.cxx/default/deveco26/debug/arm64-v8a/compile_commands.json"
+            compiled = E.TARGET.compiled_sources(project, cc, native)
+            report["compileHeaderBindings"] = compile_header_bindings(project, base, cc)
+            required = {"packages/vidall-player/src/main/cpp/napi_init.cpp",
+                        "native/runtime/process_runtime.cpp", "native/smb/mpv_smb_stream.cpp"}
+            if not required.issubset({x["source"] for x in compiled}):
+                raise ValueError("missing actual candidate bridge compile units")
+            return har, bridge, cc, compiled
+
+        har, bridge, cc, compiled = build_once("candidate")
+        try:
+            actual, api, declaration = har_integrity(har, libs, bridge, project, base, native, work)
+        except CandidateHarMismatch as mismatch:
+            report["firstRuntimeComparison"] = mismatch.comparison
+            if not mismatch.comparison["stripRetryAllowed"]:
+                raise
+            # Proven strip-only mismatch. Preserve producer bytes by the SDK's
+            # documented module-level debugSymbol exclude, never change hashes.
+            preserve = preserve_native_bytes(project / "packages/vidall-player/build-profile.json5", libs)
+            report["preserveProducerBinaries"] = preserve
+            transforms.append({"path": "packages/vidall-player/build-profile.json5",
+                               "beforeSHA256": preserve["beforeSHA256"], "afterSHA256": preserve["afterSHA256"],
+                               "reason": "official strip exclusion after actual strip-only evidence"})
+            har, bridge, cc, compiled = build_once("candidate-preserve")
+            actual, api, declaration = har_integrity(har, libs, bridge, project, base, native, work)
         report.update({"harSHA256": P.digest(har), "libraries": actual, "publicDeclarationSHA256": declaration,
                        "api": api, "compiledSources": compiled,
                        "bridgeAbi": bridge_abi(project, base, native, bridge, cc.parent / "build.ninja",
@@ -330,6 +421,7 @@ def main():
         # Separate unsigned consumer uses only the candidate HAR, no signing/HDC.
         consumer_env = E.child_environment(dict(os.environ), node, studio, out / "consumer")
         dest = C.prepare_project(project, consumer_project, har)
+        report["consumerPreserveBinaries"] = preserve_native_bytes(consumer_project / "entry/build-profile.json5", actual)
         C.verify_har_digest(dest, report["harSHA256"])
         for label, args in (("candidate-consumer-clean", ["build", "clean"]),
                             ("candidate-consumer-build", ["build", "--modules", "entry@default"])):
