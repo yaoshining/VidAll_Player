@@ -18,7 +18,7 @@ struct demux_packet { int identity; };
 struct mp_frame { int type; void *data; };
 #define MP_EOF_FRAME ((struct mp_frame){MP_FRAME_EOF, NULL})
 struct mp_pin { struct mp_frame frame; bool need; };
-struct lavc_state { bool eof_returned, packets_sent, drain_accepted; };
+struct lavc_state { bool eof_returned, packets_sent, drain_accepted; unsigned send_retry_count; };
 struct mp_filter {
     struct mp_pin *ppins[2];
     void *packet_pool;
@@ -100,9 +100,14 @@ static void test_wrapper(void)
     reads=f.read_calls;
     lavc_process_retry(&f,&state,send_pkt,recv_frame,&ops);
     assert(f.failures==1 && f.read_calls==reads);
+    f.status=0; f.schedule_ok=true; state.send_retry_count=MP_LAVC_SEND_RETRY_LIMIT-1;
+    schedules=f.schedules;
+    lavc_process_retry(&f,&state,send_pkt,recv_frame,&ops);
+    assert(f.failures==2 && f.schedules==schedules && input.frame.data==&packet);
+    reads=f.read_calls;
     f.status=1;f.schedule_ok=false;
     lavc_process_retry(&f,&state,send_pkt,recv_frame,&ops);
-    assert(f.failures==2 && f.read_calls==reads);
+    assert(f.failures==3 && f.read_calls==reads);
     puts("PASS actual lavc retry: hardware wait vs packet feed, exact unread, one NULL, downstream demand, real EOF, legacy and failures");
 }
 static atomic_uint callbacks;

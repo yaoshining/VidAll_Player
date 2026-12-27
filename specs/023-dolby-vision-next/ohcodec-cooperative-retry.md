@@ -6,7 +6,7 @@
 
 与 A 协作协议：
 - A新 FFmpeg private AVOption `ohcodec_async_receive` 默认0，`ohcodec_retry_pending` READONLY 0/1。B必须实际识别OHCodec hwdevice、两个option、启动单次唤醒worker及成功set后才开启。旧/其他decoder完全沿用 legacy。异步等待每次最多2ms由A负责，真正EOF/错误及累积等待上限由A负责。
-- B收到 EAGAIN+pending1或已接受NULL，停止读输入并按monotonic 5ms延后唤醒。NULL只成功送一次，真实EOF清除；send EAGAIN按原pin unread同一packet，但避免立即自唤醒循环；普通 EAGAIN+pending0仍由正常demux pin唤醒。图无输出需求时不能继续读/送。
+- B收到 EAGAIN+pending1或已接受NULL，停止读输入并按monotonic 5ms延后唤醒。NULL只成功送一次，真实EOF清除；send EAGAIN按原pin unread同一packet，但避免立即自唤醒循环；普通 EAGAIN+pending0仍由正常demux pin唤醒。连续1000次send-EAGAIN（中间无成功frame/send）保留原packet且报错退出；不消耗暂停或网络等待。图无输出需求时不能继续读/送。
 - Worker只调用线程安全 `mp_filter_wakeup`，不碰codec、Surface、AVFrame、pin。单次deadline可合并；其他pin活动不能缩短等待；reset/reinit同步cancel，destructor先join再释放filter。现有EOF defer/seek/close、owner terminal、host recovery处理不变。已入图旧wake不持有任何旧frame/packet。
 - Host测试编译真实patched `lavc_process_retry`（独立pin/codec doubles）及实际pthread monotonic worker：hardware wait/packet feed区分、send EAGAIN精确unread、接受NULL仅一次、下游背压无receive、真实EOF、legacy/错误、取消/重挂/销毁。不是TV验收。
 
