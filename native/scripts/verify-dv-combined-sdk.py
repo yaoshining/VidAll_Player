@@ -53,6 +53,15 @@ def check_public_exports(exports):
         raise ValueError("private implementation exports leaked: " + ", ".join(sorted(leaked)))
 
 
+TELEMETRY_MARKERS = (b"DV_PAIR reason=", b"DV_RENDER reason=",
+                     b"vidall-dovi-reshape", b"vidall-dovi-fel-nlq")
+
+def check_telemetry_markers(data):
+    # Source/binary presence only; not evidence that the device executed shaders.
+    missing = [marker.decode("ascii") for marker in TELEMETRY_MARKERS if marker not in data]
+    if missing:
+        raise ValueError("DV observation markers missing from exact libmpv: " + ", ".join(missing))
+
 VERSIONED_AV = re.compile(r"@LIB(?:AV(?:CODEC|FORMAT|FILTER|UTIL)|SW(?:SCALE|RESAMPLE))_\d+")
 PRIVATE_DEP = re.compile(r"^lib(?:smbclient|samba|krb5|talloc|tevent|gnutls|nettle|hogweed|gmp|tasn1|placebo|dovi|shaderc)")
 
@@ -174,6 +183,7 @@ def elf_and_symbols(root, libs, readelf, nm):
     if not TERMINAL <= {sym.split("@")[0] for sym in exports["libmpv.so"]}:
         raise ValueError("normal OHCodec terminal export missing")
     check_public_exports(exports["libmpv.so"])
+    check_telemetry_markers(base.unique_path(root, "lib/libmpv.so").read_bytes())
     if "libavcodec.so.63" not in reports["libmpv.so"] or not any(
             sym.split("@")[0] == "av_ohcodec_release_buffer" for sym in imports["libmpv.so"]):
         raise ValueError("MPV did not link FFmpeg9/OHCodec ABI")
@@ -203,6 +213,7 @@ def main():
     deps = elf_and_symbols(root, libs, a.readelf, a.nm)
     print(json.dumps({"combinedCandidateAbiVerified": True, "source": manifest["source"],
         "producerCommit": manifest["producerCommit"], "dependencies": deps,
+        "telemetryMarkerPresenceVerified": [marker.decode("ascii") for marker in TELEMETRY_MARKERS],
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, indent=2))
     return 0
 

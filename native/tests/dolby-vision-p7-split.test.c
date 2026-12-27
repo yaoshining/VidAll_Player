@@ -67,7 +67,7 @@ static int count_nals(const AVPacket *pkt, const AVCodecParameters *par, int wan
 enum { FRAME_COUNT = 24 };
 struct decoded {
     AVCodecContext *ctx;
-    int count, rpu, mel, fel;
+    int count, rpu, mel, fel, raw_residual_disabled;
     int64_t pts[FRAME_COUNT];
     int width, height;
     bool bl;
@@ -84,6 +84,27 @@ static void open_decoder(struct decoded *d, const AVBSFContext *split, bool bl)
     d->height = split->par_out->height;
     d->bl = bl;
     CHECK(avcodec_open2(d->ctx, codec, NULL) >= 0);
+}
+
+/* Match libplacebo v7.387.0's pl_map_dovi_metadata NLQ decision
+ * (275f7dea27924cdd34ab2e6c20e448b6bc4fab65, utils/libav_internal.h).
+ * MEL can carry LINEAR_DZ metadata with disable_residual_flag==0 but
+ * identity/trivial NLQ, so that raw flag alone is not an FEL classifier. */
+static bool nontrivial_nlq(const AVDOVIMetadata *dovi)
+{
+    const AVDOVIRpuDataHeader *h = av_dovi_get_header(dovi);
+    const AVDOVIDataMapping *m = av_dovi_get_mapping(dovi);
+    CHECK(h && m);
+    if (h->disable_residual_flag || m->nlq_method_idc != AV_DOVI_NLQ_LINEAR_DZ)
+        return false;
+    CHECK(h->coef_log2_denom < 64);
+    for (int i = 0; i < 3; i++) {
+        const AVDOVINLQParams *p = &m->nlq[i];
+        if (p->nlq_offset != 0 || p->vdr_in_max != (1ULL << h->coef_log2_denom) ||
+            p->linear_deadzone_slope != 0 || p->linear_deadzone_threshold != 0)
+            return true;
+    }
+    return false;
 }
 
 static int collect_decoded(struct decoded *d)
@@ -104,10 +125,11 @@ static int collect_decoded(struct decoded *d)
             const AVDOVIRpuDataHeader *header = av_dovi_get_header(dovi);
             CHECK(header);
             d->rpu++;
-            if (header->disable_residual_flag)
-                d->mel++;
-            else
+            d->raw_residual_disabled += !!header->disable_residual_flag;
+            if (nontrivial_nlq(dovi))
                 d->fel++;
+            else
+                d->mel++;
         }
         av_frame_unref(frame);
     }
@@ -188,8 +210,8 @@ static void verify(const char *name, bool want_fel)
     CHECK(bl_dec.rpu == n && el_dec.rpu == 0);
     CHECK(want_fel ? bl_dec.fel == n && !bl_dec.mel : bl_dec.mel == n && !bl_dec.fel);
     printf("PASS host software decode P7 %s: %d actual BL and EL frames, %d matched PTS, "
-           "parsed_RPU=%d residual_enabled=%d residual_disabled=%d, EOF both\n",
-           want_fel ? "FEL" : "MEL", bl_dec.count, n, bl_dec.rpu, bl_dec.fel, bl_dec.mel);
+           "parsed_RPU=%d nontrivial_NLQ=%d inactive_NLQ=%d raw_disable_residual=%d, EOF both\n",
+           want_fel ? "FEL" : "MEL", bl_dec.count, n, bl_dec.rpu, bl_dec.fel, bl_dec.mel, bl_dec.raw_residual_disabled);
     avcodec_free_context(&bl_dec.ctx);
     avcodec_free_context(&el_dec.ctx);
     printf("PASS %s: %d packets BL+RPU 3840x2160 / EL 1920x1080, hvcE and timing verified\n", name, n);

@@ -97,6 +97,13 @@ class CombinedPreflight(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sdk.check_public_exports(names | {leaked})
 
+    def test_static_telemetry_markers_mandatory(self):
+        markers = sdk.TELEMETRY_MARKERS
+        sdk.check_telemetry_markers(b"\x00".join(markers))
+        for missing in markers:
+            with self.assertRaises(ValueError):
+                sdk.check_telemetry_markers(b"\x00".join(m for m in markers if m != missing))
+
     def test_recovery_header_tamper_with_updated_hashes(self):
         self.put(sdk.RECOVERY_HEADER, "#define MPV_HOST_RECOVERY_ABI_VERSION 0x00010000u")
         self.refresh()
