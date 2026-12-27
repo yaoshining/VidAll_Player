@@ -170,6 +170,50 @@ def hap_integrity(hap, expected):
     return P.digest(hap)
 
 
+def compile_header_bindings(project, base, cc):
+    """Resolve actual compilation include tokens relative to each command's cwd."""
+    project = project.resolve()
+    expected = (base / "include").resolve()
+    stable = (project / STABLE).resolve()
+    required = {"packages/vidall-player/src/main/cpp/napi_init.cpp",
+                "native/smb/mpv_smb_stream.cpp"}
+    observed = {}
+    for unit in json.loads(cc.read_text()):
+        cwd = Path(unit["directory"]).resolve()
+        path = Path(unit["file"])
+        source = (path if path.is_absolute() else cwd / path).resolve()
+        source_name = source.relative_to(project).as_posix()
+        args = unit.get("arguments") or shlex.split(unit["command"])
+        includes = []
+        index = 0
+        while index < len(args):
+            token = args[index]
+            value = None
+            for flag in ("-isystem", "-iquote", "-I"):
+                if token == flag:
+                    index += 1
+                    if index >= len(args):
+                        raise ValueError("truncated compiler include argument")
+                    value = args[index]
+                    break
+                if token.startswith(flag) and len(token) > len(flag):
+                    value = token[len(flag):].removeprefix("=")
+                    break
+            if value:
+                include = Path(value)
+                includes.append((include if include.is_absolute() else cwd / include).resolve())
+            index += 1
+        if any(path.is_relative_to(stable) for path in includes):
+            raise ValueError("candidate compiler selected old stable headers: " + source_name)
+        if source_name in required:
+            observed[source_name] = expected in includes
+    missing = sorted(required - {name for name, ok in observed.items() if ok})
+    if missing:
+        raise ValueError("candidate real compiler lacks pinned header root: " + ", ".join(missing))
+    return {"passed": True, "candidateHeaderRoot": CANDIDATE + "/include",
+            "requiredUnits": sorted(observed), "oldStableHeadersUsed": False}
+
+
 def bridge_abi(project, base, native, bridge, ninja, work, rows, env, libs):
     nm, readelf = native / "llvm/bin/llvm-nm", native / "llvm/bin/llvm-readelf"
     def cmd(name, args):
@@ -273,8 +317,7 @@ def main():
         bridge = project / "packages/vidall-player/build/default/intermediates/stripped_native_libs/deveco26/arm64-v8a/libvidall_player_native.so"
         cc = project / "packages/vidall-player/.cxx/default/deveco26/debug/arm64-v8a/compile_commands.json"
         compiled = E.TARGET.compiled_sources(project, cc, native)
-        if STABLE + "/" in cc.read_text() or str(base / "include") not in cc.read_text():
-            raise ValueError("candidate compile mixed stable headers or lacks new headers")
+        report["compileHeaderBindings"] = compile_header_bindings(project, base, cc)
         required = {"packages/vidall-player/src/main/cpp/napi_init.cpp",
                     "native/runtime/process_runtime.cpp", "native/smb/mpv_smb_stream.cpp"}
         if not required.issubset({x["source"] for x in compiled}):

@@ -90,6 +90,34 @@ class CandidateTests(unittest.TestCase):
                     "packages/vidall-player/build-profile.json5"):
             self.assertNotIn("avcodec.so.62", (project / rel).read_text())
 
+    def test_compile_include_canonical_token_paths(self):
+        project = self.root / "project"
+        base = project / B.CANDIDATE
+        cwd = project / "packages/vidall-player/.cxx"
+        cwd.mkdir(parents=True)
+        cc = cwd / "compile_commands.json"
+        rows = []
+        for name in ("packages/vidall-player/src/main/cpp/napi_init.cpp",
+                     "native/smb/mpv_smb_stream.cpp"):
+            rows.append({"directory": str(cwd), "file": str(project / name),
+                         "arguments": ["clang", "-I", "../../../" + B.CANDIDATE + "/include", "-c"]})
+        cc.write_text(json.dumps(rows))
+        self.assertTrue(B.compile_header_bindings(project, base, cc)["passed"])
+        rows[0]["arguments"][2] = "../../../" + B.STABLE + "/include"
+        cc.write_text(json.dumps(rows))
+        with self.assertRaisesRegex(ValueError, "old stable headers"):
+            B.compile_header_bindings(project, base, cc)
+
+    def test_compile_include_missing_rejected(self):
+        project = self.root / "project"
+        project.mkdir()
+        cc = project / "cc.json"
+        cc.write_text(json.dumps([{"directory": str(project),
+             "file": str(project / "native/smb/mpv_smb_stream.cpp"),
+             "arguments": ["clang", "-I", "/not/candidate"]}]))
+        with self.assertRaisesRegex(ValueError, "lacks pinned header root"):
+            B.compile_header_bindings(project, project / B.CANDIDATE, cc)
+
 
 if __name__ == "__main__":
     unittest.main()
