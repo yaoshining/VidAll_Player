@@ -1,0 +1,36 @@
+name: Dolby Vision 新八库独立消费预检
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'native/config/dolby-vision-candidate-delivery.lock.json'
+      - 'scripts/test/dolby-vision-candidate/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  candidate-abi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 独立候选解包与 overlay 负例
+        run: python3 -B scripts/test/dolby-vision-candidate/prepare.test.py
+      - name: 固定 producer artifact 下载及实际 8 ELF 核验
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! command -v llvm-nm >/dev/null 2>&1; then sudo apt-get update -qq && sudo apt-get install -y llvm; fi
+          artifact=$(python3 -c 'import json; print(json.load(open("native/config/dolby-vision-candidate-delivery.lock.json"))["artifactId"])')
+          curl --fail --silent --show-error --location --retry 2 --max-time 300 -H "Authorization: Bearer $GITHUB_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/yaoshining/ohos_ijkplayer/actions/artifacts/$artifact/zip" -o "$RUNNER_TEMP/producer.zip"
+          python3 -B scripts/test/dolby-vision-candidate/prepare.py --zip "$RUNNER_TEMP/producer.zip" --out "$RUNNER_TEMP/dv-verified" --readelf readelf --nm llvm-nm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dv-combined-candidate-abi-report
+          path: ${{ runner.temp }}/dv-verified/candidate-abi-report.json
+          retention-days: 3
+          if-no-files-found: error

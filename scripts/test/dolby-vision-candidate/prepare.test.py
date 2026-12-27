@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""候选分离路径与固定 producer ZIP 门禁：测试夹具不是实际 HAR。"""
+import importlib.util
+import io
+import json
+from pathlib import Path
+import tarfile
+import tempfile
+import unittest
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+def module(name, path):
+    spec = importlib.util.spec_from_file_location(name, HERE / path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+P = module("prep_test", "prepare.py")
+B = module("build_test", "build-har.py")
+
+
+class CandidateTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def fixture(self, bad=False):
+        tar = self.root / "fixture.tgz"
+        content = b'{"candidate": true}'
+        lib = b"test-library"
+        with tarfile.open(tar, "w:gz") as f:
+            for name, data in (("./manifest.json", content), ("./lib/libmpv.so", lib)):
+                info = tarfile.TarInfo("../escape" if bad and "libmpv" in name else name)
+                info.size = len(data)
+                f.addfile(info, io.BytesIO(data))
+        manifest = self.root / "manifest.json"
+        manifest.write_bytes(content)
+        library = self.root / "libmpv.so"
+        library.write_bytes(lib)
+        archive = self.root / "artifact.zip"
+        with zipfile.ZipFile(archive, "w") as z:
+            z.write(tar, "004-normal-core-ffmpeg9-dovi-candidate.tar.gz")
+            z.write(manifest, "dv-combined/combined/manifest.json")
+        lock = {"zipBytes": archive.stat().st_size, "zipSHA256": P.digest(archive),
+                "tarSHA256": P.digest(tar), "manifestSHA256": P.digest(manifest),
+                "libmpvSHA256": P.digest(library)}
+        return archive, lock
+
+    def test_fixed_zip_and_tar(self):
+        archive, lock = self.fixture()
+        self.assertTrue(P.unpack(archive, self.root / "verified", lock).is_dir())
+
+    def test_wrong_zip_hash(self):
+        archive, lock = self.fixture()
+        lock["zipSHA256"] = "0" * 64
+        with self.assertRaises(ValueError):
+            P.unpack(archive, self.root / "verified", lock)
+
+    def test_tar_traversal_rejected(self):
+        archive, lock = self.fixture(bad=True)
+        with self.assertRaises(ValueError):
+            P.unpack(archive, self.root / "verified", lock)
+
+    def test_precise_overlay(self):
+        project, sdk = self.root / "project", self.root / "sdk"
+        for rel in ("packages/vidall-player/src/main/cpp/CMakeLists.txt",
+                    "packages/vidall-player/build-profile.json5", "native/cmake/fixed-cxx-runtime.cmake"):
+            path = project / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((B.ROOT / rel).read_bytes())
+        stable = project / B.STABLE
+        stable.mkdir(parents=True)
+        (stable / "sentinel").write_text("stable fixture")
+        (sdk / "include").mkdir(parents=True)
+        (sdk / "lib").mkdir()
+        names = {"lib" + x for x in B.OLD_ABI.values()} | {"libmpv.so", "libc++_shared.so"}
+        libs = []
+        for name in names:
+            path = sdk / "lib" / name
+            path.write_text(name)
+            libs.append({"path": "lib/" + name, "sha256": P.digest(path)})
+        base, hashes, transforms = B.overlay(project, sdk, {"libraries": libs})
+        self.assertEqual(set(hashes), names)
+        self.assertEqual(len(transforms), 3)
+        self.assertFalse(stable.exists())
+        self.assertTrue((B.ROOT / B.STABLE).is_dir())
+        self.assertEqual({p.name for p in (base / "arm64-v8a").iterdir()}, names)
+        for rel in ("packages/vidall-player/src/main/cpp/CMakeLists.txt",
+                    "packages/vidall-player/build-profile.json5"):
+            self.assertNotIn("avcodec.so.62", (project / rel).read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
