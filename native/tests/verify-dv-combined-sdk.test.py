@@ -47,7 +47,10 @@ class CombinedPreflight(unittest.TestCase):
             "producer": "ohos_ijkplayer", "producerCommit": self.producer,
             "targetAbi": "arm64-v8a", "formalArtifactAllowed": False,
             "hostRecovery": {"abiVersion": sdk.RECOVERY_ABI, "header": sdk.RECOVERY_HEADER,
-                "exports": sorted(sdk.RECOVERY), "targetRuntimeVerified": False},
+                "exports": sorted(sdk.RECOVERY), "targetRuntimeVerified": False,
+                "headerSHA256": sdk.base.digest(self.root / sdk.RECOVERY_HEADER),
+                "historicalPublicGitBlob": sdk.HISTORICAL_PUBLIC_BLOB,
+                "historicalRequiredPublicCount": sdk.HISTORICAL_PUBLIC_COUNT},
             "targetRuntimeVerified": False, "diagnosticInjection": False,
             "historicalToolchainIdentityProven": False,
             "completeSupplyChainCertification": False, "deviceAcceptanceStatus": "pending",
@@ -83,6 +86,16 @@ class CombinedPreflight(unittest.TestCase):
         for missing in sdk.RECOVERY:
             with self.assertRaises(ValueError):
                 sdk.check_recovery_exports(sdk.RECOVERY - {missing})
+
+    def test_public_subset_and_private_exports(self):
+        names = sdk.historical_public_exports()
+        sdk.check_public_exports(names | {"mpv_new_future_api"})
+        for missing in names:
+            with self.assertRaises(ValueError):
+                sdk.check_public_exports(names - {missing})
+        for leaked in ("mp_host_generation", "mp_ohcodec_terminal_register", "mpv_handoff_test"):
+            with self.assertRaises(ValueError):
+                sdk.check_public_exports(names | {leaked})
 
     def test_recovery_header_tamper_with_updated_hashes(self):
         self.put(sdk.RECOVERY_HEADER, "#define MPV_HOST_RECOVERY_ABI_VERSION 0x00010000u")

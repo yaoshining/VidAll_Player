@@ -232,7 +232,7 @@ def har_integrity(har, libs, bridge, project, base, native, work):
         any(not bridge.with_name(n).is_file() or actual.get(n) != P.digest(bridge.with_name(n)) for n in BUILT)):
         raise CandidateHarMismatch(compare_candidate_runtime(actual, libs, project, base, native, bridge, work))
     recovery_exports = subprocess.check_output([str(native / "llvm/bin/llvm-nm"), "-D", "--defined-only", "--format=posix", str(recovery_core)], text=True, timeout=30)
-    module("combined_candidate", ROOT / "native/scripts/verify-dv-combined-sdk.py").check_recovery_exports({line.split()[0] for line in recovery_exports.splitlines() if line.split()})
+    module("combined_candidate", ROOT / "native/scripts/verify-dv-combined-sdk.py").check_public_exports({line.split()[0] for line in recovery_exports.splitlines() if line.split()})
     recovery_core.unlink()
     return actual, api, declaration
 

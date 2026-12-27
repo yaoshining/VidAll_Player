@@ -22,11 +22,36 @@ RECOVERY = {"mpv_host_recovery_api_version", "mpv_host_recovery_generation",
             "mpv_host_loadfile_async", "mpv_host_fault_snapshot"}
 RECOVERY_HEADER = "include/mpv/host_recovery_api.h"
 RECOVERY_ABI = 0x00020000
+HISTORICAL_PUBLIC_BLOB = "4dd4e69da6c7f93535a0f5e2763185c6cfc30aee"
+HISTORICAL_PUBLIC_COUNT = 64
 
 def check_recovery_exports(exports):
     missing = RECOVERY - {sym.split("@")[0] for sym in exports}
     if missing:
         raise ValueError("preserve-host recovery exports missing: " + ", ".join(sorted(missing)))
+
+def historical_public_exports():
+    report = (ROOT / "release/inputs/phase30-host-recovery/host-recovery-static-validation.json").read_bytes()
+    git_blob = hashlib.sha1(b"blob " + str(len(report)).encode() + b"\0" + report).hexdigest()
+    if git_blob != HISTORICAL_PUBLIC_BLOB:
+        raise ValueError("historical public ABI baseline changed")
+    names = set(json.loads(report)["api"]["publicSymbols"])
+    if len(names) != HISTORICAL_PUBLIC_COUNT or not RECOVERY | TERMINAL <= names:
+        raise ValueError("historical public ABI baseline incomplete")
+    return names
+
+
+def check_public_exports(exports):
+    names = {sym.split("@")[0] for sym in exports}
+    check_recovery_exports(names)
+    missing = historical_public_exports() - names
+    if missing:
+        raise ValueError("historical public exports missing: " + ", ".join(sorted(missing)))
+    leaked = {name for name in names if name.startswith(("mp_host_", "mp_ohcodec_terminal_")) or
+              "handoff_test" in name}
+    if leaked:
+        raise ValueError("private implementation exports leaked: " + ", ".join(sorted(leaked)))
+
 
 VERSIONED_AV = re.compile(r"@LIB(?:AV(?:CODEC|FORMAT|FILTER|UTIL)|SW(?:SCALE|RESAMPLE))_\d+")
 PRIVATE_DEP = re.compile(r"^lib(?:smbclient|samba|krb5|talloc|tevent|gnutls|nettle|hogweed|gmp|tasn1|placebo|dovi|shaderc)")
@@ -110,6 +135,9 @@ def metadata(root, manifest, lock, producer, patch_commit):
     recovery = manifest.get("hostRecovery")
     if (not isinstance(recovery, dict) or recovery.get("abiVersion") != RECOVERY_ABI or
         recovery.get("header") != RECOVERY_HEADER or recovery.get("targetRuntimeVerified") is not False or
+        recovery.get("headerSHA256") != hashlib.sha256(header).hexdigest() or
+        recovery.get("historicalPublicGitBlob") != HISTORICAL_PUBLIC_BLOB or
+        recovery.get("historicalRequiredPublicCount") != HISTORICAL_PUBLIC_COUNT or
         sorted(recovery.get("exports", [])) != sorted(RECOVERY)):
         raise ValueError("candidate preserve-host recovery ABI declaration missing or invalid")
     binding = json.loads(base.unique_path(root, "evidence/combined-sources.lock.json").read_text())["source"]
@@ -145,7 +173,7 @@ def elf_and_symbols(root, libs, readelf, nm):
         reports[name] = sorted(deps)
     if not TERMINAL <= {sym.split("@")[0] for sym in exports["libmpv.so"]}:
         raise ValueError("normal OHCodec terminal export missing")
-    check_recovery_exports(exports["libmpv.so"])
+    check_public_exports(exports["libmpv.so"])
     if "libavcodec.so.63" not in reports["libmpv.so"] or not any(
             sym.split("@")[0] == "av_ohcodec_release_buffer" for sym in imports["libmpv.so"]):
         raise ValueError("MPV did not link FFmpeg9/OHCodec ABI")
