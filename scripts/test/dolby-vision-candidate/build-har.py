@@ -176,19 +176,32 @@ def compare_candidate_runtime(actual, libs, project, base, native, bridge, work)
 
 
 def preserve_native_bytes(profile_path, library_names):
-    """Official nativeLib.debugSymbol.exclude; does NOT exclude packaging."""
+    """Official module nativeLib.debugSymbol.strip=false; no packaging filter.
+    DevEco's exclude-only rule did NOT preserve this HAR's actual libmpv bytes.
+    Set the same value at the active target config to avoid a more specific
+    override; with strip=false the exclude list has inverse semantics, so omit it.
+    """
     before = P.digest(profile_path)
     config = json.loads(profile_path.read_text())
-    option = config.setdefault("buildOption", {}).setdefault("nativeLib", {}).setdefault("debugSymbol", {})
-    patterns = [".*" + re.escape(name) + "$" for name in sorted(library_names)]
-    prior = option.get("exclude", [])
-    if not isinstance(prior, list):
-        raise ValueError("unexpected native debugSymbol.exclude config")
-    option["strip"] = True
-    option["exclude"] = sorted(set(prior + patterns))
+
+    def disable(build_option):
+        option = build_option.setdefault("nativeLib", {}).setdefault("debugSymbol", {})
+        option["strip"] = False
+        option.pop("exclude", None)
+
+    disable(config.setdefault("buildOption", {}))
+    for target in config.get("targets", []):
+        if target.get("name") in {"deveco26", "default"}:
+            disable(target.setdefault("config", {}).setdefault("buildOption", {}))
+    # If the source has a mode-specific debug configuration, ensure the
+    # active debug mode does not re-enable stripping.
+    for option_set in config.get("buildOptionSet", []):
+        if option_set.get("name") == "debug":
+            disable(option_set)
     profile_path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n")
     return {"beforeSHA256": before, "afterSHA256": P.digest(profile_path),
-            "strip": True, "exclude": patterns, "scope": "preserve candidate prebuilt bytes"}
+            "strip": False, "protectedLibraries": sorted(library_names),
+            "scope": "candidate module/target only; preserve original bytes"}
 
 
 def har_integrity(har, libs, bridge, project, base, native, work):
@@ -388,7 +401,16 @@ def main():
             if len(har_files) != 1:
                 raise ValueError("candidate build did not produce unique HAR")
             har = har_files[0]
-            bridge = project / "packages/vidall-player/build/default/intermediates/stripped_native_libs/deveco26/arm64-v8a/libvidall_player_native.so"
+            intermediates = project / "packages/vidall-player/build/default/intermediates"
+            # With strip disabled the SDK may keep libs/cmake instead of
+            # writing stripped_native_libs. Require actual freshly built bridge
+            # and private SMB siblings, still verify exact HAR output bytes.
+            choices = [intermediates / group / tail / "libvidall_player_native.so"
+                       for group, tail in (("stripped_native_libs", "deveco26/arm64-v8a"),
+                                           ("libs", "deveco26/arm64-v8a"),
+                                           ("cmake", "deveco26/obj/arm64-v8a"))]
+            bridge = next((x for x in choices if x.is_file() and
+                           x.with_name("libvidall_player_smb2.so").is_file()), choices[0])
             cc = project / "packages/vidall-player/.cxx/default/deveco26/debug/arm64-v8a/compile_commands.json"
             compiled = E.TARGET.compiled_sources(project, cc, native)
             report["compileHeaderBindings"] = compile_header_bindings(project, base, cc)
@@ -398,22 +420,22 @@ def main():
                 raise ValueError("missing actual candidate bridge compile units")
             return har, bridge, cc, compiled
 
+        # Previous real iMac run 52087663865/job/161058906724 proved exactly
+        # one changed library: original A libmpv 3ede673a... -> HAR 652bcf29...
+        # matched SDK --strip-all byte-for-byte; no missing/extra library.
+        # Module debugSymbol.exclude retry did not preserve bytes. Use the
+        # documented strip=false explicitly in this isolated candidate only.
+        preserve = preserve_native_bytes(project / "packages/vidall-player/build-profile.json5", libs)
+        report["preserveProducerBinaries"] = preserve
+        transforms.append({"path": "packages/vidall-player/build-profile.json5",
+                           "beforeSHA256": preserve["beforeSHA256"], "afterSHA256": preserve["afterSHA256"],
+                           "reason": "official strip=false after real strip-only evidence; CI 52087663865"})
         har, bridge, cc, compiled = build_once("candidate")
         try:
             actual, api, declaration = har_integrity(har, libs, bridge, project, base, native, work)
         except CandidateHarMismatch as mismatch:
-            report["firstRuntimeComparison"] = mismatch.comparison
-            if not mismatch.comparison["stripRetryAllowed"]:
-                raise
-            # Proven strip-only mismatch. Preserve producer bytes by the SDK's
-            # documented module-level debugSymbol exclude, never change hashes.
-            preserve = preserve_native_bytes(project / "packages/vidall-player/build-profile.json5", libs)
-            report["preserveProducerBinaries"] = preserve
-            transforms.append({"path": "packages/vidall-player/build-profile.json5",
-                               "beforeSHA256": preserve["beforeSHA256"], "afterSHA256": preserve["afterSHA256"],
-                               "reason": "official strip exclusion after actual strip-only evidence"})
-            har, bridge, cc, compiled = build_once("candidate-preserve")
-            actual, api, declaration = har_integrity(har, libs, bridge, project, base, native, work)
+            report["runtimeComparisonAfterExplicitPreserve"] = mismatch.comparison
+            raise
         report.update({"harSHA256": P.digest(har), "libraries": actual, "publicDeclarationSHA256": declaration,
                        "api": api, "compiledSources": compiled,
                        "bridgeAbi": bridge_abi(project, base, native, bridge, cc.parent / "build.ninja",

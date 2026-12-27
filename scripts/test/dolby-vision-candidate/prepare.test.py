@@ -119,17 +119,19 @@ class CandidateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "lacks pinned header root"):
             B.compile_header_bindings(project, project / B.CANDIDATE, cc)
 
-    def test_official_strip_exclusion_preserves_packaging(self):
+    def test_official_strip_false_preserves_packaging(self):
         profile = self.root / "build-profile.json5"
         profile.write_text(json.dumps({"buildOption": {"nativeLib": {"librariesInfo": [
-            {"name": "libbridge.so", "linkLibraries": ["libmpv.so"]}]}}}))
+            {"name": "libbridge.so", "linkLibraries": ["libmpv.so"]}]}},
+            "targets": [{"name": "deveco26", "config": {"buildOption": {"nativeLib": {"debugSymbol": {"strip": True, "exclude": ["x"]}}}}}]}))
         result = B.preserve_native_bytes(profile, {"libmpv.so", "libavcodec.so.63"})
         native = json.loads(profile.read_text())["buildOption"]["nativeLib"]
-        self.assertTrue(native["debugSymbol"]["strip"])
-        self.assertTrue(any(re.fullmatch(pattern, "arm64-v8a/libavcodec.so.63")
-                            for pattern in native["debugSymbol"]["exclude"]))
+        self.assertFalse(native["debugSymbol"]["strip"])
+        self.assertNotIn("exclude", native["debugSymbol"])
         self.assertEqual(native["librariesInfo"][0]["linkLibraries"], ["libmpv.so"])
         self.assertNotIn("filter", native)
+        target = json.loads(profile.read_text())["targets"][0]["config"]["buildOption"]["nativeLib"]["debugSymbol"]
+        self.assertEqual(target, {"strip": False})
         self.assertNotEqual(result["beforeSHA256"], result["afterSHA256"])
 
 
