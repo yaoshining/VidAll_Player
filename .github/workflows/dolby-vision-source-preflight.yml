@@ -7,6 +7,7 @@ on:
       - 'native/config/dolby-vision-next.lock.json'
       - 'native/patches/dolby-vision-next/**'
       - 'native/scripts/check-dolby-vision-source-port.py'
+      - 'native/tests/dolby-vision-port-host.test.c'
       - '.github/workflows/dolby-vision-source-preflight.yml'
   workflow_dispatch:
 
@@ -15,7 +16,7 @@ permissions:
 
 jobs:
   source-port:
-    name: mpv 0.42 / libplacebo 7.387 初始 OHOS patch 检查（非目标构建）
+    name: mpv 0.42 / libplacebo 7.387 OHOS 生命周期补丁与宿主测试（非目标构建）
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:

@@ -51,3 +51,11 @@ profile 1–127，compatibility 0–15，布尔 0/1，空值表示未知；elTyp
 ## 宪章一致性
 
 本阶段只新增 ArkTS 明确类型与内部解析、候选锁与隔离预检，不新增 HarmonyOS 敏感 API，不变更公开生命周期或焦点。保持 API 15/19/22 既有兼容门禁，媒体、资源、路径权限及日志脱敏约束不放宽。后续任何 native renderer、双 decoder/mapper 变更须按现有资源、线程、终局保护、API19/24 真实设备与现有测试验证。新增第三方依赖版本和许可证需重新审查，未完成状态不宣称正式支持。
+
+### OHCodec 生命周期候选移植（第二层补丁）
+
+- 在已应用 v0.42.0 OHOS 初始补丁后，再应用 `mpv-v0.42.0-ohcodec-lifecycle.patch`。基线为 ErBWs 6edeee00 与 ohos_ijkplayer Phase29 normal / Phase30 consumer handoff 的源快照，未引入 concurrency TEST/DIAGNOSTIC 宏。逐文件 47 组历史差分中 38 组唯一上下文匹配，9 组按新 upstream API 手工迁移。
+- 保留 v0.42 keyframe gate、EL pairing 和独立两个 renderer slot；OHOS 初版仅 BL 硬解、EL 软件解码，防止两个硬件 producer 争同一 NativeImage。即使上游错误选择相同 OHCodec owner，也拒绝将该 EL 当作另一有效硬件层；未知/降级不能报告 FEL 成功。待独立 NativeImage/多解码器真机证明后再开放 EL 硬解。
+- 双 slot 同一 VO thread 的 drain 顺序：先检查已锁存 UNSAFE owner，GPU 完成后 reset queue，再执行 BL/EL drain，任一 UNSAFE 停后续清理并转 terminal，安全释放错误保留最高严重度。normal terminal 四个公共符号和首次锁存接管保留。EOF 只在真正新 packet/seek/close 消耗 reset，并保持 v0.42 keyframe gating。
+- 临时 detached worktree CI 验证连续两层 patch apply，libplacebo private external-YUV fields source contract，宿主编译运行真实 terminal C/公共 API 与双 slot drain-pair helper。宿主夹具不执行 OHOS NativeImage/Vulkan target 组件，不能代替完整交叉编译、GPU/设备或源闭包验收。
+- P5 受控样本 ID P5-L6-25、P5-L9-60、P5-L9-60-highrate，P8.1-L6-24 来自用户授权的匿名核验；不上传媒体。P7 MEL/FEL 使用自行生成、许可明确的独立 HEVC BL/EL+RPU 测试素材；公开 FATE 容器样品仅配置解析证据，不宣称 FEL 已应用。

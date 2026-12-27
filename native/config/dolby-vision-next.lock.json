@@ -60,6 +60,8 @@
   "initialPorts": {
     "mpv": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-initial.patch",
     "libplacebo": "native/patches/dolby-vision-next/libplacebo-v7.387.0-ohos-external-yuv.patch",
-    "status": "initial-context-port-not-built"
+    "status": "lifecycle-context-port-awaiting-target-build",
+    "mpvLifecycle": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-lifecycle.patch",
+    "elDecodePolicy": "OHOS-software-EL-until-separate-NativeImage-producers-verified"
   }
 }

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""检查候选初始 OHOS 补丁能否应用到指定上游源码。绝不编译、安装或声明正式支持。"""
+"""在隔离 worktree 上检查候选源码补丁，编译并运行宿主可移植部分。禁止目标安装或正式声明。"""
 import argparse
 import json
 from pathlib import Path
 import subprocess
+import tempfile
+from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = ROOT / "native/config/dolby-vision-next.lock.json"
@@ -19,6 +21,50 @@ def verify_checkout(root, commit):
     if run(root, "status", "--porcelain"):
         raise ValueError("预检要求清洁的锁定源码")
 
+
+
+@contextmanager
+def scratch_worktree(repo, commit):
+    with tempfile.TemporaryDirectory(prefix="dv-source-check-") as temp:
+        work = Path(temp) / "source"
+        run(repo, "worktree", "add", "--detach", str(work), commit)
+        try:
+            yield work, Path(temp)
+        finally:
+            run(repo, "worktree", "remove", "--force", str(work))
+
+
+def apply(root, patch):
+    run(root, "apply", "--check", str(patch))
+    run(root, "apply", str(patch))
+
+
+def verify_external_yuv(mpv, libpl):
+    # These are the exact private fields consumed by the OHOS import code.
+    # Source compatibility is necessary but is not a GPU/NativeBuffer test.
+    vulkan = (libpl / "src/include/libplacebo/vulkan.h").read_text()
+    opengl = (libpl / "src/include/libplacebo/opengl.h").read_text()
+    gpu = (libpl / "src/include/libplacebo/gpu.h").read_text()
+    consumer = (mpv / "video/out/hwdec/hwdec_ohcodec_pl.c").read_text()
+    vo = (mpv / "video/out/vo_gpu_next.c").read_text()
+    for field in ("pl_format", "image_view", "sampler"):
+        if field not in vulkan or "." + field not in consumer:
+            raise ValueError("OHOS Vulkan wrapper 字段缺失: " + field)
+    if "sampler_type" not in opengl or "PL_SAMPLER_EXTERNAL_YUV" not in gpu or "PL_SAMPLER_EXTERNAL_YUV" not in vo:
+        raise ValueError("OHOS external-YUV OpenGL 合同缺失")
+    if "hwdec_acquire_el" not in vo or "hwdec_release_el" not in vo:
+        raise ValueError("上游 FEL 独立 EL mapper 丢失")
+
+
+def host_compile(mpv, temp):
+    binary = temp / "dv-host"
+    terminal = mpv / "video/out/hwdec"
+    subprocess.run(["cc", "-std=c11", "-O2", "-pthread", "-I" + str(mpv),
+        "-I" + str(mpv / "include"), str(terminal / "ohcodec_terminal.c"),
+        str(terminal / "ohcodec_terminal_api.c"),
+        str(ROOT / "native/tests/dolby-vision-port-host.test.c"), "-o", str(binary)],
+        check=True, timeout=60)
+    subprocess.run([str(binary)], check=True, timeout=10)
 
 def main():
     opts = argparse.ArgumentParser(description=__doc__)
@@ -36,14 +82,20 @@ def main():
     libpl_patch = ROOT / patches["libplacebo"]
     if blob != builder["gitBlob"] or libpl_patch.read_bytes() != (args.ohos_builder / builder["path"]).read_bytes():
         raise ValueError("libplacebo 初始补丁与锁定原始内容不符")
-    # only source applicability: no checkout or staged bytes are modified.
-    for root, path, commit in ((args.mpv, ROOT / patches["mpv"], sources["mpv"]["commit"]),
-                                (args.libplacebo, libpl_patch, sources["libplacebo"]["commit"])):
-        subprocess.run(["git", "-C", str(root), "apply", "--check", str(path)], check=True, timeout=90)
-        verify_checkout(root, commit)
-    print(json.dumps({"sourcePatchApplyCheckPassed": True, "mpv": sources["mpv"]["commit"],
-        "libplacebo": sources["libplacebo"]["commit"], "ohosLibplaceboPatch": builder["gitBlob"],
-        "targetCompileVerified": False, "phase28To31PortVerified": False,
+    # Use detached worktrees: the supplied repositories stay unchanged.
+    with scratch_worktree(args.mpv, sources["mpv"]["commit"]) as (mpv, temp):
+        with scratch_worktree(args.libplacebo, sources["libplacebo"]["commit"]) as (libpl, _):
+            apply(mpv, ROOT / patches["mpv"])
+            apply(mpv, ROOT / patches["mpvLifecycle"])
+            apply(libpl, libpl_patch)
+            verify_external_yuv(mpv, libpl)
+            host_compile(mpv, temp)
+    verify_checkout(args.mpv, sources["mpv"]["commit"])
+    verify_checkout(args.libplacebo, sources["libplacebo"]["commit"])
+    print(json.dumps({"sourcePatchApplyCheckPassed": True, "lifecyclePatchApplyCheckPassed": True,
+        "externalYuvSourceContractPassed": True, "hostTerminalAndDrainPairVerified": True,
+        "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
+        "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))
     return 0
 
