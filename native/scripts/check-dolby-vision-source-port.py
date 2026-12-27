@@ -61,10 +61,29 @@ def host_compile(mpv, temp):
     terminal = mpv / "video/out/hwdec"
     subprocess.run(["cc", "-std=c11", "-O2", "-pthread", "-I" + str(mpv),
         "-I" + str(mpv / "include"), str(terminal / "ohcodec_terminal.c"),
-        str(terminal / "ohcodec_terminal_api.c"),
+        str(terminal / "ohcodec_terminal_api.c"), str(mpv / "common/host_recovery.c"),
         str(ROOT / "native/tests/dolby-vision-port-host.test.c"), "-o", str(binary)],
         check=True, timeout=60)
     subprocess.run([str(binary)], check=True, timeout=10)
+    # The historical behavior tests compile against the actual patched sources, not Player mocks.
+    for case, scenarios, needs_terminal in (
+        ("fault-snapshot", ("known", "unknown"), True),
+        ("audio-capacity", ("quiescent", "unknown"), False),
+    ):
+        binary = temp / case
+        files = [mpv / "common/host_recovery.c"]
+        if needs_terminal:
+            files += [terminal / "ohcodec_terminal.c", terminal / "ohcodec_terminal_api.c"]
+        subprocess.run(["cc", "-std=gnu11", "-O2", "-pthread", "-I" + str(mpv),
+            "-I" + str(mpv / "include"), "-I" + str(mpv / "common"),
+            "-I" + str(terminal), *map(str, files),
+            str(ROOT / ("native/tests/host-survival/" + case + ".test.c")), "-o", str(binary)],
+            check=True, timeout=60)
+        for scenario in scenarios:
+            subprocess.run([str(binary), scenario], check=True, timeout=15)
+    for source in ("host_recovery.c", "host_recovery.h", "host_recovery_api.h"):
+        if (mpv / "common" / source).read_bytes() != (ROOT / "native/mpv" / source).read_bytes():
+            raise ValueError("preserve-host source diverged from the versioned implementation: " + source)
 
 def main():
     opts = argparse.ArgumentParser(description=__doc__)
@@ -90,6 +109,7 @@ def main():
             apply(mpv, ROOT / patches["mpv"])
             apply(mpv, ROOT / patches["mpvLifecycle"])
             apply(mpv, ROOT / patches["mpvVulkanCompat"])
+            apply(mpv, ROOT / patches["mpvHostRecovery"])
             apply(libpl, libpl_patch)
             verify_external_yuv(mpv, libpl)
             host_compile(mpv, temp)
@@ -105,6 +125,7 @@ def main():
     print(json.dumps({"sourcePatchApplyCheckPassed": True, "lifecyclePatchApplyCheckPassed": True,
         "externalYuvSourceContractPassed": True, "hostTerminalAndDrainPairVerified": True,
         "legacyAndKhronosVulkanHeaderCompileVerified": True,
+        "hostRecoveryAudioAndFaultSnapshotVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))

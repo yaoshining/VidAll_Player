@@ -40,11 +40,14 @@ class CombinedPreflight(unittest.TestCase):
         self.put("evidence/combined-sources.lock.json", json.dumps({"source": {
             "patchRepo": {"commit": self.patch}, "phase18": {"libdovi": {
                 "observedCommit": self.lock["sources"]["libdovi"]["commit"]}}}}))
+        self.put(sdk.RECOVERY_HEADER, (ROOT / "native/mpv/host_recovery_api.h").read_text())
         self.put("evidence/empty.log", "")
         self.manifest = {
             "schemaVersion": 1, "id": self.lock["finalProducerPackageId"],
             "producer": "ohos_ijkplayer", "producerCommit": self.producer,
             "targetAbi": "arm64-v8a", "formalArtifactAllowed": False,
+            "hostRecovery": {"abiVersion": sdk.RECOVERY_ABI, "header": sdk.RECOVERY_HEADER,
+                "exports": sorted(sdk.RECOVERY), "targetRuntimeVerified": False},
             "targetRuntimeVerified": False, "diagnosticInjection": False,
             "historicalToolchainIdentityProven": False,
             "completeSupplyChainCertification": False, "deviceAcceptanceStatus": "pending",
@@ -74,6 +77,23 @@ class CombinedPreflight(unittest.TestCase):
 
     def test_good_metadata_only(self):
         self.assertEqual(len(self.verify()), 8)
+
+    def test_recovery_symbols_mandatory(self):
+        sdk.check_recovery_exports(sdk.RECOVERY)
+        for missing in sdk.RECOVERY:
+            with self.assertRaises(ValueError):
+                sdk.check_recovery_exports(sdk.RECOVERY - {missing})
+
+    def test_recovery_header_tamper_with_updated_hashes(self):
+        self.put(sdk.RECOVERY_HEADER, "#define MPV_HOST_RECOVERY_ABI_VERSION 0x00010000u")
+        self.refresh()
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_recovery_metadata_missing(self):
+        del self.manifest["hostRecovery"]
+        with self.assertRaises(ValueError):
+            self.verify()
 
     def test_old_abi_with_updated_hashes(self):
         self.put("lib/libavcodec.so.62", "old runtime")

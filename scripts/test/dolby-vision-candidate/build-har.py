@@ -206,6 +206,7 @@ def preserve_native_bytes(profile_path, library_names):
 
 def har_integrity(har, libs, bridge, project, base, native, work):
     actual = {}
+    recovery_core = work / "candidate-har-libmpv.so"
     with tarfile.open(har, "r:*") as tf:
         entries = tf.getmembers()
         safe_names([x.name for x in entries])
@@ -222,12 +223,17 @@ def har_integrity(har, libs, bridge, project, base, native, work):
             if len(data) < 20 or data[:6] != b"\x7fELF\x02\x01" or int.from_bytes(data[18:20], "little") != 183:
                 raise ValueError("HAR runtime is not ARM64 ELF: " + name)
             actual[name] = hashlib.sha256(data).hexdigest()
+            if name == "libmpv.so":
+                recovery_core.write_bytes(data)
         api = E.api_metadata(json.load(tf.extractfile("package/src/main/module.json"))["app"])
         declaration = hashlib.sha256(tf.extractfile("package/Index.d.ets").read()).hexdigest()
     if (set(actual) != set(libs) | BUILT or
         any(actual.get(n) != h for n, h in libs.items()) or
         any(not bridge.with_name(n).is_file() or actual.get(n) != P.digest(bridge.with_name(n)) for n in BUILT)):
         raise CandidateHarMismatch(compare_candidate_runtime(actual, libs, project, base, native, bridge, work))
+    recovery_exports = subprocess.check_output([str(native / "llvm/bin/llvm-nm"), "-D", "--defined-only", "--format=posix", str(recovery_core)], text=True, timeout=30)
+    module("combined_candidate", ROOT / "native/scripts/verify-dv-combined-sdk.py").check_recovery_exports({line.split()[0] for line in recovery_exports.splitlines() if line.split()})
+    recovery_core.unlink()
     return actual, api, declaration
 
 

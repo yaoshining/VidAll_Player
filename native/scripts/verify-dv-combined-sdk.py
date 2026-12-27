@@ -17,6 +17,17 @@ spec.loader.exec_module(base)
 
 TERMINAL = {"mpv_ohcodec_terminal_api_version", "mpv_ohcodec_terminal_register",
             "mpv_ohcodec_terminal_enable", "mpv_ohcodec_terminal_snapshot"}
+RECOVERY = {"mpv_host_recovery_api_version", "mpv_host_recovery_generation",
+            "mpv_host_recovery_audio_pending", "mpv_host_recovery_stop_audio",
+            "mpv_host_loadfile_async", "mpv_host_fault_snapshot"}
+RECOVERY_HEADER = "include/mpv/host_recovery_api.h"
+RECOVERY_ABI = 0x00020000
+
+def check_recovery_exports(exports):
+    missing = RECOVERY - {sym.split("@")[0] for sym in exports}
+    if missing:
+        raise ValueError("preserve-host recovery exports missing: " + ", ".join(sorted(missing)))
+
 VERSIONED_AV = re.compile(r"@LIB(?:AV(?:CODEC|FORMAT|FILTER|UTIL)|SW(?:SCALE|RESAMPLE))_\d+")
 PRIVATE_DEP = re.compile(r"^lib(?:smbclient|samba|krb5|talloc|tevent|gnutls|nettle|hogweed|gmp|tasn1|placebo|dovi|shaderc)")
 
@@ -88,11 +99,19 @@ def metadata(root, manifest, lock, producer, patch_commit):
             base.unique_path(root, configs[0]).read_text(), re.M):
         raise ValueError("missing dovi_split compile config")
     for name in ("include/mpv/client.h", "include/mpv/ohcodec_terminal.h",
-                 "include/libplacebo/vulkan.h", "include/libplacebo/opengl.h",
+                 RECOVERY_HEADER, "include/libplacebo/vulkan.h", "include/libplacebo/opengl.h",
                  "evidence/COMBINED-ELF-REPORT.json", "evidence/combined-sources.lock.json",
                  "evidence/mpv-link.map"):
         if name not in rows:
             raise ValueError("new core evidence missing: " + name)
+    header = base.unique_path(root, RECOVERY_HEADER).read_bytes()
+    if header != (ROOT / "native/mpv/host_recovery_api.h").read_bytes():
+        raise ValueError("preserve-host recovery public ABI header mismatch")
+    recovery = manifest.get("hostRecovery")
+    if (not isinstance(recovery, dict) or recovery.get("abiVersion") != RECOVERY_ABI or
+        recovery.get("header") != RECOVERY_HEADER or recovery.get("targetRuntimeVerified") is not False or
+        sorted(recovery.get("exports", [])) != sorted(RECOVERY)):
+        raise ValueError("candidate preserve-host recovery ABI declaration missing or invalid")
     binding = json.loads(base.unique_path(root, "evidence/combined-sources.lock.json").read_text())["source"]
     if binding["patchRepo"]["commit"] != patch_commit:
         raise ValueError("embedded source patch provenance mismatch")
@@ -126,6 +145,7 @@ def elf_and_symbols(root, libs, readelf, nm):
         reports[name] = sorted(deps)
     if not TERMINAL <= {sym.split("@")[0] for sym in exports["libmpv.so"]}:
         raise ValueError("normal OHCodec terminal export missing")
+    check_recovery_exports(exports["libmpv.so"])
     if "libavcodec.so.63" not in reports["libmpv.so"] or not any(
             sym.split("@")[0] == "av_ohcodec_release_buffer" for sym in imports["libmpv.so"]):
         raise ValueError("MPV did not link FFmpeg9/OHCodec ABI")
