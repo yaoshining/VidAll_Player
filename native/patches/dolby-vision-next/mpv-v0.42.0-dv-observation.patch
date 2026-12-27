@@ -1,13 +1,14 @@
 diff --git a/filters/f_enhancement_pair.c b/filters/f_enhancement_pair.c
 --- a/filters/f_enhancement_pair.c
 +++ b/filters/f_enhancement_pair.c
-@@ -15,6 +15,7 @@
+@@ -15,7 +15,8 @@
   * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
   */
  
 +#include <inttypes.h>
  #include <libavutil/buffer.h>
  
+ #include "config.h"
  #include "common/common.h"
 @@ -22,6 +23,7 @@
  #include "demux/stheader.h"
