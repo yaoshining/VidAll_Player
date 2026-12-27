@@ -1,0 +1,46 @@
+# Plan 023 · Dolby Vision 升级和候选交付
+
+## 上游锁与分工
+
+- mpv `v0.42.0` commit `b0841e8c4d156b8403dc1876c4cbd9011eb583f3`，FEL PR [mpv #17932](https://github.com/mpv-player/mpv/pull/17932) merge commit `99b4c12cccb4d8d3f72b41944cb6c640e2156650`。读取 `demux/dovi_split.c`、`filters/f_enhancement_pair.c` 和 `video/out/vo_gpu_next.c`，缺少 `dovi_split` BSF 时会退化。
+- FFmpeg 9.1 `74e4393595cf2b5857f0da925c4e0dd74ea306e5`，动态版本 avcodec63、avformat63、avutil61、avfilter12、swscale10、swresample7。A producer 分支独立构建；B 不重建 FFmpeg。
+- libplacebo `v7.387.0` commit `275f7dea27924cdd34ab2e6c20e448b6bc4fab65`；固定 `-Ddovi=enabled -Dlibdovi=enabled`（`src/meson.build` 要求 libdovi >=1.6.7）。当前 libdovi-3.3.0 commit `108f7892fa9c5c5b24caec29f2289cf805e52119` 已满足声明最低版本，但必须新构建验证。
+- 本仓当前 `native/config/sources.lock.json`、`release/inputs/004-normal-core` 和 `scripts/test/cloud-build/producer-input-lock.json` 仅认旧精确输入。新候选锁不是构建许可，不篡改旧锁或历史测试。
+- 独立 A：升级 FFmpeg + producer 运行时交付。B：mpv/libplacebo 平台移植规划、源锁、消费门禁、诊断/兼容测试。C：VidAll 路由、降级提示、实际 HAP。最终串行 FFmpeg SDK → 同 ABI 新 mpv → 完整八库 → HAR → HAP → 真机。设备不可用时保持待验证。
+
+## 平台补丁移植顺序（必须先锁定真实源码，再应用）
+
+1. 从 upstream v0.42.0 原始提交分支出发，记录 ErBWs 0.41 OHOS patch delta（`6edeee00a07b9b76f197aa71eee3d029fb090de4`）及 A 侧真实 producer 的 phase28/29/30/31 恢复源。不要把旧整文件拖进新树；审计完整 patch inventory/hash/冲突。
+2. 重放原生 OHOS 窗口、vulkan `ohosvk`、EGL、OHCodec mapper、`ohaudio` 与私有 libmpv ABI；先做 idempotent standalone patch check，再构建 host 项目。上游新 `vo_gpu_next.c` 的 `hwdec_slot`/EL slot/ownership 与 producer 既有 `hwdec_ohcodec_pl.c`、`misc/dispatch.c`、`video/decode/vd_lavc.c`、`video/out/vo.c` fence 直接重叠。重点保留 BL/EL 分别取得、释放、seek/reset/EOF/terminate quarantine 及关联 API，而不是简单双 copy lock。
+3. 必须保持既有共享/私有符号和兼容：`mpv_ohcodec_terminal_api_version/register/enable/snapshot`、`mpv_host_recovery_api_version/generation/audio_pending/stop_audio`、`mpv_host_loadfile_async`、`mpv_host_fault_snapshot`（以新 manifest 对照实际旧全部必需导出），正常音频错位/永久挂起策略不变；A 必须检查上游新 ffmpeg API/头和 OHCodec ABI。
+4. libplacebo 新 shader `sh_dovi_compose_nlq` 只有存在 enhancement shader、Dolby Vision repr 且 `nlq_active` 时执行；`frame->enhancement_layer` 只代表已进入候选渲染路径。renderer 必须有实际合成执行、成功输出的可观测确认；如上游无已执行属性，新增仅改变诊断的最小 instrumentation、通过同代 frame 唯一归属做追踪。不得根据 vo/metadata 假造 rpuApplied/FEL。
+5. 依据实际设备 decode slot 可用性与媒体帧能力选择。不能为追求完整 FEL 强制开启两路硬解；若不足应证明资源释放、合理 fallback，P5 无兼容基层时 fail-safe，不错误输出色彩。现有 `--hwdec=no` 软解样本继续作为基准，4K 双层负载单独量化。
+
+## SDK 预检与真实候选
+
+新 `native/scripts/verify-ffmpeg9-sdk.py` 为独立消费预检：
+```bash
+python3 native/scripts/verify-ffmpeg9-sdk.py \
+ --sdk /isolated/candidate/sdk \
+ --manifest /isolated/candidate/sdk-manifest.json \
+ --expected-producer-commit <已审查的完整producer提交>
+```
+预检不安装、不重建、不修改 004 历史输入、不允许正式发布；manifest schemaVersion=1/id=ffmpeg9.1-ohcodec-no-smb/source.ffmpegCommit/version/producerCommit/targetAbi/formalArtifactAllowed=false/diagnosticInjection=false/libraries/files；以 A 最终实际交接进行联合一致性审查。测试只用临时 metadata 夹具，真实 ELF 和运行时检查后才能切换。完整八库候选单独标识 `004-normal-core-ffmpeg9-dovi`；不得沿用旧版本与旧目标证据较验脚本中的等 SONAME 限制或伪造通过。
+
+## 公共观察协议（增量兼容）
+
+原 VideoParams 的 0–14 pipe 字段保持不变。在 native 能够证明当前 media generation 与 Surface generation 同源时，尾部可选增加 8 个字段：
+```
+|dv1|profile|compatibilityId|rpuApplied|elPresent|elType|elApplied|outputRange
+```
+profile 1–127，compatibility 0–15，布尔 0/1，空值表示未知；elType MEL/FEL；outputRange SDR/HDR10/HLG/unknown；现阶段拒绝 DOLBY_VISION 原生输出字符串。严格 native 同代投递（现有 callback/epoch fence）且由 ArkTS 再检查，不缓存跨代状态。非 Vulkan 不接受 RPU/FEL 已应用，EL 已应用需同快照 FEL/存在/RPU 成立。无后缀时 SDK 正常发送普通 VideoParams，字段缺失。当前 draft 只接通经过校验的消费接口；A 未交付带观测的 producer，**不会主动填充任何已应用 true**。后续 producer 属性/事件需实际携带媒体代和窗口/Surface 代，使用真实 renderer 信息而非日志字符串猜测。runtime capability 另须真机 capability 探测及 schema，构建 flag 不是设备能力，缺失不得视为支持。
+
+## 回归及交付
+
+- 先 Host parser/旧协议/非法字段/旧代/新代测试，再 ArkTS/Hypium 编译；当前 cloud executor attach 失败，使用 GitHub connector 建立 draft 待 CI 验证，旧内核即使 CI 通过也不算新 FFmpeg/FEL。
+- 使用原有 iMac 自托管非交互分支 CI，不在 MacBook 开发或安装；最终 HAR 主线的既有云端 macos-26 规则不改变。
+- 取得真实 A SDK、mpv build、动态 symbol、source SHA、完整 SBOM 后才更换候选输入，按 Spec023 SC-01–04 联调设备。P7 A/B 禁止使用受保护的影视素材作为提交证据；设备样本仅匿名合法、自有夹具及采集结论。
+
+## 宪章一致性
+
+本阶段只新增 ArkTS 明确类型与内部解析、候选锁与隔离预检，不新增 HarmonyOS 敏感 API，不变更公开生命周期或焦点。保持 API 15/19/22 既有兼容门禁，媒体、资源、路径权限及日志脱敏约束不放宽。后续任何 native renderer、双 decoder/mapper 变更须按现有资源、线程、终局保护、API19/24 真实设备与现有测试验证。新增第三方依赖版本和许可证需重新审查，未完成状态不宣称正式支持。

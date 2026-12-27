@@ -3,6 +3,7 @@ export { createPlayer, VidAllPlayer } from './src/main/ets/public/player';
 export { XComponentSurfaceAdapter, VidAllPlayerSurfaceTarget } from './src/main/ets/xcomponent/surfaceAdapter';
 export {
   AudioParams,
+  DolbyVisionObservation,
   ExternalAudio,
   ExternalSubtitle,
   FrameData,
@@ -23,4 +24,4 @@ export {
 
 export { DiagnosticStatus, DiagnosticField, PlayerDiagnosticsFields, PlayerDiagnosticsSnapshot } from './src/main/ets/public/diagnostics';
 
-export { initializePlayerRuntime, getPlayerRuntimeStatus, onPlayerTerminal, onPlayerFault, PlayerRuntimeOptions, PlayerRuntimeStatus, PlayerRecoveryStatus, PlayerTerminalInfo, PlayerFaultAttribution, PlayerFaultInfo } from './src/main/ets/public/runtime';
+export { initializePlayerRuntime, getPlayerRuntimeStatus, onPlayerTerminal, onPlayerFault, PlayerRuntimeOptions, PlayerRuntimeStatus, DolbyVisionCapabilities, PlayerRecoveryStatus, PlayerTerminalInfo, PlayerFaultAttribution, PlayerFaultInfo } from './src/main/ets/public/runtime';

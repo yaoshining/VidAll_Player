@@ -62,6 +62,57 @@ async function main() {
   let errors=0; failed.subscribe(e=>{if(e.type==='error')errors++;});
   await assert.rejects(failed.getDiagnostics(), /read failed/); assert.equal(errors,0);
   await assert.rejects(failed.getDiagnostics(), /read failed/); await failed.release();
+  // 通过真实 PlayerSession 入口测试 DV v1 扩展；NAPI 仍是 mock，不代表真机 FEL 通过。
+  let dvNotify;
+  const dvEvents = [];
+  const dvSession = new PlayerSession({eventListener: event => {
+    if (event.type === 'videoParams') dvEvents.push(event);
+  }}, new Proxy({subscribe: cb => { dvNotify = cb; return () => {}; }},
+    {get: (target, key) => target[key] || (() => Promise.resolve())}));
+  await dvSession.attachSurface({componentId:'dv-surface',generation:1,width:1920,height:1080});
+  await dvSession.load({kind:'localFile',uri:'file:///synthetic-dv.mkv'});
+  const wire = backend => ['3840x2160','ohcodec','p010','10','bt.2020','pq','dolbyvision',
+    'HDR','24','0','1.778','0','limited','8000000', backend].join('|');
+  const emit = (message, sequence, eventEpoch = 1, surfaceGeneration = 1) =>
+    dvNotify({type:'videoParams',message,sequence,eventEpoch,surfaceGeneration});
+  const valid = '|dv1|7|6|1|1|FEL|1|HDR10';
+  emit(wire('vulkan'),1);
+  assert.equal(dvEvents.at(-1).params.dolbyVision,undefined,'旧 native 没有扩展时不得靠 dolbyvision 色矩阵推断');
+  emit(wire('vulkan')+valid,2);
+  assert.deepEqual(dvEvents.at(-1).params.dolbyVision,{profile:7,baseLayerCompatibilityId:6,rpuApplied:true,
+    enhancementLayerPresent:true,enhancementLayerType:'FEL',enhancementLayerApplied:true,outputDynamicRange:'HDR10'});
+  assert.equal(dvEvents.at(-1).surfaceGeneration,1);
+  emit(wire('opengles')+valid,3);
+  assert.equal(dvEvents.at(-1).params.dolbyVision,undefined,'非 Vulkan 不得声称完整 FEL');
+  emit(wire('vulkan')+'|dv1|7|6|1|1|MEL|0|SDR',4);
+  assert.equal(dvEvents.at(-1).params.dolbyVision.enhancementLayerApplied,false);
+  assert.equal(dvEvents.at(-1).params.dolbyVision.enhancementLayerType,'MEL');
+  emit(wire('vulkan')+'|dv1|5|0|1|0||0|SDR',5);
+  assert.equal(dvEvents.at(-1).params.dolbyVision.baseLayerCompatibilityId,0);
+  emit(wire('vulkan')+'|dv1|8|4|1|0||0|HLG',6);
+  assert.equal(dvEvents.at(-1).params.dolbyVision.outputDynamicRange,'HLG');
+  emit(wire('vulkan')+'|dv1|7|6||1|||unknown',7);
+  assert.equal(dvEvents.at(-1).params.dolbyVision.rpuApplied,undefined,'未知不等于 false');
+  assert.equal(dvEvents.at(-1).params.dolbyVision.enhancementLayerApplied,undefined);
+  for (const [i, suffix] of ['|dv1|7|6|1|0|FEL|1|HDR10','|dv1|7|6|0|1|FEL|1|HDR10',
+    '|dv1|7|6|1|1|FEL|1|DOLBY_VISION','|dv1|7|99|1|1|FEL|1|HDR10',
+    '|dv2|7|6|1|1|FEL|1|HDR10','|dv1|7|6|1|1|FEL|1',
+    '|dv1|7|6|true|1|FEL|1|HDR10'].entries()) {
+    emit(wire('vulkan')+suffix,8+i);
+    assert.equal(dvEvents.at(-1).params.dolbyVision,undefined,'不一致、未知版次或截短快照必须拒绝');
+  }
+  const count = dvEvents.length;
+  emit(wire('vulkan')+valid,30,0,1);
+  emit(wire('vulkan')+valid,31,1,0);
+  assert.equal(dvEvents.length,count,'拒绝过期媒体代与 Surface');
+  await dvSession.load({kind:'localFile',uri:'file:///next-dv.mkv'});
+  emit(wire('vulkan')+valid,32,1,1);
+  assert.equal(dvEvents.length,count,'切源拒绝旧 DV 快照');
+  emit(wire('vulkan'),1,2,1);
+  assert.equal(dvEvents.at(-1).params.dolbyVision,undefined,'下一媒体无数据不得沿用旧结果');
+  await dvSession.release();
+  emit(wire('vulkan')+valid,2,2,1);
+  assert.equal(dvEvents.at(-1).params.dolbyVision,undefined,'释放后不得派发');
   let nativeEvent;
   const frames=[];
   const surfacePlayer=new PlayerSession({eventListener:e=>frames.push(e)},new Proxy({subscribe:cb=>{nativeEvent=cb;return()=>{};}},{get:(o,k)=>o[k]||(()=>Promise.resolve())}));

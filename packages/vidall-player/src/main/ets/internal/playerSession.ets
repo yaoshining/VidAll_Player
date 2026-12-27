@@ -21,6 +21,7 @@ import { lifecycleFailure, PlayerFailure } from './playerFailure';
 import { ProxyLeaseRecord, ProxyLeaseRegistry } from './proxyLeaseRegistry';
 import { redactError } from './redaction';
 import { SessionStateMachine } from './stateMachine';
+import { parseDolbyVisionObservation } from './dolbyVisionObservation';
 import { createNativePlayerBridge, NativeBridgeEvent, NativePlayerBridge } from '../native/nativeBridge';
 
 export class PlayerSession implements VidAllPlayer {
@@ -562,7 +563,11 @@ export class PlayerSession implements VidAllPlayer {
                 params.renderBackend = backend;
               }
             }
-            this.stateMachine.emit({ type: 'videoParams', sequence: event.sequence, params });
+            // v1 DV 快照仅在生产端提供明确协议并通过同一 eventEpoch / Surface fence 时附加。
+            const dv = parseDolbyVisionObservation(pipeParts, params.renderBackend);
+            if (dv !== undefined) params.dolbyVision = dv;
+            this.stateMachine.emit({ type: 'videoParams', sequence: event.sequence,
+              surfaceGeneration: event.surfaceGeneration, params });
           }
         }
       }

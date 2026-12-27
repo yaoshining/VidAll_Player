@@ -99,7 +99,20 @@ export interface PlayerError {
   context: Record<string, string | number | boolean>;
 }
 
+// 仅描述当前媒体、当前 Surface 已观察到的 DV 事实；缺失字段表示未知。
+export interface DolbyVisionObservation {
+  profile?: number;
+  baseLayerCompatibilityId?: number;
+  rpuApplied?: boolean;
+  enhancementLayerPresent?: boolean;
+  enhancementLayerType?: 'MEL' | 'FEL';
+  enhancementLayerApplied?: boolean;
+  // SDR/HDR10/HLG 表示实际输出范围，不是源 transfer 或 sig-peak。原生 DV 输出单独验证。
+  outputDynamicRange?: 'SDR' | 'HDR10' | 'HLG' | 'DOLBY_VISION' | 'unknown';
+}
+
 export interface VideoParams {
+  dolbyVision?: DolbyVisionObservation;
   width: number;
   height: number;
   pixelFormat?: string;

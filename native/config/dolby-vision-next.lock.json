@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "status": "candidate-only-awaiting-producer",
+  "formalArtifactAllowed": false,
+  "baselinePlayerCommit": "10506921b5712e873eb1adb7f91b366be363afff",
+  "previousOHOSMpvCommit": "6edeee00a07b9b76f197aa71eee3d029fb090de4",
+  "sources": {
+    "ffmpeg": {
+      "repository": "https://github.com/FFmpeg/FFmpeg.git",
+      "tag": "n9.1",
+      "commit": "74e4393595cf2b5857f0da925c4e0dd74ea306e5",
+      "version": "9.1"
+    },
+    "mpv": {
+      "repository": "https://github.com/mpv-player/mpv.git",
+      "tag": "v0.42.0",
+      "commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3",
+      "felMergeCommit": "99b4c12cccb4d8d3f72b41944cb6c640e2156650"
+    },
+    "libplacebo": {
+      "repository": "https://github.com/haasn/libplacebo.git",
+      "tag": "v7.387.0",
+      "commit": "275f7dea27924cdd34ab2e6c20e448b6bc4fab65",
+      "requiredMesonOptions": [
+        "-Ddovi=enabled",
+        "-Dlibdovi=enabled"
+      ]
+    },
+    "libdovi": {
+      "repository": "https://github.com/quietvoid/dovi_tool.git",
+      "tag": "libdovi-3.3.0",
+      "commit": "108f7892fa9c5c5b24caec29f2289cf805e52119"
+    }
+  },
+  "ffmpegCandidateLibraries": {
+    "libavcodec": "63",
+    "libavformat": "63",
+    "libavutil": "61",
+    "libavfilter": "12",
+    "libswscale": "10",
+    "libswresample": "7"
+  },
+  "ffmpegRequiredBsf": "dovi_split",
+  "targetAbi": "arm64-v8a",
+  "finalProducerPackageId": "004-normal-core-ffmpeg9-dovi",
+  "candidateProducerId": "ffmpeg9.1-ohcodec-no-smb",
+  "nativeDVWireVersion": "dv1"
+}

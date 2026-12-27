@@ -116,6 +116,9 @@ assert tdd['t008']['greenPhase']['result'] == 'passed'
 assert tdd['t006']['realBridgeAllowed'] is False
 PY
 
+# 新 SDK 候选门禁独立于现有封存核心；测试夹具不提供真实目标通过结论。
+python3 -B "$ROOT/native/tests/verify-ffmpeg9-sdk.test.py"
+
 build_dir="$(mktemp -d)"
 trap 'rm -rf "$build_dir"' EXIT
 cmake -S "$ROOT/native/tests" -B "$build_dir" >/dev/null

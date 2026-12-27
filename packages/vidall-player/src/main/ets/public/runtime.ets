@@ -30,7 +30,14 @@ export interface PlayerFaultInfo {
   platformError: number;
   attribution: PlayerFaultAttribution;
 }
+// true 必须来自设备可用性探测，不等价于编译时存在，也不证明某个媒体帧已应用 RPU/FEL。
+export interface DolbyVisionCapabilities {
+  rpuProcessing?: boolean;
+  enhancementLayerProcessing?: boolean;
+}
+
 export interface PlayerRuntimeStatus {
+  dolbyVisionCapabilities?: DolbyVisionCapabilities;
   state: 'unconfigured' | 'configuring' | 'ready' | 'failed' | 'terminal';
   terminal?: PlayerTerminalInfo;
   recovery?: PlayerRecoveryStatus;
