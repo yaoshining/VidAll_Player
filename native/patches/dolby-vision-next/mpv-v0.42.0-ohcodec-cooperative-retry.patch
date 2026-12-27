@@ -345,7 +345,7 @@ diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
  static void init_avctx(struct mp_filter *vd)
  {
      vd_ffmpeg_ctx *ctx = vd->priv;
-@@ -903,6 +919,30 @@
+@@ -903,6 +919,35 @@
      avctx->max_pixels = 2048 * 2048;
  #endif
  
@@ -359,16 +359,21 @@ diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
 +            goto error;
 +        const AVOption *pending = av_opt_find(avctx->priv_data,
 +                                    "ohcodec_retry_pending", NULL, 0, 0);
-+        if (ctx->use_hwdec && ctx->hwdec.lavc_device == AV_HWDEVICE_TYPE_OHCODEC &&
-+            pending && (pending->flags & AV_OPT_FLAG_READONLY)) {
++        if (ctx->use_hwdec && ctx->hwdec.lavc_device == AV_HWDEVICE_TYPE_OHCODEC) {
++            if (!pending || !(pending->flags & AV_OPT_FLAG_READONLY)) {
++                MP_ERR(vd, "OHCodec async retry status contract missing\n");
++                goto error;
++            }
 +            if (!ctx->retry_timer.initialized)
 +                mp_ohcodec_retry_init(&ctx->retry_timer, wake_ohcodec_retry, vd);
-+            if (ctx->retry_timer.initialized &&
-+                mp_ohcodec_retry_ready(&ctx->retry_timer) >= 0 &&
-+                av_opt_set_int(avctx->priv_data, "ohcodec_async_receive", 1, 0) >= 0) {
-+                ctx->async_ohcodec = true;
-+                MP_INFO(vd, "OHCodec asynchronous retry scheduler enabled\n");
++            if (!ctx->retry_timer.initialized ||
++                mp_ohcodec_retry_ready(&ctx->retry_timer) < 0 ||
++                av_opt_set_int(avctx->priv_data, "ohcodec_async_receive", 1, 0) < 0) {
++                MP_ERR(vd, "OHCodec asynchronous retry negotiation failed\n");
++                goto error;
 +            }
++            ctx->async_ohcodec = true;
++            MP_INFO(vd, "OHCodec asynchronous retry scheduler enabled\n");
 +        }
 +    }
 +#endif
@@ -376,7 +381,7 @@ diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
      /* open it */
      if (avcodec_open2(avctx, lavc_codec, NULL) < 0)
          goto error;
-@@ -1025,6 +1065,11 @@
+@@ -1025,6 +1070,11 @@
  static void reset_avctx_reason(struct mp_filter *vd, int reason)
  {
      vd_ffmpeg_ctx *ctx = vd->priv;
@@ -388,7 +393,7 @@ diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
  
      if (!ohcodec_lifecycle_preflight(vd, reason))
          return;
-@@ -1070,6 +1115,12 @@
+@@ -1070,6 +1120,12 @@
  static void uninit_avctx(struct mp_filter *vd)
  {
      vd_ffmpeg_ctx *ctx = vd->priv;
@@ -401,7 +406,7 @@ diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
  
      flush_all_reason(vd, VO_OHCODEC_DRAIN_REASON_CLOSE);
      if (ctx->lifecycle_unsafe) {
-@@ -1642,10 +1693,48 @@
+@@ -1642,10 +1698,48 @@
      return CONTROL_UNKNOWN;
  }
  
@@ -451,7 +456,7 @@ diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
      lavc_process(vd, &ctx->state, send_packet, receive_frame);
  }
  
-@@ -1662,7 +1751,9 @@
+@@ -1662,7 +1756,9 @@
  static void vd_lavc_destroy(struct mp_filter *vd)
  {
      vd_ffmpeg_ctx *ctx = vd->priv;
