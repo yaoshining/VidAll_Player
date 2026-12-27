@@ -2,6 +2,7 @@
  * This verifies the producer's input path, not target device or rendering.
  */
 #include <assert.h>
+#include <stdbool.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,7 +64,60 @@ static int count_nals(const AVPacket *pkt, const AVCodecParameters *par, int wan
     return vcl;
 }
 
-static void split_packet(AVBSFContext *ctx, AVPacket *original, int keep_rpu)
+enum { FRAME_COUNT = 24 };
+struct decoded {
+    AVCodecContext *ctx;
+    int count, rpu, mel, fel;
+    int64_t pts[FRAME_COUNT];
+    int width, height;
+    bool bl;
+};
+
+static void open_decoder(struct decoded *d, const AVBSFContext *split, bool bl)
+{
+    const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_HEVC);
+    CHECK(codec && (d->ctx = avcodec_alloc_context3(codec)));
+    CHECK(avcodec_parameters_to_context(d->ctx, split->par_out) >= 0);
+    d->ctx->pkt_timebase = split->time_base_out;
+    d->ctx->thread_count = 1;
+    d->width = split->par_out->width;
+    d->height = split->par_out->height;
+    d->bl = bl;
+    CHECK(avcodec_open2(d->ctx, codec, NULL) >= 0);
+}
+
+static int collect_decoded(struct decoded *d)
+{
+    AVFrame *frame = av_frame_alloc();
+    CHECK(frame);
+    int ret;
+    while ((ret = avcodec_receive_frame(d->ctx, frame)) >= 0) {
+        CHECK(d->count < FRAME_COUNT);
+        CHECK(frame->width == d->width && frame->height == d->height);
+        CHECK(frame->pts != AV_NOPTS_VALUE && (d->count == 0 ||
+              frame->pts > d->pts[d->count - 1]));
+        d->pts[d->count++] = frame->pts;
+        const AVFrameSideData *metadata = av_frame_get_side_data(frame, AV_FRAME_DATA_DOVI_METADATA);
+        if (metadata) {
+            CHECK(d->bl && metadata->size >= sizeof(AVDOVIMetadata));
+            const AVDOVIMetadata *dovi = (const AVDOVIMetadata *)metadata->data;
+            const AVDOVIRpuDataHeader *header = av_dovi_get_header(dovi);
+            CHECK(header);
+            d->rpu++;
+            if (header->disable_residual_flag)
+                d->mel++;
+            else
+                d->fel++;
+        }
+        av_frame_unref(frame);
+    }
+    av_frame_free(&frame);
+    CHECK(ret == AVERROR(EAGAIN) || ret == AVERROR_EOF);
+    return ret;
+}
+
+static void split_packet(AVBSFContext *ctx, AVPacket *original, int keep_rpu,
+                         struct decoded *d)
 {
     AVPacket *in = av_packet_clone(original);
     AVPacket *out = av_packet_alloc();
@@ -72,11 +126,13 @@ static void split_packet(AVBSFContext *ctx, AVPacket *original, int keep_rpu)
     CHECK(out->pts == original->pts && out->dts == original->dts &&
           out->duration == original->duration);
     count_nals(out, ctx->par_out, keep_rpu, 0);
+    CHECK(avcodec_send_packet(d->ctx, out) >= 0);
+    CHECK(collect_decoded(d) == AVERROR(EAGAIN));
     av_packet_free(&in);
     av_packet_free(&out);
 }
 
-static void verify(const char *name)
+static void verify(const char *name, bool want_fel)
 {
     AVFormatContext *input = NULL;
     CHECK(avformat_open_input(&input, name, NULL, NULL) >= 0);
@@ -104,7 +160,11 @@ static void verify(const char *name)
 
     AVPacket *packet = av_packet_alloc();
     CHECK(packet);
+    struct decoded bl_dec = {0}, el_dec = {0};
+    open_decoder(&bl_dec, bl, true);
+    open_decoder(&el_dec, el, false);
     int n = 0, status;
+    int64_t expected_pts[FRAME_COUNT];
     int64_t previous = AV_NOPTS_VALUE;
     while ((status = av_read_frame(input, packet)) >= 0) {
         CHECK(packet->stream_index == 0 && packet->pts != AV_NOPTS_VALUE &&
@@ -112,12 +172,26 @@ static void verify(const char *name)
         CHECK(previous == AV_NOPTS_VALUE || packet->pts > previous);
         previous = packet->pts;
         count_nals(packet, codec, 1, 1);
-        split_packet(bl, packet, 1);
-        split_packet(el, packet, 0);
+        CHECK(n < FRAME_COUNT);
+        expected_pts[n] = packet->pts;
+        split_packet(bl, packet, 1, &bl_dec);
+        split_packet(el, packet, 0, &el_dec);
         n++;
         av_packet_unref(packet);
     }
-    CHECK(status == AVERROR_EOF && n == 24);
+    CHECK(status == AVERROR_EOF && n == FRAME_COUNT);
+    CHECK(avcodec_send_packet(bl_dec.ctx, NULL) >= 0 && collect_decoded(&bl_dec) == AVERROR_EOF);
+    CHECK(avcodec_send_packet(el_dec.ctx, NULL) >= 0 && collect_decoded(&el_dec) == AVERROR_EOF);
+    CHECK(bl_dec.count == n && el_dec.count == n);
+    CHECK(!memcmp(bl_dec.pts, expected_pts, sizeof(expected_pts)) &&
+          !memcmp(el_dec.pts, expected_pts, sizeof(expected_pts)));
+    CHECK(bl_dec.rpu == n && el_dec.rpu == 0);
+    CHECK(want_fel ? bl_dec.fel == n && !bl_dec.mel : bl_dec.mel == n && !bl_dec.fel);
+    printf("PASS host software decode P7 %s: %d actual BL and EL frames, %d matched PTS, "
+           "parsed_RPU=%d residual_enabled=%d residual_disabled=%d, EOF both\n",
+           want_fel ? "FEL" : "MEL", bl_dec.count, n, bl_dec.rpu, bl_dec.fel, bl_dec.mel);
+    avcodec_free_context(&bl_dec.ctx);
+    avcodec_free_context(&el_dec.ctx);
     printf("PASS %s: %d packets BL+RPU 3840x2160 / EL 1920x1080, hvcE and timing verified\n", name, n);
     av_packet_free(&packet);
     av_bsf_free(&bl);
@@ -128,7 +202,7 @@ static void verify(const char *name)
 int main(int argc, char **argv)
 {
     CHECK(argc == 3 && avcodec_version() == AV_VERSION_INT(63,24,100));
-    verify(argv[1]);
-    verify(argv[2]);
+    verify(argv[1], false);
+    verify(argv[2], true);
     return 0;
 }
