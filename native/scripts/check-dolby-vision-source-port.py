@@ -111,6 +111,7 @@ def main():
             apply(mpv, ROOT / patches["mpvVulkanCompat"])
             apply(mpv, ROOT / patches["mpvHostRecovery"])
             apply(mpv, ROOT / patches["mpvDVObservation"])
+            apply(mpv, ROOT / patches["mpvOHCodecRetry"])
             apply(libpl, libpl_patch)
             apply(libpl, ROOT / patches["libplaceboDVObservation"])
             verify_external_yuv(mpv, libpl)
@@ -118,6 +119,18 @@ def main():
             binary = temp / "dv-observation"
             subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                 "-I" + str(mpv), str(ROOT / "native/tests/dolby-vision-observation.test.c"),
+                "-o", str(binary)], check=True, timeout=60)
+            subprocess.run([str(binary)], check=True, timeout=10)
+            # Compile the real wrapper implementation from this patched source
+            # with independently instrumented pin/decoder doubles. The timer
+            # uses actual pthreads and monotonic time.
+            wrapper = (mpv / "filters/f_decoder_wrapper.c").read_text()
+            begin = wrapper.index("static void schedule_lavc_retry(")
+            (temp / "lavc_retry_extract.inc").write_text(wrapper[begin:])
+            binary = temp / "ohcodec-retry"
+            subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                "-pthread", "-I" + str(mpv), "-I" + str(temp),
+                str(ROOT / "native/tests/ohcodec-cooperative-retry.test.c"),
                 "-o", str(binary)], check=True, timeout=60)
             subprocess.run([str(binary)], check=True, timeout=10)
             # Both marker labels must originate in the exact libplacebo shader source.
@@ -139,6 +152,7 @@ def main():
         "legacyAndKhronosVulkanHeaderCompileVerified": True,
         "hostRecoveryAudioAndFaultSnapshotVerified": True,
         "hostPairDecisionAndDispatchSubmitEvidenceVerified": True,
+        "hostCooperativeRetryWrapperAndMonotonicTimerVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))
