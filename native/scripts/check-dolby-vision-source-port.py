@@ -114,8 +114,10 @@ def main():
             apply(mpv, ROOT / patches["mpvOHCodecRetry"])
             apply(mpv, ROOT / patches["mpvOHCodecP7Scope"])
             apply(mpv, ROOT / patches["mpvOHCodecEofPerf"])
+            apply(mpv, ROOT / patches["mpvPerfSegments"])
             apply(libpl, libpl_patch)
             apply(libpl, ROOT / patches["libplaceboDVObservation"])
+            apply(libpl, ROOT / patches["libplaceboPerfSegments"])
             verify_external_yuv(mpv, libpl)
             host_compile(mpv, temp)
             binary = temp / "dv-observation"
@@ -175,6 +177,66 @@ def main():
                     vd.index("struct mp_image *mpi = mp_image_from_av_frame(ctx->pic)") <
                     vd.index("mp_vidall_perf_frame(&ctx->perf_delivery")):
                 raise ValueError("diagnostic decoder boundary moved")
+            # Compile actual scope implementation, private helper, monotonic clock
+            # and MPV formatting code. Stub only unrelated public types/configuration.
+            header = (libpl / "src/include/libplacebo/renderer.h").read_text()
+            start = header.index("struct pl_vidall_perf_time {")
+            end = header.index("// Thread-safety", start)
+            (temp / "libplacebo").mkdir(exist_ok=True)
+            (temp / "libplacebo/renderer.h").write_text(
+                "#pragma once\n#include <stdint.h>\n#define PL_API\n" + header[start:end])
+            (temp / "vidall_perf.h").write_bytes((libpl / "src/vidall_perf.h").read_bytes())
+            (temp / "pl_clock.h").write_bytes((libpl / "src/pl_clock.h").read_bytes())
+            (temp / "os.h").write_text("/* host Linux configuration fixture */\n")
+            lp_renderer = (libpl / "src/renderer.c").read_text()
+            start = lp_renderer.index("static _Thread_local struct pl_vidall_perf_scope")
+            end = lp_renderer.index("struct cached_frame {", start)
+            (temp / "perf2_scope.inc").write_text(lp_renderer[start:end])
+            gpu_next = (mpv / "video/out/vo_gpu_next.c").read_text()
+            start = gpu_next.index("struct mp_vidall_perf_segments {")
+            end = gpu_next.index("struct priv {", start)
+            (temp / "perf2_segments.inc").write_text(gpu_next[start:end])
+            start = gpu_next.index("#define VIDALL_TIME_FMT")
+            end = gpu_next.index("#undef VIDALL_LP_TIME_ARGS", start)
+            end = gpu_next.index("\n", end)
+            (temp / "perf2_summary.inc").write_text(gpu_next[start:end] + "\n")
+            draw = gpu_next[gpu_next.index("static bool draw_frame("):gpu_next.index("static void dv_render_summary(")]
+            if (draw.count("pl_vidall_perf_swap_scope(&p->perf_segments.lp)") != 1 or
+                draw.count("pl_vidall_perf_swap_scope(perf_previous)") != 2 or
+                draw.count("return VO_") != 2 or
+                "if (p->perf_observation) pl_vidall_perf_swap_scope(perf_previous);\n        return VO_FALSE;" not in draw or
+                "p->perf_segments = (struct mp_vidall_perf_segments){0};" not in gpu_next):
+                raise ValueError("diagnostic scope must restore on both returns and reset")
+            swap = (libpl / "src/vulkan/swapchain.c").read_text()
+            if ("perf->maintenance_feature_observations += p->has_swapchain_maintenance1;" not in swap or
+                "perf->last_image_count = p->current->vkimages.num;" not in swap or
+                "VkResult res = vk->AcquireNextImageKHR" not in swap or
+                "pl_vidall_perf_elapsed(&perf->acquire" not in swap or
+                "vk->WaitForFences(vk->dev, 1, pfence" not in swap or
+                "pl_vidall_perf_elapsed(&perf->present_fence" not in swap):
+                raise ValueError("actual Vulkan acquire/fence capability/timing missing")
+            dispatch = (libpl / "src/dispatch.c").read_text()
+            if not (dispatch.index("for (uint64_t ts; (ts = pl_timer_query") <
+                    dispatch.index("pl_vidall_perf_add(&perf->gpu_samples, ts)") <
+                    dispatch.index("pass->samples[pass->ts_idx] = ts")):
+                raise ValueError("GPU samples must come from actual newly returned timer queries")
+            colorspace_perf = (libpl / "src/shaders/colorspace.c").read_text()
+            start = colorspace_perf.index("static void update_peak_buf(")
+            peak = colorspace_perf[start:colorspace_perf.index("\n}", start)]
+            if not (peak.index("pl_clock_t perf_start") < peak.index("pl_buf_read(") <
+                    peak.index("pl_vidall_perf_elapsed(&perf->peak_readback")):
+                raise ValueError("peak readback timing no longer surrounds actual read")
+            pass_src = (libpl / "src/vulkan/gpu_pass.c").read_text()
+            if ("perf->spirv_cache_hits++" not in pass_src or "perf->pipeline_cache_hits++" not in pass_src or
+                not (pass_src.index("pl_str spirv = pl_spirv_compile_glsl") <
+                    pass_src.index("pl_vidall_perf_elapsed(&perf->spirv_compile"))):
+                raise ValueError("actual SPIR-V cache/compiler evidence missing")
+            binary = temp / "vidall-perf-segments"
+            subprocess.run(["cc", "-D_GNU_SOURCE", "-std=c11", "-O2", "-pthread", "-Wall", "-Wextra",
+                "-Werror", "-Wformat=2", "-I" + str(temp), "-I" + str(mpv),
+                str(ROOT / "native/tests/vidall-perf-segments.test.c"), "-o", str(binary)],
+                check=True, timeout=60)
+            subprocess.run([str(binary)], check=True, timeout=10)
             # Both marker labels must originate in the exact libplacebo shader source.
             colorspace = (libpl / "src/shaders/colorspace.c").read_text()
             for marker in ("vidall-dovi-reshape", "vidall-dovi-fel-nlq"):
@@ -197,6 +259,7 @@ def main():
         "hostCooperativeRetryWrapperAndMonotonicTimerVerified": True,
         "hostP7DependentScopeAndActualNegotiationVerified": True,
         "hostEofOnlyRetryAndPerfAggregateVerified": True,
+        "hostPerfSegmentsTLSAndSummaryVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))

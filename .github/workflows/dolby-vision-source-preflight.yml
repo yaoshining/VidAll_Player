@@ -12,6 +12,7 @@ on:
       - 'native/tests/ohcodec-cooperative-retry.test.c'
       - 'native/tests/ohcodec-p7-scope.test.c'
       - 'native/tests/vidall-perf-observation.test.c'
+      - 'native/tests/vidall-perf-segments.test.c'
       - 'native/tests/dolby-vision-vulkan-headers.test.c'
       - '.github/workflows/dolby-vision-source-preflight.yml'
   workflow_dispatch:
