@@ -117,6 +117,8 @@ def main():
             apply(mpv, ROOT / patches["mpvPerfSegments"])
             apply(mpv, ROOT / patches["mpvMELUnusedELUpload"])
             apply(mpv, ROOT / patches["mpvFELUploadObservation"])
+            old_vo = (mpv / "video/out/vo_gpu_next.c").read_text()
+            apply(mpv, ROOT / patches["mpvFELTextureReuse"])
             apply(libpl, libpl_patch)
             apply(libpl, ROOT / patches["libplaceboDVObservation"])
             apply(libpl, ROOT / patches["libplaceboPerfSegments"])
@@ -234,8 +236,8 @@ def main():
             if not (upload.index("mp_el_plane_begin(") < upload.index("pl_upload_plane(") <
                     upload.index("mp_el_plane_end(") < upload.index("while (pl_buf_poll(")) or upload.count("pl_buf_poll(") != 1:
                 raise ValueError("EL measurement must surround the existing upload and direct wait")
-            if ("upload_planes_sw(vo, gpu, mpi, frame, tex, NULL)" not in gpu_next or
-                "upload_planes_sw(vo, gpu, el, &fp->el_frame, fp->el_tex, el_perf)" not in gpu_next or
+            if ("upload_planes_sw(vo, gpu, mpi, frame, tex, NULL, NULL)" not in gpu_next or
+                "upload_planes_sw(vo, gpu, el, &fp->el_frame, fp->el_tex, el_perf, fp)" not in gpu_next or
                 'gpu_el_upload_summary(vo, "destroy-final")' not in gpu_next or
                 "gpu_upload_completion=unavailable" not in gpu_next):
                 raise ValueError("EL-only/default-off/final queue release observation contract missing")
@@ -243,6 +245,43 @@ def main():
             subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wformat=2",
                 "-I" + str(temp), "-I" + str(mpv), str(ROOT / "native/tests/fel-upload-observation.test.c"),
                 "-o", str(binary)], check=True, timeout=60)
+            subprocess.run([str(binary)], check=True, timeout=5)
+            # Reuse no longer allocates every mapped EL plane, but ownership
+            # may move only at libplacebo's final queue unmap. It must still
+            # call the identical full upload, with the existing callbacks.
+            queue_source = (libpl / "src/utils/frame_queue.c").read_text()
+            deref = queue_source[queue_source.index("static void entry_deref("):queue_source.index("static struct entry *entry_ref(")]
+            if not (deref.index("!pl_rc_deref(&entry->rc)") < deref.index("entry->src.unmap(") < deref.index("recycle_cache(")):
+                raise ValueError("LP final queue reference/reuse contract changed")
+            if any(gpu_next.count(call) != old_vo.count(call) for call in ("pl_gpu_finish(", "pl_tex_poll(", "pl_buf_poll(", "pl_gpu_flush(", "mp_image_new_ref(mpi)", "data[n].callback = talloc_free")):
+                raise ValueError("pool changed wait, flush or source callback ownership")
+            if not (upload.index("mp_el_pool_take(") < upload.index("mp_el_plane_begin(") < upload.index("pl_upload_plane(")) or "pool_frame && data[n].buf" not in upload:
+                raise ValueError("pool must reuse only the existing full host upload")
+            unmap = gpu_next[gpu_next.index("static void unmap_frame("):gpu_next.index("static void discard_frame(")]
+            if ("fp->el_pool_recyclable" not in unmap or "mp_el_pool_put(" not in unmap or
+                "pl_tex_invalidate(gpu, released)" not in unmap or
+                "destroy_el_texture(p, &fp->el_tex[i])" not in unmap or
+                gpu_next.count("mp_el_pool_put(") != 1 or "fp->el_pool_recyclable &= el_ok;" not in gpu_next or
+                "frame->repr.dovi && frame->repr.dovi->nlq_active" not in gpu_next):
+                raise ValueError("only fully successful residual-bearing software EL final unmap may recycle")
+            reset = gpu_next[gpu_next.index("static void reset_queue_and_el_pool("):gpu_next.index("static void unmap_frame(")]
+            if not (reset.index("mp_el_pool_retire(") < reset.index("pl_queue_reset(") < reset.index("clear_el_pool(")) or gpu_next.count("pl_queue_reset(") != 1:
+                raise ValueError("queue retirement must fence prior callbacks before cache purge")
+            destroy = gpu_next[gpu_next.index("static void uninit("):gpu_next.index("static void load_hwdec_api(")]
+            if not (destroy.index("p->el_pool.enabled = false") < destroy.index("pl_queue_destroy(") < destroy.index("clear_el_pool(") < destroy.index('gpu_el_upload_summary(vo, "destroy-final")')):
+                raise ValueError("destroy must drain and disable recycling first")
+            if not all(x in gpu_next for x in ("mp_el_pool_bind(&p->el_pool, mpi->host_session_id,",
+                "mpi->host_load_generation);", "p->el_pool.enabled = pl_vulkan_get(p->gpu) != NULL;",
+                "case VOCTRL_RESET:\\n        mp_el_pool_retire(&p->el_pool);\\n        clear_el_pool(p);")):
+                raise ValueError("session/surface VO ownership fence missing")
+            pool_stub = temp / "el_pool_stub/libplacebo"
+            pool_stub.mkdir(parents=True)
+            (pool_stub / "gpu.h").write_text("#pragma once\n#include <stdbool.h>\n#include <stddef.h>\n#define PL_FMT_CAP_BLITTABLE 16\nenum pl_sampler_type {PL_SAMPLER_NORMAL, PL_SAMPLER_EXTERNAL};\ntypedef const struct pl_fmt_t *pl_fmt;\nstruct pl_fmt_t {int internal_size,caps;};\ntypedef const struct pl_tex_t *pl_tex;\nstruct pl_tex_t {\n    struct {int w,h,d; pl_fmt format; bool sampleable,host_writable,blit_src;\n            unsigned import_handle,export_handle;} params;\n    pl_tex parent;\n    enum pl_sampler_type sampler_type;\n};\n")
+            binary = temp / "fel-texture-reuse"
+            subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                "-I" + str(pool_stub.parent), "-I" + str(mpv),
+                str(ROOT / "native/tests/fel-texture-reuse.test.c"), "-o", str(binary)],
+                check=True, timeout=60)
             subprocess.run([str(binary)], check=True, timeout=5)
             draw = gpu_next[gpu_next.index("static bool draw_frame("):gpu_next.index("static void dv_render_summary(")]
             if (draw.count("pl_vidall_perf_swap_scope(&p->perf_segments.lp)") != 1 or
@@ -363,6 +402,7 @@ def main():
         "hostPerfPrivateSharedLinkVisibilityVerified": True,
         "hostMELUnusedELGuardVerified": True,
         "hostFELUploadObservationVerified": True,
+        "hostFELTextureReuseOwnershipVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))

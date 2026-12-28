@@ -2,7 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "common/vidall_el_upload_observation.h"
-struct priv { bool perf_observation; struct mp_vidall_el_upload el_upload_perf; };
+struct priv { bool perf_observation; struct mp_vidall_el_upload el_upload_perf; struct {unsigned count; uint64_t bytes;} el_pool; };
 struct vo { struct priv *priv; };
 static unsigned log_calls;
 #define MP_INFO(vo, ...) do { (void)(vo); log_calls++; printf(__VA_ARGS__); } while (0)
