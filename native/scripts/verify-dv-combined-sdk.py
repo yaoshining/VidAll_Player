@@ -74,7 +74,8 @@ COOPERATIVE_MPV_MARKERS = (COOPERATIVE_MPV_MARKER, COOPERATIVE_SCOPE_DISABLED_MA
                            b"VIDALL_PERF_V2 stage=vo-draw-segments", b"VIDALL_PERF_V2 stage=lp-vulkan",
                            b"VIDALL_PERF_V2 stage=lp-cache", b"VIDALL_PERF_V2 stage=lp-gpu-samples",
                            b"VIDALL_PERF_V3 stage=software-el-upload",
-                           b"scope=vo-lifetime", b"gpu_upload_completion=unavailable")
+                           b"scope=vo-lifetime", b"gpu_upload_completion=unavailable",
+                           b"pool_released_handles=", b"pool_storage_estimate_bytes=")
 
 def check_cooperative_markers(codec_data, mpv_data):
     # NUL-delimited AVOption names plus concrete progress and scheduler strings.
@@ -117,7 +118,7 @@ def expected_source_patches(lock):
     order = ("mpv", "libplacebo", "mpvLifecycle", "mpvVulkanCompat",
              "mpvHostRecovery", "mpvDVObservation", "libplaceboDVObservation",
              "mpvOHCodecRetry", "mpvOHCodecP7Scope", "mpvOHCodecEofPerf",
-             "libplaceboPerfSegments", "mpvPerfSegments", "mpvMELUnusedELUpload", "mpvFELUploadObservation")
+             "libplaceboPerfSegments", "mpvPerfSegments", "mpvMELUnusedELUpload", "mpvFELUploadObservation", "mpvFELTextureReuse")
     rows = []
     for key in order:
         path = lock["initialPorts"][key]
@@ -276,6 +277,7 @@ def main():
         "mpvPerfSegmentsGitBlob": blob_by_path[lock["initialPorts"]["mpvPerfSegments"]],
         "mpvMELUnusedELUploadGitBlob": blob_by_path[lock["initialPorts"]["mpvMELUnusedELUpload"]],
         "mpvFELUploadObservationGitBlob": blob_by_path[lock["initialPorts"]["mpvFELUploadObservation"]],
+        "mpvFELTextureReuseGitBlob": blob_by_path[lock["initialPorts"]["mpvFELTextureReuse"]],
         "telemetryMarkerPresenceVerified": [marker.decode("ascii") for marker in TELEMETRY_MARKERS],
         "cooperativeMarkerPresenceVerified": [marker.rstrip(b"\0").decode("ascii") for marker in COOPERATIVE_CODEC_MARKERS] + [marker.decode("ascii") for marker in COOPERATIVE_MPV_MARKERS],
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, indent=2))
