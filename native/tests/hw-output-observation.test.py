@@ -14,6 +14,7 @@ def extract(s,marker):
 producer=(args.mpv/'player/client.c').read_text()
 vo=(args.mpv/'video/out/vo.c').read_text()
 gpu=(args.mpv/'video/out/vo_gpu_next.c').read_text()
+window=(args.mpv/'video/out/ohos_common.c').read_text()
 native=(ROOT/'packages/vidall-player/src/main/cpp/napi_init.cpp').read_text()
 assert 'frame->hw_output_token = mp_hw_output_admit' in vo
 assert vo.index('vo_hw_output_invalidate(vo, true);',vo.index('void vo_seek_reset(')) < vo.index('forget_frames(vo);',vo.index('void vo_seek_reset('))
@@ -24,6 +25,9 @@ assert draw.index('fp->hw_output_frame_id == frame->frame_id') < draw.index('pl_
 flip=extract(gpu,'static void flip_page(')
 assert flip.index('pl_swapchain_submit_frame(') < flip.index('mp_hw_output_commit(')
 assert 'submitted && p->hw_output_rendered' in flip and 'mp_hw_output_unclassified' in flip
+assert 'actual_surface && actual_surface == g->hw_output_surface_id' in flip
+assert 'hw_output_current_or_confirmed' in flip
+assert 'if (surface_rc == 0)' in window and 'ctx->surface_id = surface' in window
 assert 'event->hardwareFence->load() != event->hardwareRevision' in native
 assert (args.mpv/'common/host_hw_output_api.h').read_bytes()==(ROOT/'native/mpv/host_hw_output_api.h').read_bytes()
 c=r"""
@@ -38,45 +42,50 @@ typedef pthread_mutex_t mp_mutex;
 #define mp_mutex_lock pthread_mutex_lock
 #define mp_mutex_unlock pthread_mutex_unlock
 struct mpv_global { atomic_ullong host_session_id; mp_mutex hw_output_lock;
- struct mp_hw_output_state hw_output; unsigned hw_output_suspend; };
+ struct mp_hw_output_state hw_output; unsigned hw_output_suspend; uint64_t hw_output_surface_id; };
 struct MPContext {struct mpv_global*global;};
 typedef struct mpv_handle {struct MPContext*mpctx;} mpv_handle;
-struct vo {struct mpv_global*global;};
+struct vo_ohos_state {void* native_window;uint64_t surface_id;};
+struct vo {struct mpv_global*global;struct vo_ohos_state*ohos;};
 API
 int main(void) {
  struct mpv_global g={.hw_output_lock=PTHREAD_MUTEX_INITIALIZER};
- struct MPContext core={&g};mpv_handle h={&core};struct vo vo={&g};
+ struct MPContext core={&g};mpv_handle h={&core};struct vo_ohos_state target={(void*)1,111};struct vo vo={&g,&target};
+ assert(vo_ohos_surface_id(&vo)==111);target.native_window=NULL;assert(!vo_ohos_surface_id(&vo));target.native_window=(void*)1;
  mpv_host_hw_output_record s={.size=sizeof(s),.abi_version=MPV_HOST_HW_OUTPUT_ABI_VERSION};
- assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_ATTACH,17,0,1)==0);
- assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_LOAD,17,1,1)==0);
+ assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_ATTACH,17,0,1,111)==0);
+ assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_LOAD,17,1,1,0)==0);
  assert(mpv_host_hw_output_snapshot_v1(&h,&s)==0&&s.state==MPV_HOST_HW_PENDING);
+ assert(g.hw_output_surface_id==111 && mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_ATTACH,17,1,1,222)<0);
  struct mp_hw_output_token t=mp_hw_output_admit(&g.hw_output,17,1);
  unsigned e=MP_HW_OUTPUT_NONEMPTY_SINGLE|MP_HW_OUTPUT_RENDERED|MP_HW_OUTPUT_SUBMITTED|MP_HW_OUTPUT_OHCODEC_ACQUIRED;
  assert(mp_hw_output_commit(&g.hw_output,t,e));
+ assert(hw_output_current_or_confirmed(&g.hw_output,t)); // failed same-frame redraw invalidates
  assert(mpv_host_hw_output_snapshot_v1(&h,&s)==0&&s.state==MPV_HOST_HW_HARDWARE&&s.session_id==17&&s.load_generation==1&&s.surface_generation==1);
  struct mp_hw_output_token old=mp_hw_output_admit(&g.hw_output,17,1);
- assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_SEEK,17,1,1)==0);
+ assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_SEEK,17,1,1,0)==0);
  assert(g.hw_output_suspend==1 && !mp_hw_output_commit(&g.hw_output,old,e));
+ assert(!hw_output_current_or_confirmed(&g.hw_output,t)); // stale prior epoch rejects
  assert(mpv_host_hw_output_snapshot_v1(&h,&s)==0&&s.state==MPV_HOST_HW_UNKNOWN);
- assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_ATTACH,17,1,1)==0&&g.hw_output_suspend==1); // idempotent bind cannot resume
+ assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_ATTACH,17,1,1,111)==0&&g.hw_output_suspend==1); // idempotent bind cannot resume
  vo_hw_output_invalidate(&vo,true);
  assert(g.hw_output_suspend==0);
  t=mp_hw_output_admit(&g.hw_output,17,1);assert(mp_hw_output_commit(&g.hw_output,t,e));
- assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_DETACH,17,1,1)==0);
- assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_ATTACH,17,1,1)<0); // stale Surface
- assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_ATTACH,17,1,2)==0);
+ assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_DETACH,17,1,1,0)==0);
+ assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_ATTACH,17,1,1,111)<0); // stale Surface
+ assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_ATTACH,17,1,2,222)==0);
  assert(mpv_host_hw_output_snapshot_v1(&h,&s)==0&&s.surface_generation==2&&s.state==MPV_HOST_HW_PENDING);
- assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_LOAD,17,2,2)==0);
+ assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_LOAD,17,2,2,0)==0);
  assert(!mp_hw_output_admit(&g.hw_output,17,1).admission_serial); // old media
- assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_STOP,17,2,2)==0);
+ assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_STOP,17,2,2,0)==0);
  vo_hw_output_invalidate(&vo,true);assert(g.hw_output_suspend==2); // seek reset cannot resume stop
- assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_LOAD,17,3,2)==0);
- assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_CLOSE,17,3,2)==0);
+ assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_LOAD,17,3,2,0)==0);
+ assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_CLOSE,17,3,2,0)==0);
  assert(mpv_host_hw_output_snapshot_v1(&h,&s)==0&&s.state==MPV_HOST_HW_UNKNOWN);
  s.abi_version=0;assert(mpv_host_hw_output_snapshot_v1(&h,&s)<0);
  puts("PASS actual producer control/snapshot and seek reset source with epoch doubles");
 }
-""".replace('API',extract(producer,'int mpv_host_hw_output_control_v1(')+'\n'+extract(producer,'int mpv_host_hw_output_snapshot_v1(')+'\n'+extract(vo,'static void vo_hw_output_invalidate('))
+""".replace('API',extract(producer,'int mpv_host_hw_output_control_v1(')+'\n'+extract(producer,'int mpv_host_hw_output_snapshot_v1(')+'\n'+extract(vo,'static void vo_hw_output_invalidate(')+'\n'+extract(gpu,'static bool hw_output_current_or_confirmed(')+'\n'+extract(window,'uint64_t vo_ohos_surface_id('))
 cpp=r"""
 #include <atomic>
 #include <cstdint>
@@ -90,7 +99,7 @@ struct mpv_handle{};
 namespace vidall::render { enum class RenderBackend {Vulkan,Software}; }
 mpv_host_hw_output_record record{};
 bool control_ok=true,snapshot_ok=true;
-int control(mpv_handle*,uint32_t,uint64_t,uint64_t,uint64_t){return control_ok?0:-1;}
+int control(mpv_handle*,uint32_t,uint64_t,uint64_t,uint64_t,uint64_t){return control_ok?0:-1;}
 int snapshot(mpv_handle*,mpv_host_hw_output_record*out){if(!snapshot_ok)return -1;*out=record;return 0;}
 namespace vidall::runtime {
 void* ResolveMpvSymbol(const char* n){return !strcmp(n,"mpv_host_hw_output_control_v1")?reinterpret_cast<void*>(control):reinterpret_cast<void*>(snapshot);}

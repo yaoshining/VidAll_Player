@@ -531,8 +531,13 @@ public:
         std::unique_lock<std::mutex> readyLock(rendererMutex_);
         rendererReadyCv_.wait_for(readyLock, std::chrono::seconds(3), [this] { return rendererReady_ || rendererFailed_; });
         if (rendererReady_) {
+            std::uint64_t nativeSurfaceId = 0;
+            try {
+                if (std::all_of(surfaceId.begin(), surfaceId.end(), [](char c) { return c >= '0' && c <= '9'; }))
+                    nativeSurfaceId = std::stoull(surfaceId);
+            } catch (...) {}
             hwObservationBound_ = ControlHardwareObservation(MPV_HOST_HW_ATTACH, handle,
-                eventEpoch_.load(), generation);
+                eventEpoch_.load(), generation, nativeSurfaceId);
             hwObservationEverBound_ = hwObservationEverBound_ || hwObservationBound_;
         }
         return rendererReady_ ? NativeResult{true, handle, "OK"} : NativeResult{false, handle, rendererFailureCode_};
@@ -1123,16 +1128,16 @@ private:
     }
 
     bool ControlHardwareObservation(std::uint32_t op, std::uint64_t session,
-                                    std::uint64_t load, std::uint64_t surface)
+                                    std::uint64_t load, std::uint64_t surface, std::uint64_t nativeSurfaceId = 0)
     {
         // Called only under lifecycleMutex_. Odd revision means control in
         // progress; an event sampled before/during it cannot become new proof.
         hwEvidenceFence_->fetch_add(1);
-        using Control = int (*)(mpv_handle*, std::uint32_t, std::uint64_t, std::uint64_t, std::uint64_t);
+        using Control = int (*)(mpv_handle*, std::uint32_t, std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t);
         static const auto control = reinterpret_cast<Control>(
             vidall::runtime::ResolveMpvSymbol("mpv_host_hw_output_control_v1"));
         const bool ok = !hwObservationFaulted_.load() && control && player_ &&
-                        control(player_.get(), op, session, load, surface) >= 0;
+                        control(player_.get(), op, session, load, surface, nativeSurfaceId) >= 0;
         if (!ok) hwObservationFaulted_ = true;
         hwEvidenceFence_->fetch_add(1);
         return ok;

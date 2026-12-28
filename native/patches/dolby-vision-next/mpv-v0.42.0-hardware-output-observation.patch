@@ -1,5 +1,5 @@
 diff --git a/common/global.h b/common/global.h
-index a8b8d4f..39d4439 100644
+index a8b8d4f..259b145 100644
 --- a/common/global.h
 +++ b/common/global.h
 @@ -1,6 +1,11 @@
@@ -14,13 +14,14 @@ index a8b8d4f..39d4439 100644
  
  // This should be accessed by glue code only, never normal code.
  // The only purpose of this is to make mpv library-safe.
-@@ -9,6 +14,11 @@ struct mpv_global {
+@@ -9,6 +14,12 @@ struct mpv_global {
      unsigned long long host_generation;
      atomic_ullong host_session_id;
      atomic_ullong host_load_generation;
 +#if HAVE_OHOS
 +    mp_mutex hw_output_lock;
 +    struct mp_hw_output_state hw_output;
++    uint64_t hw_output_surface_id; // actual native target ID, private, never emitted
 +    unsigned hw_output_suspend; // 1 seek reset pending, 2 stopped
 +#endif
      struct mp_log *log;
@@ -28,7 +29,7 @@ index a8b8d4f..39d4439 100644
      struct mp_client_api *client_api;
 diff --git a/common/host_hw_output_api.h b/common/host_hw_output_api.h
 new file mode 100644
-index 0000000..3613708
+index 0000000..9d1b274
 --- /dev/null
 +++ b/common/host_hw_output_api.h
 @@ -0,0 +1,34 @@
@@ -59,7 +60,7 @@ index 0000000..3613708
 +// calls a platform graphics/codec operation or modifies playback policy.
 +// Caller provides live handle and exact HAR identity; returns MPV_ERROR_*.
 +__attribute__((visibility("default"))) int mpv_host_hw_output_control_v1(
-+    struct mpv_handle *, uint32_t control, uint64_t session, uint64_t load, uint64_t surface);
++    struct mpv_handle *, uint32_t control, uint64_t session, uint64_t load, uint64_t surface, uint64_t native_surface_id);
 +__attribute__((visibility("default"))) int mpv_host_hw_output_snapshot_v1(
 +    struct mpv_handle *, mpv_host_hw_output_record *);
 +#ifdef __cplusplus
@@ -280,7 +281,7 @@ index f87d34e..5728c0f 100644
      install_headers(headers, subdir: 'mpv')
  
 diff --git a/player/client.c b/player/client.c
-index 9a8f761..57922b9 100644
+index 9a8f761..e8c513e 100644
 --- a/player/client.c
 +++ b/player/client.c
 @@ -26,6 +26,7 @@
@@ -291,12 +292,13 @@ index 9a8f761..57922b9 100644
  #endif
  #include "common/msg.h"
  #include "common/msg_control.h"
-@@ -1287,6 +1288,80 @@ static int run_async_cmd(mpv_handle *ctx, uint64_t ud, struct mp_cmd *cmd)
+@@ -1287,6 +1288,86 @@ static int run_async_cmd(mpv_handle *ctx, uint64_t ud, struct mp_cmd *cmd)
  }
  
  #if HAVE_OHOS
 +int mpv_host_hw_output_control_v1(mpv_handle *ctx, uint32_t op,
-+                                  uint64_t session, uint64_t load, uint64_t surface)
++                                  uint64_t session, uint64_t load, uint64_t surface,
++                                  uint64_t native_surface_id)
 +{
 +    if (!ctx || !session)
 +        return MPV_ERROR_INVALID_PARAMETER;
@@ -312,14 +314,18 @@ index 9a8f761..57922b9 100644
 +    switch (op) {
 +    case MPV_HOST_HW_ATTACH: {
 +        bool new_surface = surface > s->surface_generation;
-+        ok = mp_hw_output_bind(s, session, load, surface, true);
-+        if (ok && new_surface) g->hw_output_suspend = 0;
++        if (native_surface_id && (new_surface || native_surface_id == g->hw_output_surface_id))
++            ok = mp_hw_output_bind(s, session, load, surface, true);
++        if (ok && new_surface) {
++            g->hw_output_surface_id = native_surface_id;
++            g->hw_output_suspend = 0;
++        }
 +        break;
 +    }
 +    case MPV_HOST_HW_DETACH:
 +        if (s->session_id == session && s->surface_generation == surface)
 +            ok = mp_hw_output_bind(s, session, load, surface, false);
-+        if (ok) g->hw_output_suspend = 2;
++        if (ok) { g->hw_output_suspend = 2; g->hw_output_surface_id = 0; }
 +        break;
 +    case MPV_HOST_HW_LOAD:
 +        if (!s->closed && s->session_id == session && s->attached &&
@@ -340,6 +346,7 @@ index 9a8f761..57922b9 100644
 +        if (s->session_id == session) {
 +            mp_hw_output_close(s);
 +            g->hw_output_suspend = 2;
++            g->hw_output_surface_id = 0;
 +            ok = true;
 +        }
 +        break;
@@ -397,6 +404,58 @@ index 771dcb1..e79b282 100644
  #if HAVE_OHOS
      mpctx->global->host_generation = mp_host_generation();
  #endif
+diff --git a/video/out/ohos_common.c b/video/out/ohos_common.c
+index 59f62c5..4d866dd 100644
+--- a/video/out/ohos_common.c
++++ b/video/out/ohos_common.c
+@@ -23,6 +23,7 @@
+ struct vo_ohos_state {
+     struct mp_log *log;
+     OHNativeWindow *native_window;
++    uint64_t surface_id; // captured only on successful NativeWindow creation
+     bool color_space_valid;
+     OH_NativeBuffer_ColorSpace color_space;
+     bool metadata_type_valid;
+@@ -161,11 +162,13 @@ bool vo_ohos_init(struct vo *vo)
+ 
+     uint64_t surface = 0;
+     memcpy(&surface, &vo->opts->WinID, sizeof(vo->opts->WinID));
+-    OH_NativeWindow_CreateNativeWindowFromSurfaceId(surface, &ctx->native_window);
++    int surface_rc = OH_NativeWindow_CreateNativeWindowFromSurfaceId(surface, &ctx->native_window);
+     if (!ctx->native_window) {
+         MP_FATAL(ctx, "Failed to create OHNativeWindow\n");
+         goto fail;
+     }
++    if (surface_rc == 0)
++        ctx->surface_id = surface;
+ 
+     return true;
+ fail:
+@@ -187,6 +190,12 @@ void vo_ohos_uninit(struct vo *vo)
+     vo->ohos = NULL;
+ }
+ 
++uint64_t vo_ohos_surface_id(struct vo *vo)
++{
++    struct vo_ohos_state *ctx = vo->ohos;
++    return ctx && ctx->native_window ? ctx->surface_id : 0;
++}
++
+ OHNativeWindow *vo_ohos_native_window(struct vo *vo)
+ {
+     struct vo_ohos_state *ctx = vo->ohos;
+diff --git a/video/out/ohos_common.h b/video/out/ohos_common.h
+index ed04f88..17252b5 100644
+--- a/video/out/ohos_common.h
++++ b/video/out/ohos_common.h
+@@ -29,6 +29,7 @@ struct mp_image_params;
+ bool vo_ohos_init(struct vo *vo);
+ void vo_ohos_uninit(struct vo *vo);
+ OHNativeWindow *vo_ohos_native_window(struct vo *vo);
++uint64_t vo_ohos_surface_id(struct vo *vo);
+ bool vo_ohos_surface_size(struct vo *vo, int *w, int *h);
+ struct pl_color_space vo_ohos_preferred_csp(struct vo *vo);
+ bool vo_ohos_set_color(struct vo *vo, struct mp_image_params *params);
 diff --git a/video/out/vo.c b/video/out/vo.c
 index de5804a..84ddca8 100644
 --- a/video/out/vo.c
@@ -508,18 +567,21 @@ index faa5366..0bd0927 100644
  
  // Presentation feedback. See get_vsync() for how backends should fill this
 diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
-index db57433..5618d42 100644
+index db57433..5e8a6ee 100644
 --- a/video/out/vo_gpu_next.c
 +++ b/video/out/vo_gpu_next.c
-@@ -32,6 +32,7 @@
+@@ -32,6 +32,10 @@
  #include "config.h"
  #include "common/common.h"
  #include "common/stats.h"
 +#include "common/global.h"
++#if HAVE_OHOS
++#include "ohos_common.h"
++#endif
  #include "misc/io_utils.h"
  #include "options/m_config.h"
  #include "options/options.h"
-@@ -140,6 +141,12 @@ struct priv {
+@@ -140,6 +144,12 @@ struct priv {
      struct mp_log *log;
      struct mp_dv_draw_observation dv_observation;
      bool perf_observation, perf_pending_valid;
@@ -532,7 +594,7 @@ index db57433..5618d42 100644
      double perf_pending_pts;
      struct mp_vidall_perf_frames perf_submit;
      struct mp_vidall_perf_time perf_map, perf_render, perf_swap_submit, perf_reshape_gpu;
-@@ -621,6 +628,11 @@ struct frame_priv {
+@@ -621,6 +631,11 @@ struct frame_priv {
      struct ra_hwdec *el_hwdec;
      pl_tex el_tex[4];
      struct pl_frame el_frame;
@@ -544,7 +606,7 @@ index db57433..5618d42 100644
  };
  
  static int plane_data_from_imgfmt(struct pl_plane_data out_data[4],
-@@ -903,8 +915,13 @@ static bool hwdec_acquire(pl_gpu gpu, struct pl_frame *frame)
+@@ -903,8 +918,13 @@ static bool hwdec_acquire(pl_gpu gpu, struct pl_frame *frame)
      struct mp_image *mpi = frame->user_data;
      struct frame_priv *fp = mpi->priv;
      struct priv *p = fp->vo->priv;
@@ -560,7 +622,7 @@ index db57433..5618d42 100644
  }
  
  static void hwdec_release(pl_gpu gpu, struct pl_frame *frame)
-@@ -1099,6 +1116,9 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src
+@@ -1099,6 +1119,9 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src
              return false;
          }
          p->sw_upload_perf = timer_pool_measure(p->sw_upload_timer);
@@ -570,7 +632,7 @@ index db57433..5618d42 100644
      }
  
      // Update chroma location, must be done after initializing planes
-@@ -1417,6 +1437,12 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
+@@ -1417,6 +1440,12 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
  {
      struct priv *p = vo->priv;
      mp_dv_draw_begin(&p->dv_observation);
@@ -583,7 +645,7 @@ index db57433..5618d42 100644
      if (p->perf_observation) {
          p->perf_pending_valid = false;
          p->perf_pending_pts = frame->current ? frame->current->pts : MP_NOPTS_VALUE;
-@@ -1508,6 +1534,11 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
+@@ -1508,6 +1537,11 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
          struct frame_priv *fp = talloc_zero(mpi, struct frame_priv);
          mpi->priv = fp;
          fp->vo = vo;
@@ -595,7 +657,7 @@ index db57433..5618d42 100644
  
          pl_queue_push(p->queue, &(struct pl_source_frame) {
              .pts = mpi->pts,
-@@ -1865,10 +1896,27 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
+@@ -1865,10 +1899,27 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
              mp_vidall_perf_duration(&p->perf_segments.source_overlays, segment_start, mp_time_ns());
      }
  
@@ -623,7 +685,7 @@ index db57433..5618d42 100644
      if (p->perf_observation) mp_vidall_perf_duration(&p->perf_render, perf_start, mp_time_ns());
      stats_time_end(p->stats, "render");
      if (!render_ok) {
-@@ -1918,6 +1966,9 @@ done:
+@@ -1918,6 +1969,9 @@ done:
          pl_vidall_perf_swap_scope(perf_previous);
      }
      mp_dv_draw_complete(&p->dv_observation, valid);
@@ -633,20 +695,41 @@ index db57433..5618d42 100644
      if (p->perf_observation) p->perf_pending_valid = valid;
      p->frame_pending = true;
      return VO_TRUE;
-@@ -2022,6 +2073,24 @@ static void flip_page(struct vo *vo)
+@@ -2014,6 +2068,18 @@ static void gpu_perf_reset(struct vo *vo)
+     p->perf_segments = (struct mp_vidall_perf_segments){0};
+ }
+ 
++#if HAVE_OHOS
++static bool hw_output_current_or_confirmed(const struct mp_hw_output_state *s,
++                                           struct mp_hw_output_token t)
++{
++    return mp_hw_output_token_current(s, t) ||
++        (mp_hw_output_pending(s) == MP_HW_OUTPUT_PENDING && t.admission_serial &&
++         t.admission_serial == s->last_admission && t.session_id == s->session_id &&
++         t.load_generation == s->load_generation && t.surface_generation == s->surface_generation &&
++         t.observation_epoch == s->observation_epoch);
++}
++#endif
++
+ static void flip_page(struct vo *vo)
+ {
+     struct priv *p = vo->priv;
+@@ -2022,6 +2088,26 @@ static void flip_page(struct vo *vo)
      if (p->frame_pending) {
          int64_t perf_start = p->perf_observation ? mp_time_ns() : 0;
          bool submitted = pl_swapchain_submit_frame(p->sw);
 +#if HAVE_OHOS
 +        struct mpv_global *g = vo->global;
++        uint64_t actual_surface = vo_ohos_surface_id(vo); // VO-owned, no platform call
 +        mp_mutex_lock(&g->hw_output_lock);
 +        if (!g->hw_output_suspend) {
-+            if (submitted && p->hw_output_rendered) {
++            if (submitted && p->hw_output_rendered &&
++                actual_surface && actual_surface == g->hw_output_surface_id) {
 +                unsigned evidence = p->hw_output_evidence |
 +                    MP_HW_OUTPUT_RENDERED | MP_HW_OUTPUT_SUBMITTED;
 +                if (!mp_hw_output_commit(&g->hw_output, p->hw_output_token, evidence))
 +                    mp_hw_output_unclassified(&g->hw_output, p->hw_output_token);
-+            } else if (mp_hw_output_token_current(&g->hw_output, p->hw_output_token)) {
++            } else if (hw_output_current_or_confirmed(&g->hw_output, p->hw_output_token)) {
 +                mp_hw_output_invalidate(&g->hw_output);
 +            }
 +        }

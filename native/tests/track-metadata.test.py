@@ -31,7 +31,7 @@ static std::string run(std::vector<const char*> keys,std::vector<mpv_node> value
     return EncodeTrackList(&root);
 }
 int main(){
-    auto a=run({"id","type","ff-index","demux-channel-count","demux-channels","demux-samplerate","demux-bitrate"},{I(7),S("audio"),I(0),I(6),S("5.1"),I(48000),I(640000)});
+    auto a=run({"id","type","ff-index","demux-channel-count","demux-channels","demux-samplerate","demux-bitrate"},{I(7),S("audio"),I(0),I(6),S("5.1(side)"),I(48000),I(640000)});
     auto b=run({"id","type","ff-index","demux-channel-count","demux-channels","demux-samplerate","demux-bitrate"},{I(7),S("audio"),I(0),I(8),S("7.1"),I(48000),I(640000)});
     assert(a!=b);
     auto c=run({"id","type","ff-index","demux-channels"},{I(7),S("audio"),I(-1),S("5.1")});
@@ -53,7 +53,7 @@ class Harness {
     run(records:Array<Record<string,Object>>):void {this.mergeNativeTracksJson(records,100000);}
 }
 const h=new Harness();
-h.run([{id:7,type:'audio',ff_index:0,demux_channel_count:6,demux_channels:6,demux_channel_layout:'5.1'},
+h.run([{id:7,type:'audio',ff_index:0,demux_channel_count:6,demux_channels:6,demux_channel_layout:'5.1(side)'},
        {id:8,type:'audio','ff-index':2,'demux-channels':'7.1'},
        {id:9,type:'audio',ff_index:-1,demux_channels:2},
        {id:10,type:'audio',ff_index:'0','demux-channels':'5.1'},
@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as td:
     p=Path(td);(p/'test.cpp').write_text(cpp)
     subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror',str(p/'test.cpp'),'-o',str(p/'test')],check=True)
     a,b,c,d,e,f=[json.loads(x)[0] for x in subprocess.check_output([str(p/'test')],text=True).splitlines()]
-    assert a['id']==7 and a['ff_index']==0 and a['demux_channel_count']==a['demux_channels']==6 and a['demux_channel_layout']=='5.1'
+    assert a['id']==7 and a['ff_index']==0 and a['demux_channel_count']==a['demux_channels']==6 and a['demux_channel_layout']=='5.1(side)'
     assert a['demux_samplerate']==48000 and a['bitrate']==640000
     assert b['demux_channel_count']==8 and b['demux_channel_layout']=='7.1'
     assert 'ff_index' not in c and 'demux_channels' not in c and c['demux_channel_layout']=='5.1'
@@ -74,7 +74,7 @@ with tempfile.TemporaryDirectory() as td:
     (p/'test.ts').write_text(ts)
     out=json.loads(subprocess.check_output(['node','--experimental-strip-types',str(p/'test.ts')],text=True))
     a,b,c,d,e,f=out['tracks']
-    assert a['id']==100007 and a['streamIndex']==0 and a['channels']==6 and a['channelLayout']=='5.1'
+    assert a['id']==100007 and a['streamIndex']==0 and a['channels']==6 and a['channelLayout']=='5.1(side)'
     assert [100007,7] in out['ids'] # selection id never replaced by source stream index
     assert b['streamIndex']==2 and b['channelLayout']=='7.1' and 'channels' not in b
     assert 'streamIndex' not in c and c['channels']==2

@@ -25,7 +25,7 @@ typedef struct mpv_host_hw_output_record {
 // calls a platform graphics/codec operation or modifies playback policy.
 // Caller provides live handle and exact HAR identity; returns MPV_ERROR_*.
 __attribute__((visibility("default"))) int mpv_host_hw_output_control_v1(
-    struct mpv_handle *, uint32_t control, uint64_t session, uint64_t load, uint64_t surface);
+    struct mpv_handle *, uint32_t control, uint64_t session, uint64_t load, uint64_t surface, uint64_t native_surface_id);
 __attribute__((visibility("default"))) int mpv_host_hw_output_snapshot_v1(
     struct mpv_handle *, mpv_host_hw_output_record *);
 #ifdef __cplusplus
