@@ -55,7 +55,7 @@ function nativeFailure(result: NativeSessionResult): PlayerFailure {
   const renderFailure = result.code === 'SURFACE_UNAVAILABLE' || backendUnavailable;
   const inputFailure = result.code === 'INPUT_INVALID';
   const released = result.code === 'RELEASED';
-  const tlsTrustFailure = result.code === 'WEBDAV_TLS_TRUST_INVALID' || result.code === 'WEBDAV_TLS_TRUST_UNAVAILABLE' || result.code === 'WEBDAV_TLS_SOURCE_RESTRICTED';
+  const tlsTrustFailure = result.code === 'WEBDAV_TLS_TRUST_INVALID' || result.code === 'WEBDAV_TLS_TRUST_UNAVAILABLE' || result.code === 'WEBDAV_TLS_SOURCE_RESTRICTED' || result.code === 'WEBDAV_TLS_SOURCE_PENDING';
   return new PlayerFailure({
     domain: tlsTrustFailure ? 'security' : (renderFailure ? 'render' : (inputFailure ? 'input' : (released ? 'lifecycle' : 'native'))),
     code: result.code,
@@ -186,6 +186,13 @@ class HarNativePlayerBridge implements NativePlayerBridge {
     const credentials = extractSmbCredentials(source);
     const uri = source.uri;
     const headers = source.kind === 'smb' ? '' : buildHttpHeaderFieldsOption(source.headers);
+    // 调用方可在异步初始化期间修改 source；保留本次实际加载发起时的独立信任字段。
+    const sourceTrust = source.webDavHttpsTrust;
+    const trustOrigin = sourceTrust?.origin;
+    const trustPemPath = sourceTrust?.certificatePemPath;
+    const trustPemSha = sourceTrust?.certificatePemSha256;
+    const trustDerSha = sourceTrust?.certificateDerSha256;
+    const trustPeer = sourceTrust?.peerName;
     return this.run((handle: number): Promise<NativeSessionResult> => {
       const generation = requestedGeneration ?? this.loadGeneration + 1;
       if (!Number.isSafeInteger(generation) || generation <= this.loadGeneration) {
@@ -202,10 +209,9 @@ class HarNativePlayerBridge implements NativePlayerBridge {
       }
       assertPlayerRuntimeReady(this.runtimeGeneration, this.compatible);
       if (this.released) throw nativeFailure({ ok: false, handle, code: 'RELEASED' });
-      const trust = source.webDavHttpsTrust;
-      if (trust !== undefined) {
+      if (sourceTrust !== undefined) {
         return nativeSession.load(handle, uri, headers, credentials.username, credentials.password, generation,
-          trust.origin, trust.certificatePemPath, trust.certificatePemSha256, trust.peerName);
+          trustOrigin ?? '', trustPemPath ?? '', trustPemSha ?? '', trustDerSha ?? '', trustPeer ?? '');
       }
       return nativeSession.load(handle, uri, headers, credentials.username, credentials.password, generation);
     });

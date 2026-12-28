@@ -10,6 +10,7 @@
 extern "C" {
 #include <libavformat/avformat.h>
 #include <libavformat/avio.h>
+#include <libavutil/base64.h>
 #include <libavutil/mem.h>
 #include <libavutil/opt.h>
 #include <libavutil/sha.h>
@@ -29,7 +30,7 @@ inline bool supportsVerifiedWebDavTls()
         return av_opt_find(&cls, name, nullptr, 0, AV_OPT_SEARCH_FAKE_OBJ) != nullptr;
     };
     return has(https, "max_redirects") && has(tls, "tls_verify") &&
-           has(tls, "ca_file") && has(tls, "verifyhost");
+           has(tls, "ca_file") && has(tls, "verifyhost") && has(tls, "vidall_peer_cert_sha256");
 }
 
 inline bool exactPemSha256(const std::vector<uint8_t>& bytes, std::string_view want)
@@ -67,7 +68,30 @@ inline bool singleCertificatePem(std::string_view text)
     return true;
 }
 
-inline bool verifiedCertificateFile(const std::string& path, const std::string& hash)
+inline bool matchesApprovedPem(const std::vector<uint8_t>& pem, std::string_view pemHash,
+                              std::string_view derHash)
+{
+    if (pem.empty()) return false;
+    const std::string_view text(reinterpret_cast<const char*>(pem.data()), pem.size());
+    if (!singleCertificatePem(text) || !exactPemSha256(pem, pemHash) || !validSha256(derHash)) return false;
+    constexpr std::string_view begin = "-----BEGIN CERTIFICATE-----", end = "-----END CERTIFICATE-----";
+    const auto suffix = text.find(end);
+    std::string base64; base64.reserve(suffix - begin.size());
+    for (char ch : text.substr(begin.size(), suffix - begin.size()))
+        if (ch != '\r' && ch != '\n') base64.push_back(ch);
+    if (base64.empty() || base64.size() % 4) return false;
+    const auto padding = base64.find('=');
+    if (padding != std::string::npos &&
+        (base64.size() - padding > 2 || base64.find_first_not_of('=', padding) != std::string::npos)) return false;
+    std::vector<uint8_t> der(base64.size());
+    const int count = av_base64_decode(der.data(), base64.c_str(), int(der.size()));
+    if (count <= 0) return false;
+    der.resize(size_t(count));
+    // 绑定同一批准的 PEM 原字节与其中的证书 DER；握手仍独立核对实际收到的 leaf DER。
+    return exactPemSha256(der, derHash);
+}
+
+inline bool verifiedCertificateFile(const std::string& path, const std::string& hash, const std::string& derHash)
 {
     if (!validPemPath(path, hash)) return false;
     // 仅 app-owned 内容寻址目录；不跟随符号链接、允许的文件大小有界、禁止其它用户写入。
@@ -96,7 +120,6 @@ inline bool verifiedCertificateFile(const std::string& path, const std::string& 
     const bool unchanged = remainder == 0 && fstat(fd, &after) == 0 &&
         after.st_size == st.st_size && after.st_dev == st.st_dev && after.st_ino == st.st_ino;
     close(fd);
-    return unchanged && singleCertificatePem(std::string_view(reinterpret_cast<const char*>(pem.data()), pem.size())) &&
-           exactPemSha256(pem, hash);
+    return unchanged && matchesApprovedPem(pem, hash, derHash);
 }
 } // namespace vidall::network

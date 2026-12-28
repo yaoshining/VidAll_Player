@@ -102,9 +102,14 @@ inline bool validPeerName(std::string_view name)
     return labels != 0;
 }
 
+inline bool validSha256(std::string_view sha)
+{
+    return sha.size() == 64 && std::all_of(sha.begin(), sha.end(), lowerHex);
+}
+
 inline bool validPemPath(std::string_view path, std::string_view sha)
 {
-    if (sha.size() != 64 || !std::all_of(sha.begin(), sha.end(), lowerHex) || path.size() > 512) return false;
+    if (!validSha256(sha) || path.size() > 512) return false;
     constexpr std::string_view base = "/data/storage/el2/base/";
     if (path.substr(0, base.size()) != base) return false;
     auto rest = path.substr(base.size());
@@ -147,14 +152,15 @@ inline std::string quotedOption(std::string_view value)
 
 inline bool makeWebDavTrustOptions(const std::string& uri, const std::string& origin,
                                   const std::string& pemPath, const std::string& pemSha,
-                                  const std::string& peerName, const std::string& headers,
+                                  const std::string& derSha, const std::string& peerName, const std::string& headers,
                                   WebDavTrustOptions& out)
 {
     out = {};
-    if (origin.empty() && pemPath.empty() && pemSha.empty() && peerName.empty()) return true;
+    if (origin.empty() && pemPath.empty() && pemSha.empty() && derSha.empty() && peerName.empty()) return true;
     if (!directMatroskaHttps(uri, origin) || !validPemPath(pemPath, pemSha) ||
-        !validPeerName(peerName) || !validTrustedHeaders(headers)) return false;
-    const std::string nested = "verifyhost=" + peerName + ",max_redirects=0,protocol_whitelist=" +
+        !validSha256(derSha) || !validPeerName(peerName) || !validTrustedHeaders(headers)) return false;
+    const std::string nested = "verifyhost=" + peerName + ",vidall_peer_cert_sha256=" + derSha +
+                               ",max_redirects=0,protocol_whitelist=" +
                                quotedOption("https,tls,tcp") + ",http_proxy=";
     out.enabled = true;
     out.fileOptions = "tls-verify=yes,tls-ca-file=" + quotedOption(pemPath) + ",tls-cert-file=,tls-key-file=,cookies=no,cookies-file=,referrer=,http-proxy=" +

@@ -26,14 +26,14 @@ with tempfile.TemporaryDirectory(prefix="webdav-tls-") as tmp:
     with wave.open(str(audio),"wb") as f:
         f.setnchannels(1);f.setsampwidth(2);f.setframerate(48000);f.writeframes(bytes(960))
     events={"approved":0,"other":0}
-    target=""
+    redirect_target=""
     def make_server(name):
         class Handler(http.server.SimpleHTTPRequestHandler):
             def __init__(self,*a,**kw): super().__init__(*a,directory=str(root),**kw)
             def do_GET(self):
                 events[name]+=1
                 if self.path=="/redirect":
-                    self.send_response(302);self.send_header("Location",target+"/test.wav");self.end_headers();return
+                    self.send_response(302);self.send_header("Location",redirect_target+"/test.wav");self.end_headers();return
                 super().do_GET()
             def log_message(self,*a):pass
         server=http.server.ThreadingHTTPServer(("127.0.0.1",0),Handler)
@@ -44,6 +44,7 @@ with tempfile.TemporaryDirectory(prefix="webdav-tls-") as tmp:
         return server,"https://127.0.0.1:"+str(server.server_port)
     approved,source=make_server("approved")
     other,target=make_server("other")
+    redirect_target=source
     def check(label,expected,options,url):
         p=subprocess.run([str(ffprobe),"-v","error","-show_entries","format=duration","-of","csv=p=0",*options,url],
                          text=True,capture_output=True,timeout=15)
@@ -56,9 +57,11 @@ with tempfile.TemporaryDirectory(prefix="webdav-tls-") as tmp:
         check("trusted CA but IP hostname mismatch",False,ca,source+"/test.wav")
         check("approved CA and peer name",True,pinned,source+"/test.wav")
         check("same CN, different certificate rejected",False,pinned,target+"/test.wav")
-        before=events["other"]
-        check("redirect rejected before target request",False,pinned,source+"/redirect")
-        assert events["other"]==before
+        # 目标使用同一已信任证书，若重定向限制失效将真实成功；不能以错误证书掩盖限制缺陷。
+        check("trusted redirect target works directly",True,pinned,redirect_target+"/test.wav")
+        before=events["approved"]
+        check("same-origin redirect rejected before second request",False,pinned,source+"/redirect")
+        assert events["approved"]==before+1
         check("strict next load remains strict",False,["-tls_verify","1"],source+"/test.wav")
     finally:
         for server in (approved,other):server.shutdown();server.server_close()

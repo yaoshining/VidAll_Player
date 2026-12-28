@@ -18,10 +18,10 @@ using napi_value=void*;using napi_env=void*;using napi_callback_info=void*;
 constexpr int napi_ok=0;
 struct NativeResult {bool ok;uint64_t handle;const char*code;};
 std::vector<std::string> arguments;int calls=0;uint64_t seen=0;NativeResult result;
-std::string origin, pemPath, pemHash, peer;
+std::string origin, pemPath, pemHash, derHash, peer;
 struct NativeSession {
  NativeResult Load(const std::string&,const std::string&,const std::string&,const std::string&,uint64_t h,uint64_t generation=0,
- const std::string& o="",const std::string& p="",const std::string& sha="",const std::string& name=""){calls++;seen=generation;origin=o;pemPath=p;pemHash=sha;peer=name;return {true,h,"OK"};}
+ const std::string& o="",const std::string& p="",const std::string& sha="",const std::string& der="",const std::string& name=""){calls++;seen=generation;origin=o;pemPath=p;pemHash=sha;derHash=der;peer=name;return {true,h,"OK"};}
 };
 std::shared_ptr<NativeSession> FindSession(uint64_t,napi_env){static auto session=std::make_shared<NativeSession>();return session;}
 bool GetArguments(napi_env,napi_callback_info,size_t requested,napi_value*out,size_t&argc){argc=arguments.size();for(size_t i=0;i<argc&&i<requested;i++)out[i]=&arguments[i];return true;}
@@ -38,10 +38,10 @@ int main(){
   arguments={"17","file:///test","","","",value};assert(!Load(nullptr,nullptr));assert(calls==2);
  }
  arguments[5]="9007199254740991";assert(Load(nullptr,nullptr));assert(calls==3&&seen==9007199254740991ULL);
- assert(origin.empty()&&pemPath.empty()&&pemHash.empty()&&peer.empty());
- arguments={"17","https://192.168.1.2/a.mkv","","","","6","https://192.168.1.2","test.pem","digest","UGREEN"};
- assert(Load(nullptr,nullptr)&&calls==4&&seen==6&&origin=="https://192.168.1.2"&&pemPath=="test.pem"&&pemHash=="digest"&&peer=="UGREEN");
- arguments[9]="";assert(!Load(nullptr,nullptr)&&calls==4);arguments.pop_back();assert(!Load(nullptr,nullptr)&&calls==4);
+ assert(origin.empty()&&pemPath.empty()&&pemHash.empty()&&derHash.empty()&&peer.empty());
+ arguments={"17","https://192.168.1.2/a.mkv","","","","6","https://192.168.1.2","test.pem","digest","der","UGREEN"};
+ assert(Load(nullptr,nullptr)&&calls==4&&seen==6&&origin=="https://192.168.1.2"&&pemPath=="test.pem"&&pemHash=="digest"&&derHash=="der"&&peer=="UGREEN");
+ arguments[9]="";assert(!Load(nullptr,nullptr)&&calls==4);arguments[9]="der";arguments[10]="";assert(!Load(nullptr,nullptr)&&calls==4);arguments.pop_back();assert(!Load(nullptr,nullptr)&&calls==4);
 }
 '''.replace('/* ENTRY */',s[start:i])
 with tempfile.TemporaryDirectory() as d:

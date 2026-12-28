@@ -625,7 +625,8 @@ public:
                        const std::string& smbUsername, const std::string& smbPassword, std::uint64_t handle,
                        std::uint64_t loadGeneration = 0,
                        const std::string& trustOrigin = "", const std::string& certificatePemPath = "",
-                       const std::string& certificatePemSha256 = "", const std::string& peerName = "")
+                       const std::string& certificatePemSha256 = "", const std::string& certificateDerSha256 = "",
+                       const std::string& peerName = "")
     {
         if (const char* error = RuntimeAdmissionError()) return {false, handle, error};
         std::lock_guard<std::mutex> lock(lifecycleMutex_);
@@ -634,10 +635,10 @@ public:
         // 已批准证书只用于此直接媒体条目；拒绝不符合范围或未获确证的后端，不回退不安全 TLS。
         vidall::network::WebDavTrustOptions trust;
         if (!vidall::network::makeWebDavTrustOptions(uri, trustOrigin, certificatePemPath,
-                certificatePemSha256, peerName, headerFields, trust))
+                certificatePemSha256, certificateDerSha256, peerName, headerFields, trust))
             return {false, handle, "WEBDAV_TLS_TRUST_INVALID"};
         if (trust.enabled && (!smbUsername.empty() || !smbPassword.empty() ||
-                !vidall::network::verifiedCertificateFile(certificatePemPath, certificatePemSha256)))
+                !vidall::network::verifiedCertificateFile(certificatePemPath, certificatePemSha256, certificateDerSha256)))
             return {false, handle, "WEBDAV_TLS_TRUST_INVALID"};
         if (trust.enabled && !vidall::network::supportsVerifiedWebDavTls())
             return {false, handle, "WEBDAV_TLS_TRUST_UNAVAILABLE"};
@@ -672,6 +673,7 @@ public:
         const char* trustedCommand[] = {"loadfile", trustedUri.c_str(), "replace", "-1", trust.fileOptions.c_str(), nullptr};
         const char** command = trust.enabled ? trustedCommand : ordinaryCommand;
         completionWebDavTrust_ = trust.enabled;
+        const bool previousWebDavRestriction = webDavTrustRestricted_.load();
         // 新的普通加载必须确认自己的 FILE_LOADED 后才解除旧受限媒体的外部命令保护。
         if (trust.enabled) webDavTrustRestricted_ = true;
         using HostLoad = int (*)(mpv_handle*, std::uint64_t, std::uint64_t, const char**);
@@ -683,6 +685,7 @@ public:
         if (submitted < 0) {
             smb_.Revoke();
             completionEpoch_ = 0;
+            webDavTrustRestricted_ = previousWebDavRestriction;
             return {false, handle, "NATIVE_PLAYBACK_FAILED"};
         }
         diagnosticsStopped_ = false;
@@ -816,7 +819,15 @@ public:
         if (released_) return {false, handle, "RELEASED"};
         if (!rendererReady_) return {false, handle, "SURFACE_UNAVAILABLE"};
         if (uri.empty()) return {false, handle, "INPUT_INVALID"};
-        if (webDavTrustRestricted_.load()) return {false, handle, "WEBDAV_TLS_SOURCE_RESTRICTED"};
+        if (webDavTrustRestricted_.load()) {
+            std::lock_guard<std::mutex> mediaLock(completionMutex_);
+            // 普通切源尚未由匹配的 FILE_LOADED 确认时，外部命令尚不能提交给旧受限媒体。
+            if (webDavTrustRestricted_.load()) {
+                const bool pendingOrdinary = completionEpoch_ != 0 && completionEpoch_ == eventEpoch_.load() &&
+                                             !completionWebDavTrust_;
+                return {false, handle, pendingOrdinary ? "WEBDAV_TLS_SOURCE_PENDING" : "WEBDAV_TLS_SOURCE_RESTRICTED"};
+            }
+        }
         const char* command[] = {kind == "subtitle" ? "sub-add" : "audio-add", uri.c_str(), nullptr};
         return mpv_command_async(player_.get(), 0, command) >= 0
             ? NativeResult{true, handle, "OK"} : NativeResult{false, handle, "NATIVE_PLAYBACK_FAILED"};
@@ -2578,26 +2589,27 @@ napi_value DetachSurface(napi_env env, napi_callback_info info)
 
 napi_value Load(napi_env env, napi_callback_info info)
 {
-    napi_value args[10] = {nullptr};
+    napi_value args[11] = {nullptr};
     double requestedGeneration = 0; size_t argc = 0; std::uint64_t handle = 0;
     std::string uri; std::string headerFields; std::string smbUsername; std::string smbPassword;
-    std::string trustOrigin, certificatePemPath, certificatePemSha256, peerName;
-    if (!GetArguments(env, info, 10, args, argc) || (argc != 5 && argc != 6 && argc != 10) || !ReadHandle(env, args[0], handle) ||
+    std::string trustOrigin, certificatePemPath, certificatePemSha256, certificateDerSha256, peerName;
+    if (!GetArguments(env, info, 11, args, argc) || (argc != 5 && argc != 6 && argc != 11) || !ReadHandle(env, args[0], handle) ||
         !ReadString(env, args[1], uri) || !ReadString(env, args[2], headerFields) ||
         !ReadString(env, args[3], smbUsername) || !ReadString(env, args[4], smbPassword)) return nullptr;
     if (argc >= 6 && (napi_get_value_double(env, args[5], &requestedGeneration) != napi_ok ||
         !std::isfinite(requestedGeneration) || requestedGeneration < 1 || requestedGeneration > 9007199254740991.0 ||
         std::floor(requestedGeneration) != requestedGeneration)) return nullptr;
-    if (argc == 10 && (!ReadString(env, args[6], trustOrigin) || !ReadString(env, args[7], certificatePemPath) ||
-        !ReadString(env, args[8], certificatePemSha256) || !ReadString(env, args[9], peerName) ||
-        trustOrigin.empty() || certificatePemPath.empty() || certificatePemSha256.empty() || peerName.empty())) return nullptr;
+    if (argc == 11 && (!ReadString(env, args[6], trustOrigin) || !ReadString(env, args[7], certificatePemPath) ||
+        !ReadString(env, args[8], certificatePemSha256) || !ReadString(env, args[9], certificateDerSha256) ||
+        !ReadString(env, args[10], peerName) || trustOrigin.empty() || certificatePemPath.empty() ||
+        certificatePemSha256.empty() || certificateDerSha256.empty() || peerName.empty())) return nullptr;
     const auto loadGeneration = static_cast<std::uint64_t>(requestedGeneration);
 #if VIDALL_MPV_AVAILABLE
     return QueueNative(env, handle, [=]() mutable -> NativeResult {
     std::shared_ptr<NativeSession> session = FindSession(handle, env);
     if (session != nullptr) {
         NativeResult result = session->Load(uri, headerFields, smbUsername, smbPassword, handle, loadGeneration,
-                                            trustOrigin, certificatePemPath, certificatePemSha256, peerName);
+                                            trustOrigin, certificatePemPath, certificatePemSha256, certificateDerSha256, peerName);
         smbUsername.assign(smbUsername.size(), '\0');
         smbPassword.assign(smbPassword.size(), '\0');
         return result;

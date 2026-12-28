@@ -55,6 +55,8 @@ export interface WebDavHttpsTrust {
   readonly origin: string;
   readonly certificatePemPath: string;
   readonly certificatePemSha256: string;
+  // 用户批准的证书 DER 原字节 SHA-256，实际 TLS peer leaf 必须精确匹配。
+  readonly certificateDerSha256: string;
   readonly peerName: string;
 }
 

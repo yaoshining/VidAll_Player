@@ -24,36 +24,16 @@ jobs:
           "$RUNNER_TEMP/webdav-trust"
           python3 -B native/tests/host-survival/load-entry.test.py
           python3 -B native/tests/completion-event.test.py
-      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          repository: FFmpeg/FFmpeg
-          ref: 74e4393595cf2b5857f0da925c4e0dd74ea306e5
-          path: .cache/webdav-ffmpeg9
-          persist-credentials: false
-      - name: 实际相同 FFmpeg 9.1 GnuTLS 后端
-        shell: bash
+          node-version: '22'
+      - name: 外挂轨道切源身份及等待回归（宿主）
+        run: python3 -B native/tests/webdav-https-external-ready.test.py
+      - name: 系统已有 FFmpeg 开发接口（不构建 producer）
         run: |
-          set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libgnutls28-dev pkg-config openssl
-          cd .cache/webdav-ffmpeg9
-          test "$(git rev-parse HEAD)" = 74e4393595cf2b5857f0da925c4e0dd74ea306e5
-          ./configure --prefix="$RUNNER_TEMP/ffmpeg9-webdav" --disable-everything --disable-programs --enable-ffprobe \
-            --disable-doc --disable-x86asm --disable-autodetect --enable-shared --disable-static \
-            --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample \
-            --enable-network --enable-gnutls --enable-protocol=file,http,https,tls,tcp \
-            --enable-demuxer=wav --enable-decoder=pcm_s16le
-          grep -Fx '#define CONFIG_GNUTLS 1' config.h
-          make -j2
-          make install
-      - name: 精确后端能力、证书摘要和 TLS 环回正反例
-        shell: bash
-        run: |
-          set -euo pipefail
-          prefix="$RUNNER_TEMP/ffmpeg9-webdav"
-          export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
-          export LD_LIBRARY_PATH="$prefix/lib"
+          sudo apt-get install -y --no-install-recommends libavformat-dev libavutil-dev pkg-config
           c++ -std=c++17 -Wall -Wextra -Werror -I native/runtime native/tests/webdav-https-trust-ffmpeg.test.cpp \
             $(pkg-config --cflags --libs libavformat libavutil) -o "$RUNNER_TEMP/webdav-trust-ffmpeg"
-          "$RUNNER_TEMP/webdav-trust-ffmpeg"
-          python3 -B native/tests/webdav-https-trust-loopback.test.py --ffprobe "$prefix/bin/ffprobe"
+          "$RUNNER_TEMP/webdav-trust-ffmpeg" --unpatched
+      # TLS 真正握手/重定向/leaf pin 测试由 ohos_ijkplayer 固定 FFmpeg9.1/GnuTLS 工作流执行。

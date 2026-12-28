@@ -199,7 +199,8 @@ export function validateMediaSource(source: MediaSource): void {
     if (source.kind !== 'https' || !source.uri.toLowerCase().endsWith('.mkv') ||
       source.uri.indexOf('?') >= 0 || source.uri.indexOf('#') >= 0 ||
       trust.origin.length === 0 || trust.certificatePemPath.length === 0 ||
-      !/^[a-f0-9]{64}$/.test(trust.certificatePemSha256) || trust.peerName.length === 0 ||
+      !/^[a-f0-9]{64}$/.test(trust.certificatePemSha256) ||
+      !/^[a-f0-9]{64}$/.test(trust.certificateDerSha256) || trust.peerName.length === 0 ||
       (source.externalAudio?.length ?? 0) > 0 || (source.externalSubtitles?.length ?? 0) > 0 ||
       source.proxyLeaseId !== undefined) {
       throw inputFailure('WEBDAV_TLS_TRUST_INVALID', '受信任 WebDAV HTTPS 播放仅支持直接 Matroska 文件，不接受外部媒体。');
