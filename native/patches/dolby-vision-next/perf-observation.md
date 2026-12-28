@@ -11,7 +11,7 @@
 测试创建播放器时传 `PlayerOptions.perfObservation: true`，仅在 mpv initialize 前设置候选专属 `vidall-perf-observation=yes`。生产默认 false；无新增逐帧日志、无画质/同步/帧率/解码/缓冲策略变更。实际 OHCodec 仅在显式标志下开启 `ohcodec_perf_observation`。日志按固定 128 次 checkpoint、reset/destroy 汇总；同 epoch 的累计值求差，不能把多个 reset 相加作 FPS。无媒体 URI、帧内容及文件路径。现有 P27 生命周期日志不在此改动中。
 
 * A：`OHCodec perf v1` 平台 input/output 与 enqueue/return、等待等计数；按实测字段解释。
-* B：`VIDALL_PERF_V1 stage=decoder-delivery` 真实 MP_FRAME_VIDEO 交付（hardware 区分 BL 硬解及软件 EL）；`vo-attempt` 实际 VO 调度（可能重复显示）；`vo-drop-before-draw` 是在 draw 前实际跳过；`vo-draw-call` 是 driver draw 调用，不代表有效渲染；`gpu-valid-submit` 是成功 render 且 swapchain submit 成功，PTS 是该 draw 当前帧，不能推断显示面板计数。
+* B：`VIDALL_PERF_V1 stage=decoder-avframe` 是成功 `avcodec_receive_frame` 返回、尚未进行 mp_image 转换；`VIDALL_PERF_V1 stage=decoder-delivery` 真实 MP_FRAME_VIDEO 交付（hardware 区分 BL 硬解及软件 EL）；`vo-attempt` 实际 VO 调度（可能重复显示）；`vo-drop-before-draw` 是在 draw 前实际跳过；`vo-draw-call` 是 driver draw 调用，不代表有效渲染；`gpu-valid-submit` 是成功 render 且 swapchain submit 成功，PTS 是该 draw 当前帧，不能推断显示面板计数。
 * count、valid_pts、adjacent_distinct、nonmonotonic 是累计观察；adjacent_distinct 只是相邻已知 PTS 的变化次数，不是全局去重；first/last_ns 为同进程 mp_time_ns 的相对时钟，不能与其他时钟域直接比较。pts_span_s 为最后与首个有效 PTS 差。有效 PTS 不单调或重排须单独解释。
 * map/render/submit/draw/flip 的 count/total/max_ns 为 CPU 墙钟调用区间，彼此可能重叠，不可简单相加；flip 包括 swap 等待，不是物理呈现。reshape GPU samples 为 libplacebo 回调实际计时样本，可能延迟/缓存复用，不是当前帧 GPU 延迟或每帧独立 GPU 计时。
 * 测试输入、同一候选和设备、会话及 reset epoch 必须对齐；不得公开用户文件名、路径、原始日志。默认关闭和开启分别跑三次，比较新增汇总观测开销；若结果改变，报告观测扰动而非性能改进。

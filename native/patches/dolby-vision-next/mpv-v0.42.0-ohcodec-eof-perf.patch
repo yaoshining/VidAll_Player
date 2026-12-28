@@ -45,7 +45,7 @@ diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
      bool intra_only;
      int framedrop_flags;
 +    bool perf_observation;
-+    struct mp_vidall_perf_frames perf_delivery;
++    struct mp_vidall_perf_frames perf_delivery, perf_avframe;
      int extra_hw_frames_hint; // VDCTRL_SET_EXTRA_HW_FRAMES
  
      bool hw_probing;
@@ -86,7 +86,7 @@ diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
          return true;
      }
  
-@@ -791,19 +806,35 @@
+@@ -791,19 +806,43 @@
          mp_ohcodec_retry_init(&ctx->retry_timer, wake_ohcodec_retry, vd);
      if (!ctx->retry_timer.initialized ||
          mp_ohcodec_retry_ready(&ctx->retry_timer) < 0 ||
@@ -107,6 +107,14 @@ diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
  }
  #endif
  
++static void vd_perf_summary_avframe(struct mp_filter *vd, const char *reason)
++{
++    vd_ffmpeg_ctx *ctx = vd->priv;
++    if (ctx->perf_observation && ctx->perf_avframe.count)
++        MP_INFO(vd, "VIDALL_PERF_V1 stage=decoder-avframe reason=%s hardware=%d " MP_VIDALL_PERF_FRAMES_FMT "\n",
++                reason, ctx->use_hwdec, MP_VIDALL_PERF_FRAMES_ARGS(ctx->perf_avframe));
++}
++
 +static void vd_perf_summary(struct mp_filter *vd, const char *reason)
 +{
 +    vd_ffmpeg_ctx *ctx = vd->priv;
@@ -124,29 +132,32 @@ diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
      struct vd_lavc_params *lavc_param = ctx->opts;
      struct mp_codec_params *c = ctx->codec;
  
-@@ -962,6 +993,12 @@
+@@ -962,6 +1001,14 @@
  #if HAVE_OHOS
      if (!configure_ohcodec_retry(vd, avctx))
          goto error;
 +    if (avctx->priv_data && av_opt_find(avctx->priv_data, "ohcodec_perf_observation", NULL, 0, 0)) {
 +        bool enabled = ctx->perf_observation && ctx->use_hwdec &&
 +                       ctx->hwdec.lavc_device == AV_HWDEVICE_TYPE_OHCODEC;
-+        if (av_opt_set_int(avctx->priv_data, "ohcodec_perf_observation", enabled, 0) < 0 && enabled)
++        if (av_opt_set_int(avctx->priv_data, "ohcodec_perf_observation", enabled, 0) < 0) {
++            if (!enabled) goto error; // default-off and generic override must fail closed
 +            MP_WARN(vd, "OHCodec performance observation unavailable\n");
++        }
 +    }
  #endif
  
      /* open it */
-@@ -1086,6 +1123,8 @@
+@@ -1086,6 +1133,9 @@
  static void reset_avctx_reason(struct mp_filter *vd, int reason)
  {
      vd_ffmpeg_ctx *ctx = vd->priv;
++    vd_perf_summary_avframe(vd, "reset");
 +    vd_perf_summary(vd, "reset");
-+    ctx->perf_delivery = (struct mp_vidall_perf_frames){0};
++    ctx->perf_delivery = ctx->perf_avframe = (struct mp_vidall_perf_frames){0};
  #if HAVE_OHOS
      mp_ohcodec_retry_cancel(&ctx->retry_timer);
      ctx->state.drain_accepted = false;
-@@ -1139,6 +1178,7 @@
+@@ -1139,6 +1189,7 @@
  #if HAVE_OHOS
      mp_ohcodec_retry_cancel(&ctx->retry_timer);
      ctx->async_ohcodec = false;
@@ -154,7 +165,20 @@ diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
      ctx->state.drain_accepted = false;
      ctx->state.send_retry_count = 0;
  #endif
-@@ -1670,6 +1710,11 @@
+@@ -1555,6 +1606,12 @@
+         return ret;
+     }
+ 
++    if (ctx->perf_observation) {
++        double pts = mp_pts_from_av(ctx->pic->pts, &ctx->codec_timebase);
++        mp_vidall_perf_frame(&ctx->perf_avframe, pts, pts != MP_NOPTS_VALUE, mp_time_ns());
++        if (mp_vidall_perf_checkpoint(ctx->perf_avframe.count))
++            vd_perf_summary_avframe(vd, "checkpoint");
++    }
+     mp_codec_info_from_av(avctx, ctx->codec);
+ 
+     // If something was decoded successfully, it must return a frame with valid
+@@ -1670,6 +1727,11 @@
          ctx->hw_probing = false;
      }
  
@@ -166,7 +190,7 @@ diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
      *out_frame = MAKE_FRAME(MP_FRAME_VIDEO, res);
      return 0;
  }
-@@ -1750,9 +1795,11 @@
+@@ -1750,9 +1812,11 @@
          }
          // Other pin activity must not turn the deferred retry into a tight
          // receive/send loop. The worker will wake this exact filter.

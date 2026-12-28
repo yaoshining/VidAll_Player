@@ -63,7 +63,7 @@ COOPERATIVE_MPV_MARKER = b"OHCodec asynchronous retry scheduler enabled"
 COOPERATIVE_SCOPE_DISABLED_MARKER = b"OHCodec cooperative retry disabled (no confirmed P7 BL/EL pair)"
 COOPERATIVE_MPV_MARKERS = (COOPERATIVE_MPV_MARKER, COOPERATIVE_SCOPE_DISABLED_MARKER,
                            b"OHCodec ordinary receive synchronous; cooperative EOF scheduler enabled",
-                           b"vidall-perf-observation", b"VIDALL_PERF_V1 stage=decoder-delivery",
+                           b"vidall-perf-observation", b"VIDALL_PERF_V1 stage=decoder-avframe", b"VIDALL_PERF_V1 stage=decoder-delivery",
                            b"VIDALL_PERF_V1 stage=vo-drop-before-draw", b"VIDALL_PERF_V1 stage=gpu-valid-submit")
 
 def check_cooperative_markers(codec_data, mpv_data):

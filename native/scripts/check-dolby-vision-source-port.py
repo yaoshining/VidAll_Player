@@ -169,6 +169,12 @@ def main():
             if ('{"vidall-perf-observation", OPT_BOOL(vidall_perf_observation)}' not in options or
                 ".vidall_perf_observation = true" in options):
                 raise ValueError("diagnostic option not default-off")
+            # Raw AVFrame and wrapper delivery must be independently observed.
+            if not (vd.index("int ret = avcodec_receive_frame(avctx, ctx->pic)") <
+                    vd.index("mp_vidall_perf_frame(&ctx->perf_avframe") <
+                    vd.index("struct mp_image *mpi = mp_image_from_av_frame(ctx->pic)") <
+                    vd.index("mp_vidall_perf_frame(&ctx->perf_delivery")):
+                raise ValueError("diagnostic decoder boundary moved")
             # Both marker labels must originate in the exact libplacebo shader source.
             colorspace = (libpl / "src/shaders/colorspace.c").read_text()
             for marker in ("vidall-dovi-reshape", "vidall-dovi-fel-nlq"):
