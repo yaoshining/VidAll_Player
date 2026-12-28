@@ -115,7 +115,7 @@ def expected_source_patches(lock):
     order = ("mpv", "libplacebo", "mpvLifecycle", "mpvVulkanCompat",
              "mpvHostRecovery", "mpvDVObservation", "libplaceboDVObservation",
              "mpvOHCodecRetry", "mpvOHCodecP7Scope", "mpvOHCodecEofPerf",
-             "libplaceboPerfSegments", "mpvPerfSegments")
+             "libplaceboPerfSegments", "mpvPerfSegments", "mpvMELUnusedELUpload")
     rows = []
     for key in order:
         path = lock["initialPorts"][key]
@@ -272,6 +272,7 @@ def main():
         "eofPerfGitBlob": blob_by_path[lock["initialPorts"]["mpvOHCodecEofPerf"]],
         "libplaceboPerfSegmentsGitBlob": blob_by_path[lock["initialPorts"]["libplaceboPerfSegments"]],
         "mpvPerfSegmentsGitBlob": blob_by_path[lock["initialPorts"]["mpvPerfSegments"]],
+        "mpvMELUnusedELUploadGitBlob": blob_by_path[lock["initialPorts"]["mpvMELUnusedELUpload"]],
         "telemetryMarkerPresenceVerified": [marker.decode("ascii") for marker in TELEMETRY_MARKERS],
         "cooperativeMarkerPresenceVerified": [marker.rstrip(b"\0").decode("ascii") for marker in COOPERATIVE_CODEC_MARKERS] + [marker.decode("ascii") for marker in COOPERATIVE_MPV_MARKERS],
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, indent=2))

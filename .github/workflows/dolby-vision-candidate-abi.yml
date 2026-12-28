@@ -1,10 +1,11 @@
 name: Dolby Vision 新八库独立消费预检
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/dolby-vision-next-player]
     paths:
       - 'native/config/dolby-vision-candidate-delivery.lock.json'
       - 'scripts/test/dolby-vision-candidate/**'
+      - 'native/scripts/verify-dv-combined-sdk.py'
   workflow_dispatch:
 permissions:
   contents: read
