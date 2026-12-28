@@ -291,8 +291,10 @@ def main():
             draw = gpu_next[gpu_next.index("static bool draw_frame("):gpu_next.index("static void dv_render_summary(")]
             if not (draw.index("mp_el_pool_bind(&p->el_pool") <
                     draw.index("fp->hw_output_frame_id = id") <
-                    draw.index("fp->hw_output_token = frame->hw_output_token") <
-                    draw.index("pl_queue_push(")):
+                    draw.index("fp->hw_output_token = mp_hw_output_queue_stamp(frame->hw_output_token,") <
+                    draw.index("pl_queue_push(") <
+                    draw.index("mp_hw_output_queued_current(fp->hw_output_token, frame->hw_output_token,") <
+                    draw.index("pl_render_image_mix(")):
                 raise ValueError("cumulative admission must preserve both independent texture pool and hardware epochs")
             if "mpvFELChromaInterleave" in patches or "mp_el_pack_uv16(" in gpu_next:
                 raise ValueError("unaccepted packed chroma experiment must not enter cumulative candidate")
