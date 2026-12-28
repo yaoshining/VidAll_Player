@@ -75,7 +75,9 @@ class Tests(unittest.TestCase):
     original.replace("playbackMode?: 'standard' | 'compatible'","playbackMode: 'standard' | 'compatible'"),
     original.replace('runtimeGeneration?: number','runtimeGeneration: number'),
     original.replace(', perfObservation?: boolean',''),
-    original.replace('perfObservation?: boolean','perfObservation: boolean')]
+    original.replace('perfObservation?: boolean','perfObservation: boolean'),
+    original.replace(", hdrPeakTiming?: 'same-frame' | 'delayed'",''),
+    original.replace('hdrPeakTiming?:','hdrPeakTiming:')]
   for mutated in mutations:
    self.assertNotEqual(mutated,original);types.write_text(mutated)
    r=subprocess.run(['bash',str(self.d/files[0])],capture_output=True,text=True)

@@ -14,6 +14,8 @@ export interface PlayerSurface {
 export interface PlayerOptions {
   // 仅诊断测试显式开启；默认 false，不修改渲染/同步策略或逐帧记录。
   perfObservation?: boolean;
+  // 默认同帧；显式 delayed 可滞后一个已处理帧，切场可能闪烁。
+  hdrPeakTiming?: 'same-frame' | 'delayed';
   // compatible 同时使用软件解码与软件渲染，优先于 hardwareDecoding。
   // standard 保持现有零拷贝选择；该选项不代表进程终局恢复已获准。
   playbackMode?: 'standard' | 'compatible';

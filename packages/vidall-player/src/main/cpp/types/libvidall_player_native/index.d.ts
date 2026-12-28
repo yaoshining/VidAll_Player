@@ -37,7 +37,7 @@ export interface NativeFrameData {
 export interface NativeSessionModule {
   configureRuntime(filesDir: string, deadlineMs: number, terminalPolicy?: 'controlled-app-exit' | 'preserve-host'): Promise<NativeSessionResult>;
   getRuntimeStatus(): string;
-  createSession(fontsDir?: string, hwdec?: string, toneMapping?: string, hdrComputePeak?: string, playbackMode?: 'standard' | 'compatible', runtimeGeneration?: number, perfObservation?: boolean): Promise<NativeSessionResult>;
+  createSession(fontsDir?: string, hwdec?: string, toneMapping?: string, hdrComputePeak?: string, playbackMode?: 'standard' | 'compatible', runtimeGeneration?: number, perfObservation?: boolean, hdrPeakTiming?: 'same-frame' | 'delayed'): Promise<NativeSessionResult>;
   releaseSession(handle: number): Promise<NativeSessionResult>;
   attachSurface(handle: number, surfaceId: string, generation: number, width: number, height: number): Promise<NativeSessionResult>;
   resizeSurface(handle: number, surfaceId: string, generation: number, width: number, height: number): Promise<NativeSessionResult>;

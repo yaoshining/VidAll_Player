@@ -315,9 +315,11 @@ public:
 
     bool Initialize(const std::string& fontsDir, const std::string& hwdec,
                     const std::string& toneMapping, const std::string& hdrComputePeak,
-                    const std::string& playbackMode = "standard", bool perfObservation = false)
+                    const std::string& playbackMode = "standard", bool perfObservation = false,
+                    const std::string& hdrPeakTiming = "same-frame")
     {
-        if (!player_ || (playbackMode != "standard" && playbackMode != "compatible")) return false;
+        if (!player_ || (playbackMode != "standard" && playbackMode != "compatible") ||
+            (hdrPeakTiming != "same-frame" && hdrPeakTiming != "delayed")) return false;
         if (mpv_stream_cb_add_ro(player_.get(), vidall::smb::Registry::kProtocol,
                                  &smb_, vidall::smb::Registry::Open) < 0) return false;
         const bool compatible = playbackMode == "compatible";
@@ -345,6 +347,13 @@ public:
             // 安全降级使用 libmpv render API；该路径先创建 SW context，再在 GLES 可用时升级。
             if (mpv_set_option_string(player_.get(), "vo", "libmpv") < 0) return false;
         }
+        // Fresh-session opt-in only; unchanged same-frame default. Never substitute
+        // disabled peak detection or a different renderer for this experiment.
+        if (hdrPeakTiming == "delayed" &&
+            (renderBackend_ != vidall::render::RenderBackend::Vulkan ||
+             hdrComputePeak == "no" ||
+             mpv_set_option_string(player_.get(), "allow-delayed-peak-detect", "yes") < 0))
+            return false;
         // HDR tone mapping（issue #66）：vo_gpu_next 也支持 tone-mapping/hdr-compute-peak。
         // 显式下发缺省 bt.2390 + auto，让 HDR10(PQ)/HLG/BT.2020/DV 内容确定性 tone map 到 SDR。
         mpv_set_option_string(player_.get(), "tone-mapping", toneMapping.empty() ? "bt.2390" : toneMapping.c_str());
@@ -2243,10 +2252,10 @@ napi_value GetRuntimeStatus(napi_env env, napi_callback_info)
 
 napi_value CreateSession(napi_env env, napi_callback_info info)
 {
-    napi_value args[7] = {nullptr}; size_t argc = 7;
+    napi_value args[8] = {nullptr}; size_t argc = 8;
     int64_t expectedGeneration = -1;
     bool perfObservation = false;
-    std::string fontsDir, hwdec, toneMapping, hdrComputePeak, playbackMode = "standard";
+    std::string fontsDir, hwdec, toneMapping, hdrComputePeak, playbackMode = "standard", hdrPeakTiming = "same-frame";
     if (napi_get_cb_info(env, info, &argc, args, nullptr, nullptr) == napi_ok) {
         if (argc >= 1) ReadString(env, args[0], fontsDir);
         if (argc >= 2) ReadString(env, args[1], hwdec);
@@ -2256,6 +2265,8 @@ napi_value CreateSession(napi_env env, napi_callback_info info)
         if (argc >= 6 && (napi_get_value_int64(env,args[5],&expectedGeneration) != napi_ok ||
                          expectedGeneration < 1 || expectedGeneration > 2)) return nullptr;
         if (argc >= 7 && napi_get_value_bool(env, args[6], &perfObservation) != napi_ok) return nullptr;
+        if (argc >= 8 && (!ReadString(env, args[7], hdrPeakTiming) ||
+                          (hdrPeakTiming != "same-frame" && hdrPeakTiming != "delayed"))) return nullptr;
     }
 #if VIDALL_MPV_AVAILABLE
     auto environment = vidall::runtime::EnvironmentLifetime::Current(env);
@@ -2296,7 +2307,7 @@ napi_value CreateSession(napi_env env, napi_callback_info info)
         std::lock_guard<std::mutex> lock(gSessionsMutex);
         if (creation->cancelled || !environment->IsOpen()) return {false,0,"RUNTIME_ENV_CLOSED"};
     }
-    if (!session->Initialize(fontsDir, hwdec, toneMapping, hdrComputePeak, playbackMode, perfObservation)) return NativeResult{false, 0, "NATIVE_PLAYBACK_FAILED"};
+    if (!session->Initialize(fontsDir, hwdec, toneMapping, hdrComputePeak, playbackMode, perfObservation, hdrPeakTiming)) return NativeResult{false, 0, "NATIVE_PLAYBACK_FAILED"};
     std::lock_guard<std::mutex> lock(gSessionsMutex);
     // 清理、超时撤销和发布共用同一把锁，不留下迟到的不可达 handle。
     if (creation->cancelled || !environment->IsOpen()) return NativeResult{false,0,"RUNTIME_ENV_CLOSED"};

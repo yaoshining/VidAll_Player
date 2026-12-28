@@ -226,6 +226,19 @@ def main():
             if not (peak.index("pl_clock_t perf_start") < peak.index("pl_buf_read(") <
                     peak.index("pl_vidall_perf_elapsed(&perf->peak_readback")):
                 raise ValueError("peak readback timing no longer surrounds actual read")
+            # Compile the actual candidate readback branch prefix (before smoothing)
+            # and native static metadata projection, with controlled I/O doubles.
+            prefix = peak[:peak.index("    if (ok && data.frame_wg_count[0] > 0)")]
+            (temp / "peak_timing.inc").write_text(prefix + "\n}\n")
+            native_color = (mpv / "video/out/ohos_common.c").read_text()
+            begin = native_color.index("static OH_NativeBuffer_StaticMetadata get_static_metadata(")
+            finish = native_color.index("\n}", begin) + 2
+            (temp / "peak_static_metadata.inc").write_text(native_color[begin:finish])
+            binary = temp / "peak-timing-test"
+            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-I" + str(temp), str(ROOT / "native/tests/hdr-peak-timing.test.c"),
+                "-o", str(binary)], check=True, timeout=60)
+            subprocess.run([str(binary)], check=True, timeout=5)
             pass_src = (libpl / "src/vulkan/gpu_pass.c").read_text()
             if ("perf->spirv_cache_hits++" not in pass_src or "perf->pipeline_cache_hits++" not in pass_src or
                 not (pass_src.index("pl_str spirv = pl_spirv_compile_glsl") <

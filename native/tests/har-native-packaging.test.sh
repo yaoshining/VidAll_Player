@@ -33,10 +33,12 @@ require_contains "$SOURCE" 'mpv_initialize'
 require_contains "$SOURCE" 'bool perfObservation = false'
 require_contains "$SOURCE" 'if (perfObservation && mpv_set_option_string(player_.get(), "vidall-perf-observation", "yes") < 0)'
 require_contains "$SOURCE" 'napi_get_value_bool(env, args[6], &perfObservation)'
+require_contains "$SOURCE" 'mpv_set_option_string(player_.get(), "allow-delayed-peak-detect", "yes") < 0'
+require_contains "$SOURCE" 'ReadString(env, args[7], hdrPeakTiming)'
 require_contains "$SOURCE" 'CreateSession'
 require_contains "$SOURCE" 'ReleaseSession'
 require_contains "$MANIFEST" '"name": "libvidall_player_native.so"'
-require_contains "$TYPES" "createSession(fontsDir?: string, hwdec?: string, toneMapping?: string, hdrComputePeak?: string, playbackMode?: 'standard' | 'compatible', runtimeGeneration?: number, perfObservation?: boolean): Promise<NativeSessionResult>;"
+require_contains "$TYPES" "createSession(fontsDir?: string, hwdec?: string, toneMapping?: string, hdrComputePeak?: string, playbackMode?: 'standard' | 'compatible', runtimeGeneration?: number, perfObservation?: boolean, hdrPeakTiming?: 'same-frame' | 'delayed'): Promise<NativeSessionResult>;"
 require_contains "$TYPES" 'releaseSession(handle: number): Promise<NativeSessionResult>;'
 require_contains "$BRIDGE" "from 'libvidall_player_native.so'"
 NATIVE_BRIDGE="$ROOT/packages/vidall-player/src/main/ets/native/nativeBridge.ets"

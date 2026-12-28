@@ -58,6 +58,19 @@ int main() {
  { Harness h;options.clear();assert(h.Initialize("","no","","","standard",false));assert(!options.count("vidall-perf-observation")); }
  { Harness h;options.clear();assert(h.Initialize("","no","","","standard",true));assert(options.at("vidall-perf-observation")=="yes"); }
  { Harness h;failOption="vidall-perf-observation";assert(!h.Initialize("","no","","","standard",true));failOption.clear(); }
+ { Harness h;options.clear();assert(h.Initialize("","no","","","standard",false,"same-frame"));assert(!options.count("allow-delayed-peak-detect")); }
+ { Harness h;assert(!h.Initialize("","no","","","standard",false,"invalid")); }
+ { Harness h;assert(!h.Initialize("","no","","","standard",false,"delayed")); }
+ gpu=true;options.clear();
+ { Harness h;assert(h.Initialize("","no","bt.2390","auto","standard",true,"delayed"));
+   assert(options.at("allow-delayed-peak-detect")=="yes"&&options.at("hdr-compute-peak")=="auto");
+   assert(options.at("tone-mapping")=="bt.2390"&&!options.count("framedrop")&&!options.count("video-sync")); }
+ { Harness h;options.clear();assert(h.Initialize("","no","bt.2390","auto","standard",true,"same-frame"));
+   assert(!options.count("allow-delayed-peak-detect")&&options.at("hdr-compute-peak")=="auto"); }
+ { Harness h;failOption="allow-delayed-peak-detect";assert(!h.Initialize("","no","","","standard",false,"delayed"));failOption.clear(); }
+ { Harness h;assert(!h.Initialize("","no","","no","standard",false,"delayed")); }
+ { Harness h;assert(!h.Initialize("","no","","","compatible",false,"delayed")); }
+ gpu=false;
  { Harness h;failOption="load-console";assert(!h.Initialize("","no","",""));failOption.clear(); }
  gpu=true;options.clear();
  { Harness h;assert(h.Initialize("","auto","","","compatible"));
