@@ -30,6 +30,7 @@ struct mp_filter {
 struct lavc_retry_ops {
     int (*hardware_pending)(struct mp_filter *);
     bool (*schedule)(struct mp_filter *);
+    bool eof_only;
 };
 static struct mp_filter *active;
 #define MP_ERR(f, ...) ((void)(f))
@@ -53,7 +54,8 @@ static int recv_frame(struct mp_filter *f, struct mp_frame *res) {f->recv_calls+
 static int send_pkt(struct mp_filter *f, struct demux_packet *pkt) {f->send_calls++;f->null_calls += pkt==NULL;return f->send_ret;}
 static int pending(struct mp_filter *f) {return f->status;}
 static bool schedule(struct mp_filter *f) {f->schedules++;return f->schedule_ok;}
-static const struct lavc_retry_ops ops = {pending,schedule};
+static const struct lavc_retry_ops ops = {pending,schedule,false};
+static const struct lavc_retry_ops eof_ops = {pending,schedule,true};
 
 #include "lavc_retry_extract.inc"
 static void test_wrapper(void)
@@ -110,6 +112,40 @@ static void test_wrapper(void)
     assert(f.failures==3 && f.read_calls==reads);
     puts("PASS actual lavc retry: hardware wait vs packet feed, exact unread, one NULL, downstream demand, real EOF, legacy and failures");
 }
+static void test_eof_only(void)
+{
+    struct demux_packet packet={11};
+    struct mp_pin input={.frame={MP_FRAME_PACKET,&packet}}, output={.need=true};
+    struct mp_filter f={.ppins={&input,&output}, .receive_ret=AVERROR(EAGAIN),
+                        .schedule_ok=true, .status=0, .send_ret=AVERROR(EAGAIN)};
+    struct lavc_state state={0};
+    active=&f;
+    lavc_process_retry(&f,&state,send_pkt,recv_frame,&eof_ops);
+    assert(f.wakes==1 && f.schedules==0 && input.frame.data==&packet);
+    f.send_ret=0;
+    lavc_process_retry(&f,&state,send_pkt,recv_frame,&eof_ops);
+    assert(f.send_calls==2 && f.pushes==1 && !input.frame.type);
+    input.frame=MP_EOF_FRAME;
+    f.send_ret=AVERROR(EAGAIN);
+    lavc_process_retry(&f,&state,send_pkt,recv_frame,&eof_ops);
+    assert(f.schedules==1 && !state.drain_accepted && input.frame.type==MP_FRAME_EOF);
+    f.send_ret=0;
+    lavc_process_retry(&f,&state,send_pkt,recv_frame,&eof_ops);
+    assert(state.drain_accepted && f.null_calls==2); // one rejected, one accepted
+    int reads=f.read_calls;
+    for(int i=0;i<3;i++){
+        f.status=1;
+        lavc_process_retry(&f,&state,send_pkt,recv_frame,&eof_ops);
+        assert(f.read_calls==reads && f.null_calls==2 && state.drain_accepted);
+    }
+    f.decoded=(struct mp_frame){MP_FRAME_VIDEO,&packet}; f.receive_ret=0;
+    lavc_process_retry(&f,&state,send_pkt,recv_frame,&eof_ops);
+    assert(output.frame.type==MP_FRAME_VIDEO && !output.need && state.drain_accepted);
+    output.need=true; f.decoded=(struct mp_frame){0}; f.receive_ret=AVERROR_EOF;
+    lavc_process_retry(&f,&state,send_pkt,recv_frame,&eof_ops);
+    assert(output.frame.type==MP_FRAME_EOF && !state.drain_accepted && f.null_calls==2);
+    puts("PASS exact EOF-only wrapper: ordinary send wake unchanged, rejected NULL retry, accepted NULL not repeated, final frame and real EOF");
+}
 static atomic_uint callbacks;
 static atomic_llong stamp;
 static int64_t monotonic_ns(void) {
@@ -151,4 +187,4 @@ static void test_timer(void)
     assert(!mp_ohcodec_retry_schedule(&r));
     puts("PASS actual one-shot retry worker: >=5ms, no recurring spin, cancel/rearm and joined destruction");
 }
-int main(void) {test_wrapper();test_timer();return 0;}
+int main(void) {test_wrapper();test_eof_only();test_timer();return 0;}

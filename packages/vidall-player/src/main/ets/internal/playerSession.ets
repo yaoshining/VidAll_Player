@@ -95,7 +95,7 @@ export class PlayerSession implements VidAllPlayer {
     this.runtimeGeneration = nativeBridge === undefined ? capturePlayerRuntimeGeneration(this.compatible) : 1;
     this.nativeBridge = nativeBridge ?? createNativePlayerBridge(
       options?.subtitleFontsDir, options?.hardwareDecoding,
-      options?.hdrToneMapping, options?.hdrComputePeak, options?.playbackMode, this.runtimeGeneration);
+      options?.hdrToneMapping, options?.hdrComputePeak, options?.playbackMode, this.runtimeGeneration, options?.perfObservation === true);
     this.nativeBridge.subscribe((event) => this.handleNativeBridgeEvent(event));
     if (options?.eventListener !== undefined) {
       this.stateMachine.subscribe(options.eventListener);

@@ -82,6 +82,7 @@
     "mpvDVObservation": "native/patches/dolby-vision-next/mpv-v0.42.0-dv-observation.patch",
     "libplaceboDVObservation": "native/patches/dolby-vision-next/libplacebo-v7.387.0-dv-observation.patch",
     "mpvOHCodecRetry": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-cooperative-retry.patch",
-    "mpvOHCodecP7Scope": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-p7-scope.patch"
+    "mpvOHCodecP7Scope": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-p7-scope.patch",
+    "mpvOHCodecEofPerf": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-eof-perf.patch"
   }
 }

@@ -114,7 +114,7 @@ class CombinedPreflight(unittest.TestCase):
             sdk.check_cooperative_markers(codec.replace(b"ohcodec_retry_pending\0",
                                           b"ohcodec_retry_pending_extra\0"), mpv)
 
-    def test_scope_patch_is_exact_and_ordered_even_with_updated_hashes(self):
+    def test_latest_eof_perf_patch_is_exact_and_ordered_even_with_updated_hashes(self):
         path = "evidence/combined-sources.lock.json"
         original = json.loads((self.root / path).read_text())
         for operation in ("missing", "wrong_blob", "wrong_size", "order"):

@@ -113,6 +113,7 @@ def main():
             apply(mpv, ROOT / patches["mpvDVObservation"])
             apply(mpv, ROOT / patches["mpvOHCodecRetry"])
             apply(mpv, ROOT / patches["mpvOHCodecP7Scope"])
+            apply(mpv, ROOT / patches["mpvOHCodecEofPerf"])
             apply(libpl, libpl_patch)
             apply(libpl, ROOT / patches["libplaceboDVObservation"])
             verify_external_yuv(mpv, libpl)
@@ -158,6 +159,16 @@ def main():
                 "-I" + str(temp), str(ROOT / "native/tests/ohcodec-p7-scope.test.c"),
                 "-o", str(binary)], check=True, timeout=60)
             subprocess.run([str(binary)], check=True, timeout=10)
+            binary = temp / "vidall-perf-observation"
+            subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                "-I" + str(mpv), str(ROOT / "native/tests/vidall-perf-observation.test.c"),
+                "-o", str(binary)], check=True, timeout=60)
+            subprocess.run([str(binary)], check=True, timeout=10)
+            # Explicit session flag default-off and typed creation gate; never set on a default session.
+            options = (mpv / "options/options.c").read_text()
+            if ('{"vidall-perf-observation", OPT_BOOL(vidall_perf_observation)}' not in options or
+                ".vidall_perf_observation = true" in options):
+                raise ValueError("diagnostic option not default-off")
             # Both marker labels must originate in the exact libplacebo shader source.
             colorspace = (libpl / "src/shaders/colorspace.c").read_text()
             for marker in ("vidall-dovi-reshape", "vidall-dovi-fel-nlq"):
@@ -179,6 +190,7 @@ def main():
         "hostPairDecisionAndDispatchSubmitEvidenceVerified": True,
         "hostCooperativeRetryWrapperAndMonotonicTimerVerified": True,
         "hostP7DependentScopeAndActualNegotiationVerified": True,
+        "hostEofOnlyRetryAndPerfAggregateVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))

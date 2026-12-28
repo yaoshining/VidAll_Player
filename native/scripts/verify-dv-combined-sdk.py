@@ -57,10 +57,14 @@ TELEMETRY_MARKERS = (b"DV_PAIR reason=", b"DV_RENDER reason=",
                      b"vidall-dovi-reshape", b"vidall-dovi-fel-nlq")
 
 COOPERATIVE_CODEC_MARKERS = (b"ohcodec_async_receive\0", b"ohcodec_retry_pending\0",
-                             b"OHCodec progress wait:", b"OHCodec progress flush:")
+                             b"OHCodec progress wait:", b"OHCodec progress flush:",
+                             b"ohcodec_async_eof\0", b"ohcodec_perf_observation\0", b"OHCodec perf v1")
 COOPERATIVE_MPV_MARKER = b"OHCodec asynchronous retry scheduler enabled"
 COOPERATIVE_SCOPE_DISABLED_MARKER = b"OHCodec cooperative retry disabled (no confirmed P7 BL/EL pair)"
-COOPERATIVE_MPV_MARKERS = (COOPERATIVE_MPV_MARKER, COOPERATIVE_SCOPE_DISABLED_MARKER)
+COOPERATIVE_MPV_MARKERS = (COOPERATIVE_MPV_MARKER, COOPERATIVE_SCOPE_DISABLED_MARKER,
+                           b"OHCodec ordinary receive synchronous; cooperative EOF scheduler enabled",
+                           b"vidall-perf-observation", b"VIDALL_PERF_V1 stage=decoder-delivery",
+                           b"VIDALL_PERF_V1 stage=vo-drop-before-draw", b"VIDALL_PERF_V1 stage=gpu-valid-submit")
 
 def check_cooperative_markers(codec_data, mpv_data):
     # NUL-delimited AVOption names plus concrete progress and scheduler strings.
@@ -102,7 +106,7 @@ def expected_source_patches(lock):
     # bytes in this exact B checkout, not simply the manifest's commit name.
     order = ("mpv", "libplacebo", "mpvLifecycle", "mpvVulkanCompat",
              "mpvHostRecovery", "mpvDVObservation", "libplaceboDVObservation",
-             "mpvOHCodecRetry", "mpvOHCodecP7Scope")
+             "mpvOHCodecRetry", "mpvOHCodecP7Scope", "mpvOHCodecEofPerf")
     rows = []
     for key in order:
         path = lock["initialPorts"][key]
@@ -251,7 +255,8 @@ def main():
     print(json.dumps({"combinedCandidateAbiVerified": True, "source": manifest["source"],
         "producerCommit": manifest["producerCommit"], "dependencies": deps,
         "sourcePatchInventoryVerified": True, "sourcePatchCount": len(expected_source_patches(lock)),
-        "p7ScopeGitBlob": expected_source_patches(lock)[-1]["gitBlob"],
+        "p7ScopeGitBlob": expected_source_patches(lock)[-2]["gitBlob"],
+        "eofPerfGitBlob": expected_source_patches(lock)[-1]["gitBlob"],
         "telemetryMarkerPresenceVerified": [marker.decode("ascii") for marker in TELEMETRY_MARKERS],
         "cooperativeMarkerPresenceVerified": [marker.rstrip(b"\0").decode("ascii") for marker in COOPERATIVE_CODEC_MARKERS] + [marker.decode("ascii") for marker in COOPERATIVE_MPV_MARKERS],
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, indent=2))

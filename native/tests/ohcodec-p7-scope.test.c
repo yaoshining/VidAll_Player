@@ -13,10 +13,10 @@ struct sh_stream {int type; bool dependent_track, absent; struct sh_stream_group
 #include "p7_scope_extract.inc"
 typedef struct {unsigned flags;} AVOption;
 typedef struct {void *priv_data;} AVCodecContext;
-struct mock_codec {bool async_found,pending_found,pending_readonly,set_zero_ok,set_one_ok;
-                   int option,sets;};
+struct mock_codec {bool async_found,eof_found,pending_found,pending_readonly,set_zero_ok,set_one_ok,eof_set_one_ok;
+                   int option,eof_option,sets;};
 struct mp_ohcodec_retry {bool initialized,init_ok;int ready;};
-typedef struct {bool use_hwdec,cooperative_p7_bl,async_ohcodec;
+typedef struct {bool use_hwdec,cooperative_p7_bl,async_ohcodec,async_ohcodec_eof_only;
                 struct {int lavc_device;} hwdec; struct mp_ohcodec_retry retry_timer;} vd_ffmpeg_ctx;
 struct mp_filter {void *priv;};
 #define MP_ERR(f,...) ((void)(f))
@@ -27,14 +27,20 @@ static const AVOption *av_opt_find(void *p,const char *name,const char *unit,int
     struct mock_codec *c=p;(void)unit;(void)flags;(void)search;
     if (!strcmp(name,"ohcodec_async_receive"))
         return c->async_found?&async_opt:NULL;
+    if (!strcmp(name,"ohcodec_async_eof")) return c->eof_found?&async_opt:NULL;
     assert(!strcmp(name,"ohcodec_retry_pending"));
     return c->pending_found?(c->pending_readonly?&readonly_opt:&writable_opt):NULL;
 }
 static int av_opt_set_int(void *p,const char *name,int64_t value,int flags)
 {
     struct mock_codec *c=p;(void)flags;
-    assert(!strcmp(name,"ohcodec_async_receive") && (value==0||value==1));
+    assert(value==0||value==1);
     c->sets++;
+    if (!strcmp(name,"ohcodec_async_eof")) {
+        if (!(value ? c->eof_set_one_ok : c->set_zero_ok)) return -1;
+        c->eof_option=value;return 0;
+    }
+    assert(!strcmp(name,"ohcodec_async_receive"));
     if (!(value ? c->set_one_ok : c->set_zero_ok)) return -1;
     c->option=value;return 0;
 }
@@ -46,8 +52,8 @@ static int mp_ohcodec_retry_ready(struct mp_ohcodec_retry *r) {return r->ready;}
 
 static struct mock_codec new_codec(void)
 {
-    return (struct mock_codec){.async_found=true,.pending_found=true,.pending_readonly=true,
-        .set_zero_ok=true,.set_one_ok=true,.option=1}; // user generic override to test forced0
+    return (struct mock_codec){.async_found=true,.eof_found=true,.pending_found=true,.pending_readonly=true,
+        .set_zero_ok=true,.set_one_ok=true,.eof_set_one_ok=true,.option=1,.eof_option=1}; // user generic override to test forced0
 }
 static vd_ffmpeg_ctx new_decoder(bool scope)
 {
@@ -60,7 +66,9 @@ static void legacy(struct sh_stream *s)
     vd_ffmpeg_ctx d=new_decoder(false);struct mp_filter f={&d};
     struct mock_codec c=new_codec();AVCodecContext a={&c};
     assert(configure_ohcodec_retry(&f,&a));
-    assert(c.option==0 && c.sets==1 && !d.async_ohcodec && !d.retry_timer.initialized);
+    assert(c.option==0 && c.eof_option==1 && c.sets==3 && d.async_ohcodec && d.async_ohcodec_eof_only && d.retry_timer.initialized);
+    c=new_codec(); d=new_decoder(false); c.eof_found=false;
+    assert(configure_ohcodec_retry(&f,&a) && c.option==0 && c.sets==1 && !d.async_ohcodec);
 }
 static void paired(struct sh_stream *s)
 {
@@ -68,7 +76,7 @@ static void paired(struct sh_stream *s)
     vd_ffmpeg_ctx d=new_decoder(true);struct mp_filter f={&d};
     struct mock_codec c=new_codec();AVCodecContext a={&c};
     assert(configure_ohcodec_retry(&f,&a));
-    assert(c.option==1 && c.sets==2 && d.async_ohcodec && d.retry_timer.initialized);
+    assert(c.option==1 && c.eof_option==1 && c.sets==4 && d.async_ohcodec && !d.async_ohcodec_eof_only && d.retry_timer.initialized);
 }
 int main(void)
 {
@@ -88,7 +96,11 @@ int main(void)
     el.type=STREAM_AUDIO;legacy(&bl);el.type=STREAM_VIDEO;
     vd_ffmpeg_ctx d=new_decoder(true);struct mp_filter f={&d};
     struct mock_codec c=new_codec();AVCodecContext a={&c};
-    c.async_found=false;assert(configure_ohcodec_retry(&f,&a) && !d.async_ohcodec && c.sets==0);
+    c.async_found=false;c.eof_found=false;assert(configure_ohcodec_retry(&f,&a) && !d.async_ohcodec && c.sets==0);
+    c=new_codec(); d=new_decoder(true); c.async_found=false;
+    assert(!configure_ohcodec_retry(&f,&a) && !d.async_ohcodec && c.eof_option==0);
+    c=new_codec(); d=new_decoder(true); c.eof_found=false;
+    assert(configure_ohcodec_retry(&f,&a) && d.async_ohcodec && !d.async_ohcodec_eof_only && c.option==1);
     c=new_codec();d=new_decoder(true);c.pending_found=false;
     assert(!configure_ohcodec_retry(&f,&a) && !d.async_ohcodec && c.option==0);
     c=new_codec();d=new_decoder(true);c.pending_readonly=false;
@@ -97,7 +109,9 @@ int main(void)
     assert(!configure_ohcodec_retry(&f,&a) && !d.async_ohcodec && c.option==0);
     c=new_codec();d=new_decoder(true);c.set_one_ok=false;
     assert(!configure_ohcodec_retry(&f,&a) && !d.async_ohcodec && c.option==0);
+    c=new_codec();d=new_decoder(false);c.eof_set_one_ok=false;
+    assert(!configure_ohcodec_retry(&f,&a) && !d.async_ohcodec && c.option==0 && c.eof_option==0);
     c=new_codec();d=new_decoder(true);d.use_hwdec=false;
-    assert(configure_ohcodec_retry(&f,&a) && c.option==0 && !d.async_ohcodec);
-    puts("PASS actual P7 dependent-base scope and AVOption negotiation: P5/P8/SDR/BL-only/EL legacy, P7 dual active, failures closed");
+    assert(configure_ohcodec_retry(&f,&a) && c.option==0 && c.eof_option==0 && !d.async_ohcodec);
+    puts("PASS exact OHCodec scope and AVOption negotiation: ordinary EOF-only, P7 all-through, old SDK fallback, nonhardware disabled, failures closed");
 }

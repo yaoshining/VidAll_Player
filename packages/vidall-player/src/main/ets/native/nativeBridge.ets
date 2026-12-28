@@ -358,12 +358,12 @@ export function resolveHdrComputePeak(mode: string | undefined): string {
 export function createNativePlayerBridge(subtitleFontsDir?: string, hardwareDecoding?: 'auto' | 'disabled',
   hdrToneMapping?: 'auto' | 'bt.2390' | 'mobius' | 'reinhard' | 'hable' | 'gamma' | 'linear' | 'clip',
   hdrComputePeak?: 'auto' | 'enabled' | 'disabled',
-  playbackMode: 'standard' | 'compatible' = 'standard', capturedGeneration?: number): NativePlayerBridge {
+  playbackMode: 'standard' | 'compatible' = 'standard', capturedGeneration?: number, perfObservation: boolean = false): NativePlayerBridge {
   const compatible = playbackMode === 'compatible';
   const generation = capturedGeneration ?? capturePlayerRuntimeGeneration(compatible);
   assertPlayerRuntimeReady(generation, compatible);
   if (playbackMode !== 'standard' && playbackMode !== 'compatible') throw new Error('INVALID_PLAYBACK_MODE');
   return new HarNativePlayerBridge(nativeSession.createSession(
     subtitleFontsDir ?? '', playbackMode === 'compatible' ? 'no' : resolveHardwareDecoding(hardwareDecoding),
-    resolveHdrToneMapping(hdrToneMapping), resolveHdrComputePeak(hdrComputePeak), playbackMode, generation), generation, compatible);
+    resolveHdrToneMapping(hdrToneMapping), resolveHdrComputePeak(hdrComputePeak), playbackMode, generation, perfObservation), generation, compatible);
 }
