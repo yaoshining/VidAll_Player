@@ -119,6 +119,7 @@ def main():
             apply(mpv, ROOT / patches["mpvFELUploadObservation"])
             old_vo = (mpv / "video/out/vo_gpu_next.c").read_text()
             apply(mpv, ROOT / patches["mpvFELTextureReuse"])
+            apply(mpv, ROOT / patches["mpvHardwareOutputObservation"])
             apply(libpl, libpl_patch)
             apply(libpl, ROOT / patches["libplaceboDVObservation"])
             apply(libpl, ROOT / patches["libplaceboPerfSegments"])
@@ -146,6 +147,10 @@ def main():
                 "-I" + str(temp), str(ROOT / "native/tests/mel-unused-el-upload.test.c"),
                 "-o", str(binary)], check=True, timeout=60)
             subprocess.run([str(binary)], check=True, timeout=5)
+            subprocess.run(["python3", str(ROOT / "native/tests/hw-output-observation.test.py"),
+                "--mpv", str(mpv)], check=True, timeout=60)
+            subprocess.run(["python3", str(ROOT / "native/tests/track-metadata.test.py")],
+                check=True, timeout=60)
             binary = temp / "dv-observation"
             subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                 "-I" + str(mpv), str(ROOT / "native/tests/dolby-vision-observation.test.c"),
@@ -284,6 +289,14 @@ def main():
                 check=True, timeout=60)
             subprocess.run([str(binary)], check=True, timeout=5)
             draw = gpu_next[gpu_next.index("static bool draw_frame("):gpu_next.index("static void dv_render_summary(")]
+            if not (draw.index("mp_el_pool_bind(&p->el_pool") <
+                    draw.index("fp->hw_output_frame_id = id") <
+                    draw.index("fp->hw_output_token = frame->hw_output_token") <
+                    draw.index("pl_queue_push(")):
+                raise ValueError("cumulative admission must preserve both independent texture pool and hardware epochs")
+            if "mpvFELChromaInterleave" in patches or "mp_el_pack_uv16(" in gpu_next:
+                raise ValueError("unaccepted packed chroma experiment must not enter cumulative candidate")
+
             if (draw.count("pl_vidall_perf_swap_scope(&p->perf_segments.lp)") != 1 or
                 draw.count("pl_vidall_perf_swap_scope(perf_previous)") != 2 or
                 draw.count("return VO_") != 2 or
@@ -403,6 +416,7 @@ def main():
         "hostMELUnusedELGuardVerified": True,
         "hostFELUploadObservationVerified": True,
         "hostFELTextureReuseOwnershipVerified": True,
+        "hostHardwareOutputObservationVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))

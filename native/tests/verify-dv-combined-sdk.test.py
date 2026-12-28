@@ -42,6 +42,7 @@ class CombinedPreflight(unittest.TestCase):
                           "patches": sdk.expected_source_patches(self.lock)}, "phase18": {"libdovi": {
                 "observedCommit": self.lock["sources"]["libdovi"]["commit"]}}}}))
         self.put(sdk.RECOVERY_HEADER, (ROOT / "native/mpv/host_recovery_api.h").read_text())
+        self.put(sdk.HW_OUTPUT_HEADER, (ROOT / "native/mpv/host_hw_output_api.h").read_text())
         self.put("evidence/empty.log", "")
         self.manifest = {
             "schemaVersion": 1, "id": self.lock["finalProducerPackageId"],
@@ -52,6 +53,9 @@ class CombinedPreflight(unittest.TestCase):
                 "headerSHA256": sdk.base.digest(self.root / sdk.RECOVERY_HEADER),
                 "historicalPublicGitBlob": sdk.HISTORICAL_PUBLIC_BLOB,
                 "historicalRequiredPublicCount": sdk.HISTORICAL_PUBLIC_COUNT},
+            "hardwareOutputObservation": {"abiVersion": 65536, "header": sdk.HW_OUTPUT_HEADER,
+                "headerSHA256": sdk.HW_OUTPUT_HEADER_SHA256, "headerGitBlob": sdk.HW_OUTPUT_HEADER_GIT_BLOB,
+                "recordBytes": 56, "exports": sorted(sdk.HW_OUTPUT_EXPORTS), "targetRuntimeVerified": False},
             "targetRuntimeVerified": False, "diagnosticInjection": False,
             "historicalToolchainIdentityProven": False,
             "completeSupplyChainCertification": False, "deviceAcceptanceStatus": "pending",

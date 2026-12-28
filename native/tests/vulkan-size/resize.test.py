@@ -9,6 +9,7 @@ end=source.index('        // 安全降级策略',start)
 method += '    void Bind() { uint64_t id=1;\n'+source[start:end]+'    }\n'
 harness = r'''
 #include <atomic>
+#include <cassert>
 #include <mutex>
 #include <condition_variable>
 #include <cstdint>
@@ -40,7 +41,14 @@ struct NativeResult{bool ok;std::uint64_t handle;const char* code;};
 class Session { public:
 const char* RuntimeAdmissionError(){return vidall::runtime::AdmissionError();}
 std::mutex lifecycleMutex_,rendererMutex_;bool released_=false,rendererReady_=true;
-std::uint64_t generation_=1;std::atomic<uint64_t> surfaceSessionHandle_{9};
+std::uint64_t generation_=1;std::atomic<uint64_t> surfaceSessionHandle_{9},eventEpoch_{3};
+bool hwObservationBound_=true;
+enum {MPV_HOST_HW_RESIZE=6,MPV_HOST_HW_DETACH=2};
+unsigned hwControls=0;
+bool ControlHardwareObservation(unsigned op,uint64_t handle,uint64_t load,uint64_t generation){
+ assert((op==MPV_HOST_HW_RESIZE || op==MPV_HOST_HW_DETACH) && handle==9 && load==3 && generation==generation_);
+ ++hwControls;return true;
+}
 vidall::render::RenderBackend renderBackend_=vidall::render::RenderBackend::Vulkan;
 void* window_=reinterpret_cast<void*>(1);std::unique_ptr<int> player_{new int(0)};
 std::atomic<int> width_{2800},height_{1684};

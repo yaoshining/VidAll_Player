@@ -32,6 +32,7 @@
 #include "mpv_smb_stream.h"
 #include <dlfcn.h>
 #include "../../../../../native/diagnostics/diagnostics.h"
+#include "../../../../../native/mpv/host_hw_output_api.h"
 #include <mpv/render.h>
 #include <mpv/render_gl.h>
 #include <native_window/external_window.h>
@@ -151,9 +152,9 @@ std::string EscapeJsonString(const std::string& s)
 
 // 将 mpv "track-list" 属性（MPV_FORMAT_NODE_ARRAY，元素为 MPV_FORMAT_NODE_MAP）编码为
 // JSON 字符串上报给 ArkTS 层。每条轨道记录包含扩展元数据字段（codec/profile/level/
-// bitrate/default/forced/demux-fps/demux-samplerate/demux-channels 等）。
+// bitrate/default/forced/ff-index/demux-channel-count/demux-channels 等）。
 // 记录间以 \x1e（record separator）分隔作为去重键，完整 JSON 数组作为消息体。
-// 只保留 audio/sub 类型（视频轨不参与 ArkTS 层音轨/字幕选择 UI）。
+// 保留 audio/sub/video 类型；ff-index 是源内 FFmpeg 流索引，不能用作 mpv aid/sid。
 std::string EncodeTrackList(const mpv_node* node)
 {
     if (node == nullptr || node->format != MPV_FORMAT_NODE_ARRAY || node->u.list == nullptr) return "";
@@ -167,6 +168,7 @@ std::string EncodeTrackList(const mpv_node* node)
         const mpv_node_list* map = entry.u.list;
         // 收集字段
         int64_t id = -1;
+        int64_t streamIndex = -1;
         std::string type;
         std::string lang;
         std::string title;
@@ -179,7 +181,9 @@ std::string EncodeTrackList(const mpv_node* node)
         int forced = 0;
         double demuxFps = 0;
         double demuxSamplerate = 0;
-        double demuxChannels = 0;
+        int64_t demuxChannelCount = 0;
+        int64_t legacyDemuxChannelCount = 0;
+        std::string demuxChannelLayout;
         int64_t demuxW = 0;
         int64_t demuxH = 0;
         for (int j = 0; j < map->num; ++j) {
@@ -188,6 +192,8 @@ std::string EncodeTrackList(const mpv_node* node)
             const mpv_node& value = map->values[j];
             if (key == "id" && value.format == MPV_FORMAT_INT64) {
                 id = value.u.int64;
+            } else if (key == "ff-index" && value.format == MPV_FORMAT_INT64) {
+                streamIndex = value.u.int64;
             } else if (key == "type" && value.format == MPV_FORMAT_STRING && value.u.string != nullptr) {
                 type = value.u.string;
             } else if (key == "lang" && value.format == MPV_FORMAT_STRING && value.u.string != nullptr) {
@@ -202,6 +208,8 @@ std::string EncodeTrackList(const mpv_node* node)
                 profile = value.u.string;
             } else if (key == "level" && value.format == MPV_FORMAT_DOUBLE) {
                 level = value.u.double_;
+            } else if (key == "demux-bitrate" && value.format == MPV_FORMAT_INT64) {
+                bitrate = static_cast<double>(value.u.int64);
             } else if (key == "demux-bitrate" && value.format == MPV_FORMAT_DOUBLE) {
                 bitrate = value.u.double_;
             } else if (key == "default" && value.format == MPV_FORMAT_FLAG) {
@@ -210,10 +218,19 @@ std::string EncodeTrackList(const mpv_node* node)
                 forced = value.u.flag;
             } else if (key == "demux-fps" && value.format == MPV_FORMAT_DOUBLE) {
                 demuxFps = value.u.double_;
+            } else if (key == "demux-samplerate" && value.format == MPV_FORMAT_INT64) {
+                demuxSamplerate = static_cast<double>(value.u.int64);
             } else if (key == "demux-samplerate" && value.format == MPV_FORMAT_DOUBLE) {
                 demuxSamplerate = value.u.double_;
+            } else if (key == "demux-channel-count" && value.format == MPV_FORMAT_INT64) {
+                if (value.u.int64 > 0 && value.u.int64 <= INT32_MAX) demuxChannelCount = value.u.int64;
+            } else if (key == "demux-channels" && value.format == MPV_FORMAT_STRING && value.u.string != nullptr) {
+                demuxChannelLayout = value.u.string;
             } else if (key == "demux-channels" && value.format == MPV_FORMAT_DOUBLE) {
-                demuxChannels = value.u.double_;
+                // Historical numeric payload only. Never infer a count from a layout string.
+                const double count = value.u.double_;
+                if (std::isfinite(count) && count > 0 && count <= INT32_MAX && std::floor(count) == count)
+                    legacyDemuxChannelCount = static_cast<int64_t>(count);
             } else if (key == "demux-w" && value.format == MPV_FORMAT_INT64) {
                 demuxW = value.u.int64;
             } else if (key == "demux-h" && value.format == MPV_FORMAT_INT64) {
@@ -235,13 +252,20 @@ std::string EncodeTrackList(const mpv_node* node)
             ",\"selected\":" + (selected ? "1" : "0") +
             ",\"default\":" + (defaultTrack ? "1" : "0") +
             ",\"forced\":" + (forced ? "1" : "0");
+        if (streamIndex >= 0 && streamIndex <= INT32_MAX) json += ",\"ff_index\":" + std::to_string(streamIndex);
         if (!codec.empty()) json += ",\"codec\":\"" + EscapeJsonString(codec) + "\"";
         if (!profile.empty()) json += ",\"profile\":\"" + EscapeJsonString(profile) + "\"";
         if (level > 0) json += ",\"level\":" + std::to_string(static_cast<int>(level));
         if (bitrate > 0) json += ",\"bitrate\":" + std::to_string(static_cast<int64_t>(bitrate));
         if (type == "audio") {
             if (demuxSamplerate > 0) json += ",\"demux_samplerate\":" + std::to_string(static_cast<int>(demuxSamplerate));
-            if (demuxChannels > 0) json += ",\"demux_channels\":" + std::to_string(static_cast<int>(demuxChannels));
+            const int64_t count = demuxChannelCount > 0 ? demuxChannelCount : legacyDemuxChannelCount;
+            if (count > 0) {
+                // Backward-compatible numeric alias, plus unambiguous explicit count.
+                json += ",\"demux_channels\":" + std::to_string(count);
+                json += ",\"demux_channel_count\":" + std::to_string(count);
+            }
+            if (!demuxChannelLayout.empty()) json += ",\"demux_channel_layout\":\"" + EscapeJsonString(demuxChannelLayout) + "\"";
         }
         if (type == "video" && demuxFps > 0) {
             json += ",\"demux_fps\":" + std::to_string(demuxFps);
@@ -302,6 +326,8 @@ public:
         std::uint64_t runtimeGeneration;
         bool compatible;
         std::shared_ptr<vidall::runtime::EnvironmentLifetime> environment;
+        std::shared_ptr<std::atomic<std::uint64_t>> hardwareFence;
+        std::uint64_t hardwareRevision = 0;
     };
     using CallbackMailbox = vidall::runtime::EventMailbox<Event>;
     using CallbackTicket = std::shared_ptr<CallbackMailbox>;
@@ -324,6 +350,7 @@ public:
                                  &smb_, vidall::smb::Registry::Open) < 0) return false;
         const bool compatible = playbackMode == "compatible";
         compatible_ = compatible;
+        hwPolicyDisabled_ = compatible || hwdec == "no";
         mpv_set_option_string(player_.get(), "terminal", "no");
         mpv_set_option_string(player_.get(), "config", "no");
         // Only explicit diagnostic sessions request the candidate-only option.
@@ -473,6 +500,10 @@ public:
         std::lock_guard<std::mutex> lock(lifecycleMutex_);
         if (const char* error = RuntimeAdmissionError()) return {false, handle, error};
         if (released_) return {false, handle, "RELEASED"};
+        if (hwObservationBound_ && generation_.load()) {
+            ControlHardwareObservation(MPV_HOST_HW_DETACH, handle, eventEpoch_.load(), generation_.load());
+            hwObservationBound_ = false;
+        }
         StopRendererLocked();
         surfaceSessionHandle_ = handle;
         surfaceId_ = surfaceId;
@@ -499,6 +530,16 @@ public:
         renderThread_ = std::thread(&NativeSession::RenderLoop, this);
         std::unique_lock<std::mutex> readyLock(rendererMutex_);
         rendererReadyCv_.wait_for(readyLock, std::chrono::seconds(3), [this] { return rendererReady_ || rendererFailed_; });
+        if (rendererReady_) {
+            std::uint64_t nativeSurfaceId = 0;
+            try {
+                if (std::all_of(surfaceId.begin(), surfaceId.end(), [](char c) { return c >= '0' && c <= '9'; }))
+                    nativeSurfaceId = std::stoull(surfaceId);
+            } catch (...) {}
+            hwObservationBound_ = ControlHardwareObservation(MPV_HOST_HW_ATTACH, handle,
+                eventEpoch_.load(), generation, nativeSurfaceId);
+            hwObservationEverBound_ = hwObservationEverBound_ || hwObservationBound_;
+        }
         return rendererReady_ ? NativeResult{true, handle, "OK"} : NativeResult{false, handle, rendererFailureCode_};
     }
 
@@ -509,6 +550,7 @@ public:
         if (const char* error = RuntimeAdmissionError()) return {false, handle, error};
         if (released_) return {false, handle, "RELEASED"};
         if (generation != generation_ || width <= 0 || height <= 0 || !rendererReady_) return {false, handle, "SURFACE_UNAVAILABLE"};
+        if (hwObservationBound_) ControlHardwareObservation(MPV_HOST_HW_RESIZE, handle, eventEpoch_.load(), generation);
         // Vulkan 的本地循环已返回，由 mpv core → VO 线程更新 swapchain。
         // 此处只持有 lifecycleMutex_，不持 rendererMutex_；Detach/Release 不能销毁窗口。
         if (renderBackend_ == vidall::render::RenderBackend::Vulkan) {
@@ -571,6 +613,8 @@ public:
         if (const char* error = RuntimeAdmissionError()) return {false, handle, error};
         if (released_) return {false, handle, "RELEASED"};
         if (generation != generation_) return {false, handle, "SURFACE_UNAVAILABLE"};
+        if (hwObservationBound_) ControlHardwareObservation(MPV_HOST_HW_DETACH, handle, eventEpoch_.load(), generation);
+        hwObservationBound_ = false;
         StopRendererLocked();
         generation_ = 0;
         return {true, handle, "OK"};
@@ -587,6 +631,8 @@ public:
         // 被排队拒绝的加载可形成空洞；显式代避免两端计数错位。
         const auto request = BeginCompletion(loadGeneration);
         if (!request) return {false, handle, "INPUT_INVALID"};
+        hwObservationMediaActive_ = false;
+        positionActive_ = false;
         if (!rendererReady_ || uri.empty()) {
             InvalidateCompletion();
             return {false, handle, uri.empty() ? "INPUT_INVALID" : "SURFACE_UNAVAILABLE"};
@@ -610,6 +656,8 @@ public:
         const char* command[] = {"loadfile", isSmb ? smbUri.c_str() : uri.c_str(), "replace", nullptr};
         using HostLoad = int (*)(mpv_handle*, std::uint64_t, std::uint64_t, const char**);
         static const auto hostLoad = reinterpret_cast<HostLoad>(vidall::runtime::ResolveMpvSymbol("mpv_host_loadfile_async"));
+        if (hwObservationBound_ && hostLoad)
+            ControlHardwareObservation(MPV_HOST_HW_LOAD, handle, request, generation_.load());
         const int submitted = hostLoad ? hostLoad(player_.get(), request, handle, command) :
             mpv_command_async(player_.get(), request, command);
         if (submitted < 0) {
@@ -618,6 +666,7 @@ public:
             return {false, handle, "NATIVE_PLAYBACK_FAILED"};
         }
         diagnosticsStopped_ = false;
+        hwObservationMediaActive_ = true;
         firstFrameSent_ = false;
         // 抑制旧文件残留 time-pos：在新文件 FILE_LOADED 之前不派发 position，
         // 避免旧媒体进度携带新 eventEpoch_ 误报到 ArkTS。
@@ -655,6 +704,7 @@ public:
         if (const char* error = RuntimeAdmissionError()) return {false, handle, error};
         if (released_) return {false, handle, "RELEASED"};
         if (!rendererReady_) return {false, handle, "SURFACE_UNAVAILABLE"};
+        if (hwObservationBound_) ControlHardwareObservation(MPV_HOST_HW_SEEK, handle, eventEpoch_.load(), generation_.load());
         const std::string secondsStr = std::to_string(seconds);
         const char* command[] = {"seek", secondsStr.c_str(), "relative", nullptr};
         return mpv_command_async(player_.get(), 0, command) >= 0
@@ -668,6 +718,7 @@ public:
         if (const char* error = RuntimeAdmissionError()) return {false, handle, error};
         if (released_) return {false, handle, "RELEASED"};
         if (!rendererReady_) return {false, handle, "SURFACE_UNAVAILABLE"};
+        if (hwObservationBound_) ControlHardwareObservation(MPV_HOST_HW_SEEK, handle, eventEpoch_.load(), generation_.load());
         const std::string percentStr = std::to_string(percent);
         const char* command[] = {"seek", percentStr.c_str(), "absolute-percent", nullptr};
         return mpv_command_async(player_.get(), 0, command) >= 0
@@ -695,6 +746,16 @@ public:
         if (released_) return {false, handle, "RELEASED"};
         if (!rendererReady_) return {false, handle, "SURFACE_UNAVAILABLE"};
         if (property.empty()) return {false, handle, "INPUT_INVALID"};
+        if (hwObservationBound_ && (property == "time-pos" || property == "playback-time" ||
+            property == "percent-pos" || property == "chapter" || property == "edition"))
+            ControlHardwareObservation(MPV_HOST_HW_SEEK, handle, eventEpoch_.load(), generation_.load());
+        if (property == "wid" || property == "vo" || property == "hwdec" || property == "vid") {
+            // A generic setter may bypass typed Surface/decoder policy. Do not
+            // claim old proof after a user changed those options.
+            hwObservationFaulted_ = true;
+            hwPolicyKnown_ = false;
+            hwEvidenceFence_->fetch_add(2);
+        }
         return mpv_set_property_string(player_.get(), property.c_str(), value.c_str()) >= 0
             ? NativeResult{true, handle, "OK"} : NativeResult{false, handle, "NATIVE_PLAYBACK_FAILED"};
     }
@@ -744,6 +805,8 @@ public:
         std::lock_guard<std::mutex> lock(lifecycleMutex_);
         if (const char* error = RuntimeAdmissionError()) return {false, handle, error};
         if (released_) return {false, handle, "RELEASED"};
+        hwObservationMediaActive_ = false;
+        if (hwObservationBound_) ControlHardwareObservation(MPV_HOST_HW_STOP, handle, eventEpoch_.load(), generation_.load());
         // 窗口分离后仍须停止已初始化的播放器，且撤销尚未交付的结束事件。
         smb_.Revoke();
         InvalidateCompletion();
@@ -855,6 +918,9 @@ public:
         std::lock_guard<std::mutex> lock(lifecycleMutex_);
         vidall::runtime::ParkIfTerminal(IsRecoverySession());
         if (released_) return;
+        hwObservationMediaActive_ = false;
+        if (hwObservationEverBound_) ControlHardwareObservation(MPV_HOST_HW_CLOSE,
+            surfaceSessionHandle_.load(), eventEpoch_.load(), generation_.load());
         smb_.Revoke();
         InvalidateCompletion();
         released_ = true;
@@ -912,6 +978,7 @@ private:
             if (vidall::runtime::SessionAdmissionError(event->runtimeGeneration, event->compatible)) continue;
             // 排队事件可能比 Session 活得更久；不解引用 TSFN context 或已销毁对象。
             if (!event->callbackOpen || !event->callbackOpen->load()) continue;
+            if (event->hardwareFence && event->hardwareFence->load() != event->hardwareRevision) continue;
             if (event->isolation && event->isolation->IsQuarantined() && event->type != "error") continue;
             napi_value payload = nullptr;
             napi_create_object(env, &payload);
@@ -937,11 +1004,13 @@ private:
     }
 
     // 调用方持 callbackMutex_；NAPI 只排一张唤醒票据，不等待 JS 消费者。
-    void QueueEventLocked(const std::string& type, const std::string& message, std::uint64_t epoch)
+    void QueueEventLocked(const std::string& type, const std::string& message, std::uint64_t epoch,
+                          std::uint64_t hardwareRevision = 0)
     {
         if (!callbackMailbox_ || eventDeliveryFailed_.load()) return;
         Event event{"", "", epoch, ++eventSequence_, generation_.load(), isolation_, callbackOpen_,
-            runtimeGeneration_, compatible_, environment_};
+            runtimeGeneration_, compatible_, environment_, hardwareRevision ? hwEvidenceFence_ : nullptr,
+            hardwareRevision};
         const auto result = callbackMailbox_->Push(std::move(event), type, message);
         if (result.failed) eventDeliveryFailed_.store(true);
         if (!result.wake) return;
@@ -954,7 +1023,7 @@ private:
         }
     }
 
-    void Dispatch(const std::string& type, const std::string& message)
+    void Dispatch(const std::string& type, const std::string& message, std::uint64_t hardwareRevision = 0)
     {
         std::lock_guard<std::mutex> lock(callbackMutex_);
         if ((isolation_ && isolation_->IsQuarantined() && type != "error") || released_ ||
@@ -964,7 +1033,7 @@ private:
                 type.c_str(), message.c_str(), released_.load(), eventTsfn_ == nullptr);
             return;
         }
-        QueueEventLocked(type, message, eventEpoch_.load());
+        QueueEventLocked(type, message, eventEpoch_.load(), hardwareRevision);
     }
 
     // 独立窄锁：Load/Stop/Release可持lifecycle锁进入；事件线程绝不反向取lifecycle锁。
@@ -1058,6 +1127,68 @@ private:
         QueueEventLocked("fileEnd", reason == MPV_END_FILE_REASON_EOF ? "completed" : "error", epoch);
     }
 
+    bool ControlHardwareObservation(std::uint32_t op, std::uint64_t session,
+                                    std::uint64_t load, std::uint64_t surface, std::uint64_t nativeSurfaceId = 0)
+    {
+        // Called only under lifecycleMutex_. Odd revision means control in
+        // progress; an event sampled before/during it cannot become new proof.
+        hwEvidenceFence_->fetch_add(1);
+        using Control = int (*)(mpv_handle*, std::uint32_t, std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t);
+        static const auto control = reinterpret_cast<Control>(
+            vidall::runtime::ResolveMpvSymbol("mpv_host_hw_output_control_v1"));
+        const bool ok = !hwObservationFaulted_.load() && control && player_ &&
+                        control(player_.get(), op, session, load, surface, nativeSurfaceId) >= 0;
+        if (!ok) hwObservationFaulted_ = true;
+        hwEvidenceFence_->fetch_add(1);
+        return ok;
+    }
+
+    struct HardwareEvidence {
+        std::string wire;
+        std::uint64_t revision = 0;
+    };
+
+    HardwareEvidence ReadHardwareEvidence(mpv_handle* player)
+    {
+        const auto revision = hwEvidenceFence_->load();
+        const auto epoch = eventEpoch_.load();
+        const auto surface = generation_.load();
+        const auto session = surfaceSessionHandle_.load();
+        HardwareEvidence result{"|hw1|unknown|0|0|0", revision};
+        if ((revision & 1) || !epoch || !surface || !session || !positionActive_.load() ||
+            !hwObservationMediaActive_.load() || released_.load())
+            return result;
+
+        auto encode = [&](const char* state, std::uint64_t observation) {
+            result.wire = "|hw1|" + std::string(state) + "|" + std::to_string(epoch) +
+                "|" + std::to_string(surface) + "|" + std::to_string(observation);
+        };
+        if (hwPolicyDisabled_.load() && hwPolicyKnown_.load()) {
+            encode("policy-disabled", 0);
+        } else if (!hwObservationFaulted_.load() &&
+                   renderBackend_ == vidall::render::RenderBackend::Vulkan) {
+            using Snapshot = int (*)(mpv_handle*, mpv_host_hw_output_record*);
+            static const auto snapshot = reinterpret_cast<Snapshot>(
+                vidall::runtime::ResolveMpvSymbol("mpv_host_hw_output_snapshot_v1"));
+            mpv_host_hw_output_record record{};
+            record.size = sizeof(record);
+            record.abi_version = MPV_HOST_HW_OUTPUT_ABI_VERSION;
+            if (snapshot && snapshot(player, &record) >= 0 &&
+                record.size == sizeof(record) && record.abi_version == MPV_HOST_HW_OUTPUT_ABI_VERSION &&
+                record.reserved == 0 && record.session_id == session && record.load_generation == epoch &&
+                record.surface_generation == surface && record.observation_epoch && record.submit_serial) {
+                if (record.state == MPV_HOST_HW_HARDWARE)
+                    encode("hardware", record.observation_epoch);
+                else if (record.state == MPV_HOST_HW_SOFTWARE)
+                    encode("software", record.observation_epoch);
+            }
+        }
+        if (revision != hwEvidenceFence_->load() || epoch != eventEpoch_.load() ||
+            surface != generation_.load() || !hwObservationMediaActive_.load() || !positionActive_.load())
+            result.wire = "|hw1|unknown|0|0|0";
+        return result;
+    }
+
     void EventLoop(mpv_handle* player)
     {
         // dwidth_/dheight_/pause 相关本地变量只在事件线程读写，无需原子操作。
@@ -1108,6 +1239,12 @@ private:
             msg += "|" + effectiveBackend;
             return msg;
         };
+        std::string lastHardwareWire;
+        auto DispatchVideoParams = [this, player, &BuildVideoParamsMessage, &lastHardwareWire]() {
+            const auto evidence = ReadHardwareEvidence(player);
+            lastHardwareWire = evidence.wire;
+            Dispatch("videoParams", BuildVideoParamsMessage() + evidence.wire, evidence.revision);
+        };
         // 构建完整的 audioParams 消息：samplerate|channels|channelCount|format
         auto BuildAudioParamsMessage = [this]() -> std::string {
             std::string msg = std::to_string(apSamplerate_);
@@ -1140,6 +1277,7 @@ private:
             Dispatch("position", msg);
         };
         int64_t activeEntry = -1;
+        auto nextHardwarePoll = std::chrono::steady_clock::time_point{};
         while (!stopEvents_) {
             mpv_event* event = mpv_wait_event(player, 0.1);
             if (event->event_id == MPV_EVENT_SHUTDOWN) break;
@@ -1151,6 +1289,8 @@ private:
                     // 独立记录先于实例回调；关闭中的旧会话也不能丢掉故障事实。
                     vidall::runtime::RecordSessionFault(fault.platformError, fault.stage, fault.sessionId, fault.loadGeneration);
                     isolation_->Quarantine();
+                    hwObservationMediaActive_ = false;
+                    hwEvidenceFence_->fetch_add(2);
                     OH_LOG_Print(LOG_APP, LOG_ERROR, LOG_DOMAIN, LOG_TAG,
                         "OHCodec isolated session=%{public}llu stage=%{public}s platform_error=%{public}s",
                         static_cast<unsigned long long>(surfaceSessionHandle_), msg->args[1], msg->args[2]);
@@ -1183,6 +1323,8 @@ private:
                 CompleteFile(end);
                 if (!end || end->playlist_entry_id != activeEntry) continue;
                 activeEntry = -1;
+                hwObservationMediaActive_ = false;
+                hwEvidenceFence_->fetch_add(2);
                 // 重置 video-params 缓存，避免跨文件残留旧属性
                 vpPixfmt_.clear(); vpHwPixfmt_.clear(); vpBitDepth_ = 0; vpPrimaries_.clear();
                 vpTransfer_.clear(); vpMatrix_.clear(); vpVideoRange_.clear();
@@ -1219,7 +1361,7 @@ private:
                         const int width = videoWidth_;
                         const int height = videoHeight_;
                         if (width > 0 && height > 0) {
-                            Dispatch("videoParams", BuildVideoParamsMessage());
+                            DispatchVideoParams();
                         }
                     }
                 }
@@ -1233,7 +1375,7 @@ private:
                         lastDispatchedWidth = width;
                         lastDispatchedHeight = height;
                         // 附带当前已知的 hwdec 状态和 video-params 扩展字段。
-                        Dispatch("videoParams", BuildVideoParamsMessage());
+                        DispatchVideoParams();
                     }
                 }
                 if (prop != nullptr && prop->format == MPV_FORMAT_FLAG && prop->data != nullptr &&
@@ -1254,7 +1396,7 @@ private:
                     if (vpFps_ != fps && fps > 0) {
                         vpFps_ = fps;
                         if (videoWidth_ > 0 && videoHeight_ > 0) {
-                            Dispatch("videoParams", BuildVideoParamsMessage());
+                            DispatchVideoParams();
                         }
                     }
                 }
@@ -1357,7 +1499,7 @@ private:
                         OH_LOG_Print(LOG_APP, LOG_INFO, LOG_DOMAIN, LOG_TAG,
                             "video-params diag: %{public}s", diag.c_str());
                         if (changed && videoWidth_ > 0 && videoHeight_ > 0) {
-                            Dispatch("videoParams", BuildVideoParamsMessage());
+                            DispatchVideoParams();
                         }
                     }
                 }
@@ -1398,7 +1540,7 @@ private:
                         const double threshold = vpBitrate_ > 0 ? vpBitrate_ * 0.05 : 1.0;
                         if (std::abs(br - vpBitrate_) > threshold) {
                             vpBitrate_ = br;
-                            Dispatch("videoParams", BuildVideoParamsMessage());
+                            DispatchVideoParams();
                         }
                     }
                 }
@@ -1437,6 +1579,13 @@ private:
                         Dispatch("subtitleText", text);
                     }
                 }
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= nextHardwarePoll) {
+                nextHardwarePoll = now + std::chrono::milliseconds(100);
+                const auto evidence = ReadHardwareEvidence(player);
+                if (evidence.wire != lastHardwareWire && videoWidth_ > 0 && videoHeight_ > 0)
+                    DispatchVideoParams();
             }
         }
     }
@@ -1994,6 +2143,11 @@ private:
     OHNativeWindow* window_ = nullptr;
     mpv_render_context* renderer_ = nullptr;
     std::atomic<bool> isSwRenderer_{false}; // true = SW 软件渲染（模拟器/无GL/升级失败），false = GL 渲染（真机）；事件线程读取需原子
+    std::shared_ptr<std::atomic<std::uint64_t>> hwEvidenceFence_ =
+        std::make_shared<std::atomic<std::uint64_t>>(2);
+    bool hwObservationBound_ = false, hwObservationEverBound_ = false; // lifecycleMutex_
+    std::atomic<bool> hwObservationFaulted_{false}, hwObservationMediaActive_{false};
+    std::atomic<bool> hwPolicyDisabled_{false}, hwPolicyKnown_{true};
     std::atomic<bool> hardwareDecodingRequested_{false}; // ArkTS 层是否请求了硬件解码
     // PixelMap fallback（模拟器 SW 渲染路径，NativeWindow 不可用时将帧数据暴露给 ArkTS）
     std::mutex frameMutex_;

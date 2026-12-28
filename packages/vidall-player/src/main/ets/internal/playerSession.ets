@@ -22,6 +22,7 @@ import { ProxyLeaseRecord, ProxyLeaseRegistry } from './proxyLeaseRegistry';
 import { redactError } from './redaction';
 import { SessionStateMachine } from './stateMachine';
 import { parseDolbyVisionObservation } from './dolbyVisionObservation';
+import { parseHardwareOutputObservation, stripHardwareOutputSuffix } from './hardwareOutputObservation';
 import { createNativePlayerBridge, NativeBridgeEvent, NativePlayerBridge } from '../native/nativeBridge';
 
 export class PlayerSession implements VidAllPlayer {
@@ -481,8 +482,8 @@ export class PlayerSession implements VidAllPlayer {
       // message 编码格式（渐进扩展）：
       // 旧格式："宽x高" 或 "宽x高|hwdec值"
       // 新格式："宽x高|hwdec|pixfmt|bitDepth|primaries|transfer|matrix|videoRange|fps|rotation|aspectRatio|interlaced|colorLevels|bitrate|renderBackend"
-      // hwdec 段可选：来自 mpv "hwdec-current" 属性，在原生层合并进 videoParams 事件。
-      // 映射：ohcodec → active；空串/软件解码器 → fallback；no → unavailable。
+      // hwdec-current 仅解码器选择信息，不是实际硬件输出证明。
+      // hw1 后缀必须匹配当前 load/Surface，旧协议或未知保持 unknown。
       // issue #77：原生层已在末尾追加 renderBackend（vulkan/opengles/software/unavailable，
       // 供 App 端做 DV 渲染能力提示）。SDK 公开的 VideoParams 已暴露该字段（索引 14），
       // 消费方可直接从 params.renderBackend 读取，无需再解析原始 message。
@@ -495,18 +496,8 @@ export class PlayerSession implements VidAllPlayer {
           const height = Number(dimParts[1]);
           if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
             const params: VideoParams = { width, height };
-            // hwdec（索引1）
-            if (pipeParts.length > 1) {
-              const hwdec = pipeParts[1];
-              if (hwdec === 'no') {
-                params.hardwareDecoding = 'unavailable';
-              } else if (hwdec === '') {
-                params.hardwareDecoding = 'fallback';
-              } else {
-                // ohcodec 或其他硬件解码器名 → active
-                params.hardwareDecoding = 'active';
-              }
-            }
+            const hw = parseHardwareOutputObservation(pipeParts, event.eventEpoch, event.surfaceGeneration);
+            if (hw !== undefined) params.hardwareDecoding = hw;
             // 扩展色彩与格式元数据（索引2-11）
             if (pipeParts.length > 2 && pipeParts[2].length > 0) {
               params.pixelFormat = pipeParts[2];
@@ -564,7 +555,7 @@ export class PlayerSession implements VidAllPlayer {
               }
             }
             // v1 DV 快照仅在生产端提供明确协议并通过同一 eventEpoch / Surface fence 时附加。
-            const dv = parseDolbyVisionObservation(pipeParts, params.renderBackend);
+            const dv = parseDolbyVisionObservation(stripHardwareOutputSuffix(pipeParts), params.renderBackend);
             if (dv !== undefined) params.dolbyVision = dv;
             this.stateMachine.emit({ type: 'videoParams', sequence: event.sequence,
               surfaceGeneration: event.surfaceGeneration, params });
@@ -956,6 +947,11 @@ export class PlayerSession implements VidAllPlayer {
       if (title.length > 0) {
         track.title = title;
       }
+      // FFmpeg stream index is independent of the mpv selection id; 0 is valid.
+      const streamIndex = r['ff_index'] ?? r['ff-index'];
+      if (typeof streamIndex === 'number' && Number.isSafeInteger(streamIndex) && streamIndex >= 0) {
+        track.streamIndex = streamIndex;
+      }
       // 扩展元数据
       const codec = String(r['codec'] ?? '');
       if (codec.length > 0) {
@@ -987,9 +983,15 @@ export class PlayerSession implements VidAllPlayer {
         if (sampleRate !== undefined && sampleRate !== null && Number.isFinite(Number(sampleRate)) && Number(sampleRate) > 0) {
           track.sampleRate = Number(sampleRate);
         }
-        const channels = r['demux_channels'] ?? r['demux-channels'];
-        if (channels !== undefined && channels !== null && Number.isFinite(Number(channels)) && Number(channels) > 0) {
-          track.channels = Number(channels);
+        const legacyChannels = r['demux-channels'];
+        const channels = r['demux_channel_count'] ?? r['demux-channel-count'] ?? r['demux_channels'] ??
+          (typeof legacyChannels === 'number' ? legacyChannels : undefined);
+        if (typeof channels === 'number' && Number.isSafeInteger(channels) && channels > 0) {
+          track.channels = channels;
+        }
+        const layout = r['demux_channel_layout'] ?? r['demux-channel-layout'] ?? legacyChannels;
+        if (typeof layout === 'string' && layout.length > 0) {
+          track.channelLayout = layout;
         }
       }
       // 视频轨道特有（如果 type 包含 video）

@@ -2,19 +2,7 @@
   "schemaVersion": 1,
   "id": "004-normal-core-ffmpeg9-dovi",
   "producerRepository": "yaoshining/ohos_ijkplayer",
-  "producerCommit": "a20ced37c92f6299adcca264e2188a07cd9231c0",
-  "patchCommit": "93312bb4fa23c572faefa72eec9e4e6f8c4776cc",
-  "runId": 52281522435,
-  "jobId": 161682735488,
-  "artifactId": 18046350672,
-  "zipBytes": 29644853,
-  "zipSHA256": "70ef413fc55f356d63c6f08fc4cf175527acdd4f954f504bf4487b200b452c75",
-  "tarSHA256": "25c0af3ca1f7d364e3edec184de40cb3ae2f8cff35587077d63c46008db674d2",
-  "manifestSHA256": "81f0724444bf923315bb20fc85c3295a22325340b46760cd74f58a25df0906ec",
-  "libmpvSHA256": "8af557cb738f6a4842174e498f5eee039ad8006bf787e83d053b2d3e9cc0aa26",
+  "deliveryStatus": "pending-combined-producer",
   "formalArtifactAllowed": false,
-  "targetRuntimeVerified": false,
-  "libmpvBytes": 24414704,
-  "libavcodecSHA256": "5bb0e97e8cbff1a298e8fc9a79b159af91af894b56683c60ea0087e2b238a1ad",
-  "libavcodecBytes": 12612792
+  "targetRuntimeVerified": false
 }
