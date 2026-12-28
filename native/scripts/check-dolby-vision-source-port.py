@@ -115,11 +115,33 @@ def main():
             apply(mpv, ROOT / patches["mpvOHCodecP7Scope"])
             apply(mpv, ROOT / patches["mpvOHCodecEofPerf"])
             apply(mpv, ROOT / patches["mpvPerfSegments"])
+            apply(mpv, ROOT / patches["mpvMELUnusedELUpload"])
             apply(libpl, libpl_patch)
             apply(libpl, ROOT / patches["libplaceboDVObservation"])
             apply(libpl, ROOT / patches["libplaceboPerfSegments"])
             verify_external_yuv(mpv, libpl)
             host_compile(mpv, temp)
+            # Compile the actual guard, not a duplicate of its predicate. Confirm
+            # it gates only EL setup after effective BL frame representation.
+            vo_mel = (mpv / "video/out/vo_gpu_next.c").read_text()
+            begin = vo_mel.index("static bool map_enhancement_layer_for_render(")
+            finish = vo_mel.index("\n}", begin) + 2
+            (temp / "mel_upload_guard.inc").write_text(vo_mel[begin:finish])
+            map_begin = vo_mel.index("static bool map_frame(", finish)
+            map_end = vo_mel.index("static void unmap_frame(", map_begin)
+            map_source = vo_mel[map_begin:map_end]
+            if not (map_source.index(".repr = par.repr") <
+                    map_source.index("if (map_enhancement_layer_for_render(mpi, frame))") <
+                    map_source.index("upload_planes_sw(vo, gpu, el,")):
+                raise ValueError("MEL guard must precede actual EL upload after effective BL metadata")
+            lp_render = (libpl / "src/renderer.c").read_text()
+            if "image->repr.dovi->nlq_active" not in lp_render or "pass->img.repr.dovi->nlq_active" not in lp_render:
+                raise ValueError("LP actual EL acquire/sample predicate changed")
+            binary = temp / "mel-upload-guard"
+            subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                "-I" + str(temp), str(ROOT / "native/tests/mel-unused-el-upload.test.c"),
+                "-o", str(binary)], check=True, timeout=60)
+            subprocess.run([str(binary)], check=True, timeout=5)
             binary = temp / "dv-observation"
             subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                 "-I" + str(mpv), str(ROOT / "native/tests/dolby-vision-observation.test.c"),
@@ -317,6 +339,7 @@ def main():
         "hostEofOnlyRetryAndPerfAggregateVerified": True,
         "hostPerfSegmentsTLSAndSummaryVerified": True,
         "hostPerfPrivateSharedLinkVisibilityVerified": True,
+        "hostMELUnusedELGuardVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))
