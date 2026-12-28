@@ -56,6 +56,13 @@ class Tests(unittest.TestCase):
  def test_lock_duplicate_rejected(self):
   self.lock[-1]=dict(self.lock[0])
   with self.assertRaises(ValueError):self.verify()
+ def test_perf_observation_before_initialize(self):
+  text=(ROOT/'packages/vidall-player/src/main/cpp/napi_init.cpp').read_text()
+  begin=text.index('bool Initialize(')
+  invoke=text.index('if (perfObservation && mpv_set_option_string(player_.get(), "vidall-perf-observation", "yes") < 0)',begin)
+  assert invoke < text.index('mpv_initialize(',begin)
+  # Old six-argument callers and default create must not set the unknown option.
+  self.assertIn('bool perfObservation = false',text)
  def test_static_gate_and_sync_mutation(self):
   r=subprocess.run(['bash','native/tests/har-native-packaging.test.sh'],cwd=ROOT,capture_output=True,text=True);self.assertEqual(r.returncode,0,r.stdout+r.stderr)
   files=['native/tests/har-native-packaging.test.sh','packages/vidall-player/build-profile.json5','packages/vidall-player/src/main/cpp/CMakeLists.txt','packages/vidall-player/src/main/cpp/napi_init.cpp','packages/vidall-player/src/main/cpp/types/libvidall_player_native/index.d.ts','packages/vidall-player/src/main/cpp/types/libvidall_player_native/oh-package.json5','packages/vidall-player/src/main/ets/native/harNativePackagingProbe.ets','packages/vidall-player/src/main/ets/native/nativeBridge.ets','packages/vidall-player/Index.ets']
@@ -66,7 +73,9 @@ class Tests(unittest.TestCase):
   mutations=[original.replace('): Promise<NativeSessionResult>;','): NativeSessionResult;'),
     original.replace(", playbackMode?: 'standard' | 'compatible', runtimeGeneration?: number",''),
     original.replace("playbackMode?: 'standard' | 'compatible'","playbackMode: 'standard' | 'compatible'"),
-    original.replace('runtimeGeneration?: number','runtimeGeneration: number')]
+    original.replace('runtimeGeneration?: number','runtimeGeneration: number'),
+    original.replace(', perfObservation?: boolean',''),
+    original.replace('perfObservation?: boolean','perfObservation: boolean')]
   for mutated in mutations:
    self.assertNotEqual(mutated,original);types.write_text(mutated)
    r=subprocess.run(['bash',str(self.d/files[0])],capture_output=True,text=True)
