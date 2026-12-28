@@ -15,6 +15,7 @@ code=r'''
 #include <string>
 #include <vector>
 #include <cassert>
+#include <atomic>
 #define OH_LOG_Print(...) ((void)0)
 std::vector<vidall::runtime::FaultRecord> facts;
 namespace vidall::runtime {void RecordSessionFault(int error,unsigned stage,uint64_t session,uint64_t load){facts.push_back({0,session,load,error,stage,1});}}
@@ -23,6 +24,8 @@ class Session {
 public:
  std::shared_ptr<Isolation> isolation_=std::make_shared<Isolation>();
  bool closed=false;int callbacks=0;
+ std::atomic<bool> hwObservationMediaActive_{true};
+ std::shared_ptr<std::atomic<uint64_t>> hwEvidenceFence_=std::make_shared<std::atomic<uint64_t>>(2);
  void Dispatch(const std::string&,const std::string&){if(!closed)callbacks++;}
  void Handle(mpv_event*event){do { /* BRANCH */ } while(false);}
 };
@@ -32,8 +35,10 @@ int main(){
  Session closed;closed.closed=true;closed.Handle(&event);
  assert(closed.isolation_->isolated&&closed.callbacks==0&&facts.size()==1);
  assert(facts[0].sessionId==17&&facts[0].loadGeneration==4);
+ assert(!closed.hwObservationMediaActive_&&closed.hwEvidenceFence_->load()==4);
  Session open;message.num_args=3;open.Handle(&event);
  assert(open.isolation_->isolated&&open.callbacks==1&&facts.size()==2&&!facts[1].sessionId);
+ assert(!open.hwObservationMediaActive_&&open.hwEvidenceFence_->load()==4);
 }
 '''.replace('/* BRANCH */',branch)
 with tempfile.TemporaryDirectory() as d:

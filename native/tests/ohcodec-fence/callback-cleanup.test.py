@@ -88,6 +88,8 @@ using CallbackMailbox=vidall::runtime::EventMailbox<Event>;
 using CallbackTicket=std::shared_ptr<CallbackMailbox>;
 CallbackTicket callbackMailbox_;
 std::atomic<bool> eventDeliveryFailed_{false};
+std::atomic<bool> hwObservationMediaActive_{true};
+std::shared_ptr<std::atomic<uint64_t>> hwEvidenceFence_=std::make_shared<std::atomic<uint64_t>>(2);
 const char* RuntimeAdmissionError()const{return vidall::runtime::SessionAdmissionError(runtimeGeneration_,compatible_);}
 bool IsRecoverySession()const{return runtimeGeneration_>1&&compatible_;}
 uint64_t completionEpoch_=1;
@@ -164,6 +166,7 @@ int main(int argc,char**argv){
   mpv_event_client_message message{3,args};mpv_event event{MPV_EVENT_CLIENT_MESSAGE,&message};
   s.receive(&event);assert(s.isolation_->IsQuarantined()&&"关闭回调后仍须接收 owner 故障");
   assert(queue.empty()&&reported==1);
+  assert(!s.hwObservationMediaActive_&&s.hwEvidenceFence_->load()==4);
  }else if(mode=="replace"){
   NativeSession s;s.Dispatch("error","old");assert(s.SetEventCallback((void*)1,(void*)1,1).ok);
   s.Dispatch("state","new");drain();assert(calls==1&&objects==1);

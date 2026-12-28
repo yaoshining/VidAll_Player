@@ -6,6 +6,8 @@
 #include "../render/render_backend_policy.h"
 #include <mpv/ohcodec_terminal.h>
 #include <atomic>
+#include <cassert>
+#include "host_hw_output_api.h"
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -79,6 +81,14 @@ public:
  std::condition_variable renderCondition_;
  std::thread eventThread_,renderThread_;
  std::atomic<bool>stopEvents_{false};
+ std::atomic<bool> hwObservationMediaActive_{true};
+ bool hwObservationEverBound_=true;
+ std::atomic<uint64_t> surfaceSessionHandle_{1},eventEpoch_{2},generation_{3};
+ std::atomic<int> hwCloseCalls{0};
+ bool ControlHardwareObservation(uint32_t op,uint64_t session,uint64_t load,uint64_t surface){
+  assert(op==MPV_HOST_HW_CLOSE&&session==1&&load==2&&surface==3&&!hwObservationMediaActive_&&!released_);
+  ++hwCloseCalls;return true;
+ }
  bool mpvInitialized_=false;
  bool released_=false,stopRenderer_=false,rendererReady_=true;
  vidall::render::RenderBackend renderBackend_=vidall::render::RenderBackend::OpenGles;
@@ -117,7 +127,7 @@ int main(int argc,char**argv){
   while(!cleanupObserved)std::this_thread::sleep_for(std::chrono::milliseconds(1));
   terminalNow();held.unlock();cleanup.join();
  }else{
-  if(mode=="normal-explicit-release"){p->Release();if(p->completionEpoch_!=0||p->completionEntry_!=-1||!p->completionEnded_.empty()){event("FAIL completion invalidation");return 94;}}
+  if(mode=="normal-explicit-release"){p->Release();if(p->completionEpoch_!=0||p->completionEntry_!=-1||!p->completionEnded_.empty()||p->hwObservationMediaActive_||p->hwCloseCalls!=1){event("FAIL completion invalidation");return 94;}}
   p.reset();event("owner-delete");
  }
  if(mode.rfind("terminal-",0)==0){for(;;)std::this_thread::sleep_for(std::chrono::milliseconds(10));}
