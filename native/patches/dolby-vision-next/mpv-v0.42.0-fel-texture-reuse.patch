@@ -1,9 +1,9 @@
 diff --git a/common/vidall_el_texture_pool.h b/common/vidall_el_texture_pool.h
 new file mode 100644
-index 0000000..770348a
+index 0000000..c2ed532
 --- /dev/null
 +++ b/common/vidall_el_texture_pool.h
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,142 @@
 +/* VO-thread-owned cache of released software EL plane textures. No GPU waits,
 + * external resources, cross-VO ownership or retained frame/callback pointers.
 + * The libplacebo queue's own BL cache uses the same final-unmap + invalidate +
@@ -85,16 +85,22 @@ index 0000000..770348a
 +static inline bool mp_el_pool_put(struct mp_el_texture_pool *p, uint64_t epoch,
 +                                 int imgfmt, int plane, pl_tex *tex)
 +{
-+    if (!mp_el_pool_current(p, epoch) || !tex || plane < 0 || plane >= 4)
++    if (!tex || !*tex)
++        return false;
++    for (unsigned n = 0; n < MP_EL_POOL_SLOTS; n++) {
++        struct mp_el_pool_entry *e = &p->slots[n];
++        if (e->tex == *tex) {
++            // Defensive duplicate alias: preserve the one existing owner and
++            // prevent the caller's fallback destroy from freeing it twice.
++            *tex = NULL;
++            return false;
++        }
++    }
++    if (!mp_el_pool_current(p, epoch) || plane < 0 || plane >= 4)
 +        return false;
 +    uint64_t bytes = mp_el_pool_size(*tex);
 +    if (!bytes || p->count >= MP_EL_POOL_SLOTS || bytes > MP_EL_POOL_BYTES - p->bytes)
 +        return false;
-+    for (unsigned n = 0; n < MP_EL_POOL_SLOTS; n++) {
-+        struct mp_el_pool_entry *e = &p->slots[n];
-+        if (e->tex == *tex) // ownership violation must not duplicate a handle
-+            return false;
-+    }
 +    for (unsigned n = 0; n < MP_EL_POOL_SLOTS; n++) {
 +        struct mp_el_pool_entry *e = &p->slots[n];
 +        if (!e->tex) {

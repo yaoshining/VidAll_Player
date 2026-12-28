@@ -39,14 +39,15 @@ int main(void)
     assert(mp_el_pool_put(&p,e,10,0,&t) && !t);
     assert(p.count==2);
     pl_tex duplicate=&a;
-    assert(!mp_el_pool_put(&p,e,10,0,&duplicate) && duplicate==&a && p.count==2);
+    assert(!mp_el_pool_put(&p,e,10,0,&duplicate) && duplicate==NULL && p.count==2);
     assert(mp_el_pool_bind(&p,7,11)==e);
     assert(!mp_el_pool_bind(&p,7,10) && p.epoch==e);
     uint64_t fresh=mp_el_pool_bind(&p,7,12);
     assert(fresh!=e && !mp_el_pool_current(&p,e));
-    t=&a;
-    assert(!mp_el_pool_put(&p,e,10,0,&t)); // old final unmap cannot replenish
+    struct pl_tex_t stale=make_tex(1920,1080,&fmt16); t=&stale;
+    assert(!mp_el_pool_put(&p,e,10,0,&t) && t==&stale); // old final unmap cannot replenish
     purge(&p); // exact caller invalidation path
+    t=&a;
     assert(mp_el_pool_put(&p,fresh,10,0,&t));
     uint64_t before=p.epoch;
     assert(!mp_el_pool_bind(&p,0,12) && p.epoch!=before);
