@@ -42,7 +42,7 @@ def historical_public_exports():
 
 
 def check_private_perf_dynsym(symbols, library):
-    leaked = {sym.split("@")[0] for sym in symbols if sym.split("@")[0].startswith("pl_vidall_perf_")}
+    leaked = {sym.split("@")[0] for sym in symbols if sym.split("@")[0].startswith(("pl_vidall_perf_", "mp_el_"))}
     if leaked:
         raise ValueError("private libplacebo performance dynsym leaked: " + library + ": " + ", ".join(sorted(leaked)))
 
@@ -53,7 +53,7 @@ def check_public_exports(exports):
     missing = historical_public_exports() - names
     if missing:
         raise ValueError("historical public exports missing: " + ", ".join(sorted(missing)))
-    leaked = {name for name in names if name.startswith(("mp_host_", "mp_ohcodec_terminal_", "pl_vidall_perf_")) or
+    leaked = {name for name in names if name.startswith(("mp_host_", "mp_ohcodec_terminal_", "pl_vidall_perf_", "mp_el_")) or
               "handoff_test" in name}
     if leaked:
         raise ValueError("private implementation exports leaked: " + ", ".join(sorted(leaked)))
@@ -72,7 +72,9 @@ COOPERATIVE_MPV_MARKERS = (COOPERATIVE_MPV_MARKER, COOPERATIVE_SCOPE_DISABLED_MA
                            b"vidall-perf-observation", b"VIDALL_PERF_V1 stage=decoder-avframe", b"VIDALL_PERF_V1 stage=decoder-delivery",
                            b"VIDALL_PERF_V1 stage=vo-drop-before-draw", b"VIDALL_PERF_V1 stage=gpu-valid-submit",
                            b"VIDALL_PERF_V2 stage=vo-draw-segments", b"VIDALL_PERF_V2 stage=lp-vulkan",
-                           b"VIDALL_PERF_V2 stage=lp-cache", b"VIDALL_PERF_V2 stage=lp-gpu-samples")
+                           b"VIDALL_PERF_V2 stage=lp-cache", b"VIDALL_PERF_V2 stage=lp-gpu-samples",
+                           b"VIDALL_PERF_V3 stage=software-el-upload",
+                           b"scope=vo-lifetime", b"gpu_upload_completion=unavailable")
 
 def check_cooperative_markers(codec_data, mpv_data):
     # NUL-delimited AVOption names plus concrete progress and scheduler strings.
@@ -115,7 +117,7 @@ def expected_source_patches(lock):
     order = ("mpv", "libplacebo", "mpvLifecycle", "mpvVulkanCompat",
              "mpvHostRecovery", "mpvDVObservation", "libplaceboDVObservation",
              "mpvOHCodecRetry", "mpvOHCodecP7Scope", "mpvOHCodecEofPerf",
-             "libplaceboPerfSegments", "mpvPerfSegments", "mpvMELUnusedELUpload")
+             "libplaceboPerfSegments", "mpvPerfSegments", "mpvMELUnusedELUpload", "mpvFELUploadObservation")
     rows = []
     for key in order:
         path = lock["initialPorts"][key]
@@ -273,6 +275,7 @@ def main():
         "libplaceboPerfSegmentsGitBlob": blob_by_path[lock["initialPorts"]["libplaceboPerfSegments"]],
         "mpvPerfSegmentsGitBlob": blob_by_path[lock["initialPorts"]["mpvPerfSegments"]],
         "mpvMELUnusedELUploadGitBlob": blob_by_path[lock["initialPorts"]["mpvMELUnusedELUpload"]],
+        "mpvFELUploadObservationGitBlob": blob_by_path[lock["initialPorts"]["mpvFELUploadObservation"]],
         "telemetryMarkerPresenceVerified": [marker.decode("ascii") for marker in TELEMETRY_MARKERS],
         "cooperativeMarkerPresenceVerified": [marker.rstrip(b"\0").decode("ascii") for marker in COOPERATIVE_CODEC_MARKERS] + [marker.decode("ascii") for marker in COOPERATIVE_MPV_MARKERS],
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, indent=2))
