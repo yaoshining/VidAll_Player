@@ -2,7 +2,7 @@ name: Dolby Vision 源码补丁候选预检
 
 on:
   pull_request:
-    branches: [main, feat/dolby-vision-next-player]
+    branches: [main, feat/dolby-vision-next-player, feat/dolby-vision-mel-upload]
     paths:
       - 'native/config/dolby-vision-next.lock.json'
       - 'native/patches/dolby-vision-next/**'
@@ -14,6 +14,7 @@ on:
       - 'native/tests/vidall-perf-observation.test.c'
       - 'native/tests/vidall-perf-segments.test.c'
       - 'native/tests/mel-unused-el-upload.test.c'
+      - 'native/tests/fel-upload-observation.test.c'
       - 'native/tests/dolby-vision-vulkan-headers.test.c'
       - '.github/workflows/dolby-vision-source-preflight.yml'
   workflow_dispatch:

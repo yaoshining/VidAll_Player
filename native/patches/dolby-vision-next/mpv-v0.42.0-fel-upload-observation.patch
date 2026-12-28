@@ -1,0 +1,222 @@
+diff --git a/common/vidall_el_upload_observation.h b/common/vidall_el_upload_observation.h
+new file mode 100644
+index 0000000..27384bc
+--- /dev/null
++++ b/common/vidall_el_upload_observation.h
+@@ -0,0 +1,61 @@
++/* VO-thread-owned, opt-in software EL aggregates. No GPU wait or callback
++ * ownership changes: all intervals are CPU call wall time, logical/stride
++ * byte estimates are attempted source spans, handle observations are not
++ * driver allocations. No PTS/content/addresses escape. */
++#pragma once
++#include "common/vidall_perf_observation.h"
++struct mp_vidall_el_upload {
++    uint64_t skipped_known_unused, frames_attempted, frames_succeeded, frames_failed;
++    uint64_t planes_attempted, planes_succeeded, direct_buf, host_pointer, callback_requested;
++    uint64_t logical_bytes, stride_bytes;
++    uint64_t no_handle_before, existing_handle_before, new_handle_after;
++    uint64_t same_handle_after, changed_handle_after, no_handle_after, destroy_calls;
++    struct mp_vidall_perf_time frame_upload, plane_upload, existing_direct_wait, destroy_call;
++};
++static inline void mp_el_add(uint64_t *v, uint64_t n)
++{
++    *v = UINT64_MAX - *v < n ? UINT64_MAX : *v + n;
++}
++static inline uint64_t mp_el_mul(uint64_t a, uint64_t b)
++{
++    return b && a > UINT64_MAX / b ? UINT64_MAX : a * b;
++}
++static inline void mp_el_plane_begin(struct mp_vidall_el_upload *s, bool direct,
++                                     bool callback, uint64_t width, uint64_t height,
++                                     uint64_t pixel_stride, uint64_t row_stride,
++                                     uintptr_t before)
++{
++    if (!s) return;
++    mp_el_add(&s->planes_attempted, 1);
++    mp_el_add(direct ? &s->direct_buf : &s->host_pointer, 1);
++    if (callback) mp_el_add(&s->callback_requested, 1);
++    mp_el_add(&s->logical_bytes, mp_el_mul(mp_el_mul(width,height),pixel_stride));
++    mp_el_add(&s->stride_bytes, mp_el_mul(row_stride,height));
++    mp_el_add(before ? &s->existing_handle_before : &s->no_handle_before, 1);
++}
++static inline void mp_el_plane_end(struct mp_vidall_el_upload *s, bool ok,
++                                   uintptr_t before, uintptr_t after,
++                                   int64_t start, int64_t end)
++{
++    if (!s) return;
++    if (ok) mp_el_add(&s->planes_succeeded, 1);
++    if (!after) mp_el_add(&s->no_handle_after, 1);
++    else if (!before) mp_el_add(&s->new_handle_after, 1);
++    else if (before == after) mp_el_add(&s->same_handle_after, 1);
++    else mp_el_add(&s->changed_handle_after, 1);
++    mp_vidall_perf_duration(&s->plane_upload, start, end);
++}
++static inline void mp_el_frame_end(struct mp_vidall_el_upload *s, bool ok,
++                                   int64_t start, int64_t end)
++{
++    if (!s) return;
++    mp_el_add(&s->frames_attempted, 1);
++    mp_el_add(ok ? &s->frames_succeeded : &s->frames_failed, 1);
++    mp_vidall_perf_duration(&s->frame_upload, start, end);
++}
++static inline void mp_el_destroy(struct mp_vidall_el_upload *s, int64_t start, int64_t end)
++{
++    if (!s) return;
++    mp_el_add(&s->destroy_calls, 1);
++    mp_vidall_perf_duration(&s->destroy_call, start, end);
++}
+diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
+index 0dbcc9a..e63c80d 100644
+--- a/video/out/vo_gpu_next.c
++++ b/video/out/vo_gpu_next.c
+@@ -45,6 +45,7 @@
+ #include "filters/f_enhancement_pair_state.h"
+ #include "dv_draw_observation.h"
+ #include "common/vidall_perf_observation.h"
++#include "common/vidall_el_upload_observation.h"
+ #include "video/out/placebo/ra_pl.h"
+ #include "placebo/utils.h"
+ #include "gpu/context.h"
+@@ -144,6 +145,7 @@ struct priv {
+     struct mp_vidall_perf_frames perf_submit;
+     struct mp_vidall_perf_time perf_map, perf_render, perf_swap_submit, perf_reshape_gpu;
+     struct mp_vidall_perf_segments perf_segments;
++    struct mp_vidall_el_upload el_upload_perf; // VO-lifetime cumulative, includes final queue release
+     struct mpv_global *global;
+     struct stats_ctx *stats;
+     struct ra_ctx *ra_ctx;
+@@ -976,7 +978,8 @@ static bool use_ref_luma(const struct pl_color_space *csp, const struct pl_color
+ }
+ 
+ static bool upload_planes_sw(struct vo *vo, pl_gpu gpu, struct mp_image *mpi,
+-                             struct pl_frame *frame, pl_tex tex[4])
++                             struct pl_frame *frame, pl_tex tex[4],
++                             struct mp_vidall_el_upload *el_perf)
+ {
+     struct priv *p = vo->priv;
+     struct pl_plane_data data[4] = {0};
+@@ -1015,14 +1018,26 @@ static bool upload_planes_sw(struct vo *vo, pl_gpu gpu, struct mp_image *mpi,
+             data[n].priv = mp_image_new_ref(mpi);
+         }
+ 
+-        if (!pl_upload_plane(gpu, plane, &tex[n], &data[n])) {
++        uintptr_t before = el_perf ? (uintptr_t) tex[n] : 0;
++        if (el_perf)
++            mp_el_plane_begin(el_perf, data[n].buf != NULL, gpu->limits.callbacks,
++                data[n].width, data[n].height, data[n].pixel_stride, data[n].row_stride, before);
++        int64_t upload_start = el_perf ? mp_time_ns() : 0;
++        bool uploaded = pl_upload_plane(gpu, plane, &tex[n], &data[n]);
++        if (el_perf)
++            mp_el_plane_end(el_perf, uploaded, before, (uintptr_t) tex[n], upload_start, mp_time_ns());
++        if (!uploaded) {
+             talloc_free(data[n].priv);
+             return false;
+         }
+ 
+-        // Without async callback support, we have to poll...
+-        if (!gpu->limits.callbacks && data[n].buf)
++        // Without async callback support, we have to poll... existing path only.
++        if (!gpu->limits.callbacks && data[n].buf) {
++            int64_t wait_start = el_perf ? mp_time_ns() : 0;
+             while (pl_buf_poll(gpu, data[n].buf, UINT64_MAX));
++            if (el_perf)
++                mp_vidall_perf_duration(&el_perf->existing_direct_wait, wait_start, mp_time_ns());
++        }
+     }
+ 
+     return true;
+@@ -1108,7 +1123,7 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src
+ 
+         stats_time_start(p->stats, "swdec-upload");
+         timer_pool_start(p->sw_upload_timer);
+-        bool ok = upload_planes_sw(vo, gpu, mpi, frame, tex);
++        bool ok = upload_planes_sw(vo, gpu, mpi, frame, tex, NULL);
+         timer_pool_stop(p->sw_upload_timer);
+         stats_time_end(p->stats, "swdec-upload");
+         if (!ok) {
+@@ -1122,7 +1137,10 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src
+     // Update chroma location, must be done after initializing planes
+     pl_frame_set_chroma_location(frame, par.chroma_location);
+ 
+-    if (map_enhancement_layer_for_render(mpi, frame)) {
++    bool map_el = map_enhancement_layer_for_render(mpi, frame);
++    if (p->perf_observation && mpi->enhancement_layer && !map_el)
++        mp_el_add(&p->el_upload_perf.skipped_known_unused, 1);
++    if (map_el) {
+         struct mp_image *el = mpi->enhancement_layer;
+         fp->el_hwdec = ra_hwdec_get(&p->hwdec_ctx, el->imgfmt);
+ 
+@@ -1161,7 +1179,11 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src
+             fp->el_frame.release = hwdec_release_el;
+             setup_hwdec_plane_mapping(&fp->el_frame, &desc);
+         } else if (el_ok) {
+-            el_ok = upload_planes_sw(vo, gpu, el, &fp->el_frame, fp->el_tex);
++            struct mp_vidall_el_upload *el_perf = p->perf_observation ? &p->el_upload_perf : NULL;
++            int64_t start = el_perf ? mp_time_ns() : 0;
++            el_ok = upload_planes_sw(vo, gpu, el, &fp->el_frame, fp->el_tex, el_perf);
++            if (el_perf)
++                mp_el_frame_end(el_perf, el_ok, start, mp_time_ns());
+         }
+ 
+         if (el_ok) {
+@@ -1201,8 +1223,12 @@ static void unmap_frame(pl_gpu gpu, struct pl_frame *frame,
+             MP_TARRAY_APPEND(p, p->sub_tex, p->num_sub_tex, tex);
+     }
+     for (int i = 0; i < MP_ARRAY_SIZE(fp->el_tex); i++) {
+-        if (fp->el_tex[i])
++        if (fp->el_tex[i]) {
++            int64_t start = p->perf_observation ? mp_time_ns() : 0;
+             pl_tex_destroy(gpu, &fp->el_tex[i]);
++            if (p->perf_observation)
++                mp_el_destroy(&p->el_upload_perf, start, mp_time_ns());
++        }
+     }
+     slot_release_owner(p, &p->hwdec, mpi);
+     slot_release_owner(p, &p->el_hwdec, mpi);
+@@ -2004,6 +2030,30 @@ static void gpu_perf_segments_summary(struct vo *vo, const char *reason)
+             VIDALL_LP_TIME_ARGS(lp->gpu_reshape), VIDALL_LP_TIME_ARGS(lp->gpu_fel),
+             VIDALL_LP_TIME_ARGS(lp->gpu_peak));
+ }
++static void gpu_el_upload_summary(struct vo *vo, const char *reason)
++{
++    struct priv *p = vo->priv;
++    struct mp_vidall_el_upload *s = &p->el_upload_perf;
++    if (!p->perf_observation) return;
++    MP_INFO(vo, "VIDALL_PERF_V3 stage=software-el-upload reason=%s scope=vo-lifetime gpu_upload_completion=unavailable"
++            " skipped_known_unused=%"PRIu64" frames_attempted=%"PRIu64
++            " frames_succeeded=%"PRIu64" frames_failed=%"PRIu64
++            " planes_attempted=%"PRIu64" planes_succeeded=%"PRIu64
++            " direct_buf=%"PRIu64" host_pointer=%"PRIu64" callback_requested=%"PRIu64
++            " logical_bytes=%"PRIu64" stride_bytes=%"PRIu64
++            " no_handle_before=%"PRIu64" existing_handle_before=%"PRIu64
++            " new_handle_after=%"PRIu64" same_handle_after=%"PRIu64
++            " changed_handle_after=%"PRIu64" no_handle_after=%"PRIu64" destroy_calls=%"PRIu64
++            VIDALL_TIME_FMT("frame_upload") VIDALL_TIME_FMT("plane_upload")
++            VIDALL_TIME_FMT("existing_direct_wait") VIDALL_TIME_FMT("destroy_call") "\n",
++            reason, s->skipped_known_unused, s->frames_attempted, s->frames_succeeded, s->frames_failed,
++            s->planes_attempted, s->planes_succeeded, s->direct_buf, s->host_pointer, s->callback_requested,
++            s->logical_bytes, s->stride_bytes, s->no_handle_before, s->existing_handle_before,
++            s->new_handle_after, s->same_handle_after, s->changed_handle_after, s->no_handle_after, s->destroy_calls,
++            MP_VIDALL_PERF_TIME_ARGS(s->frame_upload), MP_VIDALL_PERF_TIME_ARGS(s->plane_upload),
++            MP_VIDALL_PERF_TIME_ARGS(s->existing_direct_wait), MP_VIDALL_PERF_TIME_ARGS(s->destroy_call));
++}
++
+ #undef VIDALL_TIME_FMT
+ #undef VIDALL_LP_TIME_ARGS
+ 
+@@ -2011,6 +2061,7 @@ static void gpu_perf_summary(struct vo *vo, const char *reason)
+ {
+     struct priv *p = vo->priv;
+     gpu_perf_segments_summary(vo, reason);
++    gpu_el_upload_summary(vo, reason);
+     if (!p->perf_observation || !p->perf_submit.count) return;
+     MP_INFO(vo, "VIDALL_PERF_V1 stage=gpu-valid-submit reason=%s " MP_VIDALL_PERF_FRAMES_FMT
+             " map_calls=%"PRIu64" map_total_ns=%"PRIu64" map_max_ns=%"PRIu64
+@@ -2823,6 +2874,7 @@ static void uninit(struct vo *vo)
+         pl_gpu_finish(p->gpu);
+ 
+     pl_queue_destroy(&p->queue); // destroy this first
++    gpu_el_upload_summary(vo, "destroy-final");
+     for (int i = 0; i < MP_ARRAY_SIZE(p->osd_state.entries); i++)
+         pl_tex_destroy(p->gpu, &p->osd_state.entries[i].tex);
+     for (int i = 0; i < p->num_sub_tex; i++)

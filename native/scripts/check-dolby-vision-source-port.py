@@ -116,6 +116,7 @@ def main():
             apply(mpv, ROOT / patches["mpvOHCodecEofPerf"])
             apply(mpv, ROOT / patches["mpvPerfSegments"])
             apply(mpv, ROOT / patches["mpvMELUnusedELUpload"])
+            apply(mpv, ROOT / patches["mpvFELUploadObservation"])
             apply(libpl, libpl_patch)
             apply(libpl, ROOT / patches["libplaceboDVObservation"])
             apply(libpl, ROOT / patches["libplaceboPerfSegments"])
@@ -131,7 +132,8 @@ def main():
             map_end = vo_mel.index("static void unmap_frame(", map_begin)
             map_source = vo_mel[map_begin:map_end]
             if not (map_source.index(".repr = par.repr") <
-                    map_source.index("if (map_enhancement_layer_for_render(mpi, frame))") <
+                    map_source.index("bool map_el = map_enhancement_layer_for_render(mpi, frame)") <
+                    map_source.index("if (map_el)") <
                     map_source.index("upload_planes_sw(vo, gpu, el,")):
                 raise ValueError("MEL guard must precede actual EL upload after effective BL metadata")
             lp_render = (libpl / "src/renderer.c").read_text()
@@ -221,7 +223,27 @@ def main():
             start = gpu_next.index("#define VIDALL_TIME_FMT")
             end = gpu_next.index("#undef VIDALL_LP_TIME_ARGS", start)
             end = gpu_next.index("\n", end)
-            (temp / "perf2_summary.inc").write_text(gpu_next[start:end] + "\n")
+            summary = gpu_next[start:end] + "\n"
+            v3 = summary.index("static void gpu_el_upload_summary(")
+            undef = summary.index("#undef VIDALL_TIME_FMT", v3)
+            macros_end = summary.index("static void gpu_perf_segments_summary(")
+            (temp / "perf2_summary.inc").write_text(summary[:v3] + summary[undef:])
+            (temp / "fel_summary.inc").write_text(summary[:macros_end] + summary[v3:])
+            # Exact source-only upload/destroy gates: no new callback or wait.
+            upload = gpu_next[gpu_next.index("static bool upload_planes_sw("):gpu_next.index("static bool map_enhancement_layer_for_render(")]
+            if not (upload.index("mp_el_plane_begin(") < upload.index("pl_upload_plane(") <
+                    upload.index("mp_el_plane_end(") < upload.index("while (pl_buf_poll(")) or upload.count("pl_buf_poll(") != 1:
+                raise ValueError("EL measurement must surround the existing upload and direct wait")
+            if ("upload_planes_sw(vo, gpu, mpi, frame, tex, NULL)" not in gpu_next or
+                "upload_planes_sw(vo, gpu, el, &fp->el_frame, fp->el_tex, el_perf)" not in gpu_next or
+                'gpu_el_upload_summary(vo, "destroy-final")' not in gpu_next or
+                "gpu_upload_completion=unavailable" not in gpu_next):
+                raise ValueError("EL-only/default-off/final queue release observation contract missing")
+            binary = temp / "fel-upload-observation"
+            subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wformat=2",
+                "-I" + str(temp), "-I" + str(mpv), str(ROOT / "native/tests/fel-upload-observation.test.c"),
+                "-o", str(binary)], check=True, timeout=60)
+            subprocess.run([str(binary)], check=True, timeout=5)
             draw = gpu_next[gpu_next.index("static bool draw_frame("):gpu_next.index("static void dv_render_summary(")]
             if (draw.count("pl_vidall_perf_swap_scope(&p->perf_segments.lp)") != 1 or
                 draw.count("pl_vidall_perf_swap_scope(perf_previous)") != 2 or
@@ -340,6 +362,7 @@ def main():
         "hostPerfSegmentsTLSAndSummaryVerified": True,
         "hostPerfPrivateSharedLinkVisibilityVerified": True,
         "hostMELUnusedELGuardVerified": True,
+        "hostFELUploadObservationVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))
