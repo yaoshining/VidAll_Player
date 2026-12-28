@@ -115,11 +115,16 @@ def main():
             apply(mpv, ROOT / patches["mpvOHCodecP7Scope"])
             apply(mpv, ROOT / patches["mpvOHCodecEofPerf"])
             apply(mpv, ROOT / patches["mpvPerfSegments"])
+            apply(mpv, ROOT / patches["mpvHardwareOutputObservation"])
             apply(libpl, libpl_patch)
             apply(libpl, ROOT / patches["libplaceboDVObservation"])
             apply(libpl, ROOT / patches["libplaceboPerfSegments"])
             verify_external_yuv(mpv, libpl)
             host_compile(mpv, temp)
+            subprocess.run(["python3", str(ROOT / "native/tests/hw-output-observation.test.py"),
+                "--mpv", str(mpv)], check=True, timeout=60)
+            subprocess.run(["python3", str(ROOT / "native/tests/track-metadata.test.py")],
+                check=True, timeout=60)
             binary = temp / "dv-observation"
             subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                 "-I" + str(mpv), str(ROOT / "native/tests/dolby-vision-observation.test.c"),
@@ -317,6 +322,7 @@ def main():
         "hostEofOnlyRetryAndPerfAggregateVerified": True,
         "hostPerfSegmentsTLSAndSummaryVerified": True,
         "hostPerfPrivateSharedLinkVisibilityVerified": True,
+        "hostHardwareOutputObservationVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))

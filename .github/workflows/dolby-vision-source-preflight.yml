@@ -2,7 +2,7 @@ name: Dolby Vision 源码补丁候选预检
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/dolby-vision-next-player]
     paths:
       - 'native/config/dolby-vision-next.lock.json'
       - 'native/patches/dolby-vision-next/**'
@@ -13,6 +13,8 @@ on:
       - 'native/tests/ohcodec-p7-scope.test.c'
       - 'native/tests/vidall-perf-observation.test.c'
       - 'native/tests/vidall-perf-segments.test.c'
+      - 'native/tests/hw-output-observation.test.py'
+      - 'native/tests/track-metadata.test.py'
       - 'native/tests/dolby-vision-vulkan-headers.test.c'
       - '.github/workflows/dolby-vision-source-preflight.yml'
   workflow_dispatch:
@@ -29,6 +31,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: 下载候选精确提交并核对补丁上下文
         env:
           GIT_TERMINAL_PROMPT: '0'

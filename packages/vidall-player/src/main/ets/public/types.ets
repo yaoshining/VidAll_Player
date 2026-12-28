@@ -125,6 +125,8 @@ export interface VideoParams {
   rotation?: number;
   pixelAspectRatio?: string;
   decoder?: string;
+  // active/fallback 仅当前媒体与 Surface 已实际提交硬件/软件帧；未证实则省略。
+  // unavailable 表示明确的禁用策略，而非未观察到输出。
   hardwareDecoding?: 'active' | 'fallback' | 'unavailable';
   // 扩展视频参数元数据（来自 mpv video-params/*）
   bitDepth?: number;

@@ -42,7 +42,7 @@ struct Harness {
  std::shared_ptr<int> player_=std::make_shared<int>(1);
  std::shared_ptr<vidall::runtime::SessionIsolation> isolation_,executor_;
  vidall::render::RenderBackend renderBackend_;
- std::atomic<bool> hardwareDecodingRequested_{false};
+ std::atomic<bool> hardwareDecodingRequested_{false},hwPolicyDisabled_{false};
  /* METHOD */
 };
 int main() {
@@ -98,6 +98,6 @@ int main() {
 '''.replace('/* METHOD */',method)
 with tempfile.TemporaryDirectory() as td:
  p=Path(td);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-pthread','-I'+str(root/'native/runtime'),'-I'+str(root/'native/render'),str(p/'test.cpp'),str(root/'native/render/render_backend_policy.cpp'),'-o',str(p/'test')],check=True)
+ subprocess.run([os.environ.get('CXX','clang++'),'-std=c++17','-pthread','-I'+str(root/'native/runtime'),'-I'+str(root/'native/render'),str(p/'test.cpp'),str(root/'native/render/render_backend_policy.cpp'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True,timeout=5)
 print('真实 Initialize 的兼容软件路径、隔离接入、两名额上限和错误分支通过')

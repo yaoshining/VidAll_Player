@@ -1,0 +1,660 @@
+diff --git a/common/global.h b/common/global.h
+index a8b8d4f..39d4439 100644
+--- a/common/global.h
++++ b/common/global.h
+@@ -1,6 +1,11 @@
+ #ifndef MPV_MPV_H
+ #define MPV_MPV_H
+ #include <stdatomic.h>
++#include "config.h"
++#if HAVE_OHOS
++#include "osdep/threads.h"
++#include "common/hw-output-state.h"
++#endif
+ 
+ // This should be accessed by glue code only, never normal code.
+ // The only purpose of this is to make mpv library-safe.
+@@ -9,6 +14,11 @@ struct mpv_global {
+     unsigned long long host_generation;
+     atomic_ullong host_session_id;
+     atomic_ullong host_load_generation;
++#if HAVE_OHOS
++    mp_mutex hw_output_lock;
++    struct mp_hw_output_state hw_output;
++    unsigned hw_output_suspend; // 1 seek reset pending, 2 stopped
++#endif
+     struct mp_log *log;
+     struct m_config_shadow *config;
+     struct mp_client_api *client_api;
+diff --git a/common/host_hw_output_api.h b/common/host_hw_output_api.h
+new file mode 100644
+index 0000000..3613708
+--- /dev/null
++++ b/common/host_hw_output_api.h
+@@ -0,0 +1,34 @@
++#ifndef MPV_HOST_HW_OUTPUT_API_H
++#define MPV_HOST_HW_OUTPUT_API_H
++#include <stdint.h>
++#ifdef __cplusplus
++extern "C" {
++#endif
++#define MPV_HOST_HW_OUTPUT_ABI_VERSION 0x00010000u
++struct mpv_handle;
++enum mpv_host_hw_output_control {
++    MPV_HOST_HW_ATTACH=1, MPV_HOST_HW_DETACH=2, MPV_HOST_HW_LOAD=3,
++    MPV_HOST_HW_SEEK=4, MPV_HOST_HW_STOP=5, MPV_HOST_HW_RESIZE=6,
++    MPV_HOST_HW_CLOSE=7,
++};
++enum mpv_host_hw_output_status {
++    MPV_HOST_HW_UNKNOWN=0, MPV_HOST_HW_PENDING=1,
++    MPV_HOST_HW_HARDWARE=2, MPV_HOST_HW_SOFTWARE=3,
++};
++typedef struct mpv_host_hw_output_record {
++    uint32_t size, abi_version;
++    uint64_t session_id, load_generation, surface_generation;
++    uint64_t observation_epoch, submit_serial;
++    uint32_t state, reserved;
++} mpv_host_hw_output_record;
++// Read-only snapshot + synchronous observation lifecycle control. Neither
++// calls a platform graphics/codec operation or modifies playback policy.
++// Caller provides live handle and exact HAR identity; returns MPV_ERROR_*.
++__attribute__((visibility("default"))) int mpv_host_hw_output_control_v1(
++    struct mpv_handle *, uint32_t control, uint64_t session, uint64_t load, uint64_t surface);
++__attribute__((visibility("default"))) int mpv_host_hw_output_snapshot_v1(
++    struct mpv_handle *, mpv_host_hw_output_record *);
++#ifdef __cplusplus
++}
++#endif
++#endif
+diff --git a/common/hw-output-state.h b/common/hw-output-state.h
+new file mode 100644
+index 0000000..ad0ef33
+--- /dev/null
++++ b/common/hw-output-state.h
+@@ -0,0 +1,194 @@
++/* Internal source-port observation primitive. No exported symbols.
++ * All operations, including snapshot copies and token admission/commit, must
++ * be serialized by the same owner lock. The caller supplies real draw facts;
++ * this state machine cannot infer GPU work from format/configuration.
++ * An all-zero initialized state is valid. No pointers or media PTS escape.
++ */
++#ifndef MP_HW_OUTPUT_STATE_H
++#define MP_HW_OUTPUT_STATE_H
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++#define MP_HW_OUTPUT_ABI_VERSION UINT32_C(0x00010000)
++enum mp_hw_output_kind {
++    MP_HW_OUTPUT_UNKNOWN = 0,
++    MP_HW_OUTPUT_PENDING = 1,
++    MP_HW_OUTPUT_HARDWARE = 2,
++    MP_HW_OUTPUT_SOFTWARE = 3,
++};
++enum mp_hw_output_evidence {
++    MP_HW_OUTPUT_NONEMPTY_SINGLE = 1u << 0,
++    MP_HW_OUTPUT_RENDERED = 1u << 1,
++    MP_HW_OUTPUT_SUBMITTED = 1u << 2,
++    MP_HW_OUTPUT_OHCODEC_ACQUIRED = 1u << 3,
++    MP_HW_OUTPUT_SOFTWARE_UPLOADED = 1u << 4,
++};
++/* Fixed-width POD. The ABI wrapper may expose this layout or a typed map.
++ * submit_serial is a lifetime monotonic observation sequence, never FPS.
++ */
++struct mp_hw_output_snapshot {
++    uint32_t size, abi_version;
++    uint64_t session_id, load_generation, surface_generation;
++    uint64_t observation_epoch, submit_serial;
++    uint32_t state, reserved;
++};
++#if defined(__cplusplus)
++static_assert(sizeof(struct mp_hw_output_snapshot) == 56, "hw output snapshot size");
++static_assert(offsetof(struct mp_hw_output_snapshot, state) == 48, "hw output state offset");
++#else
++_Static_assert(sizeof(struct mp_hw_output_snapshot) == 56, "hw output snapshot size");
++_Static_assert(offsetof(struct mp_hw_output_snapshot, state) == 48, "hw output state offset");
++#endif
++struct mp_hw_output_token {
++    uint64_t session_id, load_generation, surface_generation;
++    uint64_t observation_epoch, admission_serial;
++};
++struct mp_hw_output_state {
++    uint64_t session_id, load_generation, surface_generation;
++    uint64_t observation_epoch, submit_serial, next_admission, last_admission;
++    enum mp_hw_output_kind state;
++    bool attached, closed;
++};
++static inline enum mp_hw_output_kind mp_hw_output_pending(const struct mp_hw_output_state *s)
++{
++    return !s->closed && s->attached && s->session_id && s->load_generation &&
++           s->surface_generation ? MP_HW_OUTPUT_PENDING : MP_HW_OUTPUT_UNKNOWN;
++}
++static inline void mp_hw_output_close(struct mp_hw_output_state *s)
++{
++    s->closed = true;
++    s->attached = false;
++    s->state = MP_HW_OUTPUT_UNKNOWN;
++    s->last_admission = 0;
++}
++static inline bool mp_hw_output_invalidate(struct mp_hw_output_state *s)
++{
++    if (s->closed)
++        return false;
++    if (s->observation_epoch == UINT64_MAX) {
++        mp_hw_output_close(s);
++        return false;
++    }
++    ++s->observation_epoch;
++    s->last_admission = 0;
++    s->state = mp_hw_output_pending(s);
++    return true;
++}
++/* Detach may close the current generation; attach always requires a NEW
++ * generation after detach. Zero load is legal
++ * only before the first nonzero load; cannot roll it back to accept stale work.
++ * Binding must precede asynchronous load/detach work, and be idempotent for
++ * an exact tuple. A failed/stale binding never changes a valid newer state.
++ */
++static inline bool mp_hw_output_bind(struct mp_hw_output_state *s,
++                                    uint64_t session, uint64_t load,
++                                    uint64_t surface, bool attached)
++{
++    if (s->closed || !session || !surface ||
++        (s->session_id && session != s->session_id) ||
++        load < s->load_generation || surface < s->surface_generation ||
++        (s->surface_generation && surface == s->surface_generation &&
++         attached && !s->attached))
++        return false;
++    if (session == s->session_id && load == s->load_generation &&
++        surface == s->surface_generation && attached == s->attached)
++        return true;
++    s->session_id = session;
++    s->load_generation = load;
++    s->surface_generation = surface;
++    s->attached = attached;
++    return mp_hw_output_invalidate(s);
++}
++/* The caller may admit only a NEW source frame, not an old redraw/requeue.
++ * Pass its real preserve-host tags, never stamp an old image with current tags.
++ */
++static inline struct mp_hw_output_token
++mp_hw_output_admit(struct mp_hw_output_state *s, uint64_t frame_session,
++                   uint64_t frame_load)
++{
++    struct mp_hw_output_token t = {0};
++    if (mp_hw_output_pending(s) != MP_HW_OUTPUT_PENDING ||
++        frame_session != s->session_id || frame_load != s->load_generation ||
++        !s->observation_epoch)
++        return t;
++    if (s->next_admission == UINT64_MAX) {
++        mp_hw_output_close(s);
++        return t;
++    }
++    t.session_id = frame_session;
++    t.load_generation = frame_load;
++    t.surface_generation = s->surface_generation;
++    t.observation_epoch = s->observation_epoch;
++    t.admission_serial = ++s->next_admission;
++    return t;
++}
++static inline bool mp_hw_output_token_current(const struct mp_hw_output_state *s,
++                                             struct mp_hw_output_token t)
++{
++    return mp_hw_output_pending(s) == MP_HW_OUTPUT_PENDING &&
++           t.session_id == s->session_id &&
++           t.load_generation == s->load_generation &&
++           t.surface_generation == s->surface_generation &&
++           t.observation_epoch == s->observation_epoch &&
++           t.admission_serial && t.admission_serial <= s->next_admission &&
++           t.admission_serial > s->last_admission;
++}
++/* This may be called ONLY for a new actual submission, not for mere map,
++ * frame queue, drop, failed render, or same-frame cached redraw. On new
++ * unclassified actual output, clear old positive evidence without claiming
++ * software output. Old epoch/older-frame operations never affect new state.
++ */
++static inline bool mp_hw_output_unclassified(struct mp_hw_output_state *s,
++                                              struct mp_hw_output_token t)
++{
++    if (!mp_hw_output_token_current(s, t))
++        return false;
++    s->last_admission = t.admission_serial;
++    s->state = MP_HW_OUTPUT_PENDING;
++    return true;
++}
++/* The evidence must be obtained in the same renderer attempt: actual sole
++ * source mix, actual OHCodec acquire OR actual software upload, valid render,
++ * successful swapchain submit. Cached/mixed/ambiguous evidence cannot confirm.
++ * The caller invokes invalidate for render/submit errors synchronously.
++ */
++static inline bool mp_hw_output_commit(struct mp_hw_output_state *s,
++                                       struct mp_hw_output_token t,
++                                       unsigned evidence)
++{
++    const unsigned common = MP_HW_OUTPUT_NONEMPTY_SINGLE |
++                            MP_HW_OUTPUT_RENDERED | MP_HW_OUTPUT_SUBMITTED;
++    if (!mp_hw_output_token_current(s, t))
++        return false;
++    enum mp_hw_output_kind kind;
++    if (evidence == (common | MP_HW_OUTPUT_OHCODEC_ACQUIRED))
++        kind = MP_HW_OUTPUT_HARDWARE;
++    else if (evidence == (common | MP_HW_OUTPUT_SOFTWARE_UPLOADED))
++        kind = MP_HW_OUTPUT_SOFTWARE;
++    else
++        return false;
++    if (s->submit_serial == UINT64_MAX) {
++        mp_hw_output_close(s);
++        return false;
++    }
++    s->last_admission = t.admission_serial;
++    ++s->submit_serial;
++    s->state = kind;
++    return true;
++}
++static inline struct mp_hw_output_snapshot
++mp_hw_output_snapshot(const struct mp_hw_output_state *s)
++{
++    return (struct mp_hw_output_snapshot){
++        .size = sizeof(struct mp_hw_output_snapshot),
++        .abi_version = MP_HW_OUTPUT_ABI_VERSION,
++        .session_id = s->session_id,
++        .load_generation = s->load_generation,
++        .surface_generation = s->surface_generation,
++        .observation_epoch = s->observation_epoch,
++        .submit_serial = s->submit_serial,
++        .state = s->closed ? MP_HW_OUTPUT_UNKNOWN : s->state,
++        .reserved = 0,
++    };
++}
++#endif
+diff --git a/meson.build b/meson.build
+index f87d34e..5728c0f 100644
+--- a/meson.build
++++ b/meson.build
+@@ -1889,7 +1889,7 @@ if get_option('libmpv')
+                'include/mpv/render_d3d11.h', 'include/mpv/render_gl.h',
+                'include/mpv/stream_cb.h']
+     if features['ohos']
+-        headers += ['include/mpv/ohcodec_terminal.h', 'common/host_recovery_api.h']
++        headers += ['include/mpv/ohcodec_terminal.h', 'common/host_recovery_api.h', 'common/host_hw_output_api.h']
+     endif
+     install_headers(headers, subdir: 'mpv')
+ 
+diff --git a/player/client.c b/player/client.c
+index 9a8f761..57922b9 100644
+--- a/player/client.c
++++ b/player/client.c
+@@ -26,6 +26,7 @@
+ #include "common/global.h"
+ #if HAVE_OHOS
+ #include "common/host_recovery_api.h"
++#include "common/host_hw_output_api.h"
+ #endif
+ #include "common/msg.h"
+ #include "common/msg_control.h"
+@@ -1287,6 +1288,80 @@ static int run_async_cmd(mpv_handle *ctx, uint64_t ud, struct mp_cmd *cmd)
+ }
+ 
+ #if HAVE_OHOS
++int mpv_host_hw_output_control_v1(mpv_handle *ctx, uint32_t op,
++                                  uint64_t session, uint64_t load, uint64_t surface)
++{
++    if (!ctx || !session)
++        return MPV_ERROR_INVALID_PARAMETER;
++    struct mpv_global *g = ctx->mpctx->global;
++    unsigned long long owner = atomic_load(&g->host_session_id);
++    if (owner && owner != session)
++        return MPV_ERROR_INVALID_PARAMETER;
++    mp_mutex_lock(&g->hw_output_lock);
++    struct mp_hw_output_state *s = &g->hw_output;
++    bool ok = false;
++    bool current = !s->closed && s->session_id == session &&
++                   s->load_generation == load && s->surface_generation == surface;
++    switch (op) {
++    case MPV_HOST_HW_ATTACH: {
++        bool new_surface = surface > s->surface_generation;
++        ok = mp_hw_output_bind(s, session, load, surface, true);
++        if (ok && new_surface) g->hw_output_suspend = 0;
++        break;
++    }
++    case MPV_HOST_HW_DETACH:
++        if (s->session_id == session && s->surface_generation == surface)
++            ok = mp_hw_output_bind(s, session, load, surface, false);
++        if (ok) g->hw_output_suspend = 2;
++        break;
++    case MPV_HOST_HW_LOAD:
++        if (!s->closed && s->session_id == session && s->attached &&
++            s->surface_generation == surface && load > s->load_generation)
++            ok = mp_hw_output_bind(s, session, load, surface, true);
++        if (ok) g->hw_output_suspend = 0;
++        break;
++    case MPV_HOST_HW_SEEK:
++    case MPV_HOST_HW_STOP:
++    case MPV_HOST_HW_RESIZE:
++        if (current && s->attached) {
++            ok = mp_hw_output_invalidate(s);
++            if (ok && op != MPV_HOST_HW_RESIZE)
++                g->hw_output_suspend = op == MPV_HOST_HW_SEEK ? 1 : 2;
++        }
++        break;
++    case MPV_HOST_HW_CLOSE:
++        if (s->session_id == session) {
++            mp_hw_output_close(s);
++            g->hw_output_suspend = 2;
++            ok = true;
++        }
++        break;
++    }
++    mp_mutex_unlock(&g->hw_output_lock);
++    return ok ? 0 : MPV_ERROR_INVALID_PARAMETER;
++}
++
++int mpv_host_hw_output_snapshot_v1(mpv_handle *ctx, mpv_host_hw_output_record *out)
++{
++    _Static_assert(sizeof(mpv_host_hw_output_record) == sizeof(struct mp_hw_output_snapshot),
++                   "hardware observation ABI size");
++    if (!ctx || !out || out->size != sizeof(*out) ||
++        out->abi_version != MPV_HOST_HW_OUTPUT_ABI_VERSION)
++        return MPV_ERROR_INVALID_PARAMETER;
++    struct mpv_global *g = ctx->mpctx->global;
++    mp_mutex_lock(&g->hw_output_lock);
++    struct mp_hw_output_snapshot snap = mp_hw_output_snapshot(&g->hw_output);
++    *out = (mpv_host_hw_output_record){
++        .size = sizeof(*out), .abi_version = MPV_HOST_HW_OUTPUT_ABI_VERSION,
++        .session_id = snap.session_id, .load_generation = snap.load_generation,
++        .surface_generation = snap.surface_generation, .observation_epoch = snap.observation_epoch,
++        .submit_serial = snap.submit_serial,
++        .state = g->hw_output_suspend ? MPV_HOST_HW_UNKNOWN : snap.state,
++    };
++    mp_mutex_unlock(&g->hw_output_lock);
++    return 0;
++}
++
+ int mpv_host_loadfile_async(mpv_handle *ctx, uint64_t generation, uint64_t session_id, const char **args)
+ {
+     if (!ctx || !generation || !session_id || !args || !args[0] || strcmp(args[0], "loadfile"))
+diff --git a/player/main.c b/player/main.c
+index 771dcb1..e79b282 100644
+--- a/player/main.c
++++ b/player/main.c
+@@ -217,6 +217,10 @@ void mp_destroy(struct MPContext *mpctx)
+     mp_assert(!mpctx->num_abort_list);
+     talloc_free(mpctx->abort_list);
+     mp_mutex_destroy(&mpctx->abort_lock);
++#if HAVE_OHOS
++    mp_hw_output_close(&mpctx->global->hw_output); // clients/VO joined above
++    mp_mutex_destroy(&mpctx->global->hw_output_lock);
++#endif
+     talloc_free(mpctx->mconfig); // destroy before dispatch
+     talloc_free(mpctx);
+ }
+@@ -294,6 +298,9 @@ struct MPContext *mp_create(void)
+     mpctx->global = talloc_zero(mpctx, struct mpv_global);
+     atomic_init(&mpctx->global->host_session_id, 0);
+     atomic_init(&mpctx->global->host_load_generation, 0);
++#if HAVE_OHOS
++    mp_mutex_init(&mpctx->global->hw_output_lock);
++#endif
+ #if HAVE_OHOS
+     mpctx->global->host_generation = mp_host_generation();
+ #endif
+diff --git a/video/out/vo.c b/video/out/vo.c
+index de5804a..84ddca8 100644
+--- a/video/out/vo.c
++++ b/video/out/vo.c
+@@ -377,8 +377,23 @@ static void terminate_vo(void *p)
+     in->terminate = true;
+ }
+ 
++#if HAVE_OHOS
++static void vo_hw_output_invalidate(struct vo *vo, bool seek_reset)
++{
++    struct mpv_global *g = vo->global;
++    mp_mutex_lock(&g->hw_output_lock);
++    mp_hw_output_invalidate(&g->hw_output);
++    if (seek_reset && g->hw_output_suspend == 1)
++        g->hw_output_suspend = 0;
++    mp_mutex_unlock(&g->hw_output_lock);
++}
++#endif
++
+ void vo_destroy(struct vo *vo)
+ {
++#if HAVE_OHOS
++    vo_hw_output_invalidate(vo, false);
++#endif
+     struct vo_internal *in = vo->in;
+     mp_dispatch_run(in->dispatch, terminate_vo, vo);
+     mp_thread_join(vo->in->thread);
+@@ -647,6 +662,9 @@ static void run_reconfig(void *p)
+ 
+ int vo_reconfig(struct vo *vo, struct mp_image_params *params)
+ {
++#if HAVE_OHOS
++    vo_hw_output_invalidate(vo, false);
++#endif
+     int ret;
+     struct mp_image dummy = {0};
+     mp_image_set_params(&dummy, params);
+@@ -657,6 +675,9 @@ int vo_reconfig(struct vo *vo, struct mp_image_params *params)
+ 
+ int vo_reconfig2(struct vo *vo, struct mp_image *img)
+ {
++#if HAVE_OHOS
++    vo_hw_output_invalidate(vo, false);
++#endif
+     int ret;
+     void *p[] = {vo, img, &ret};
+     mp_dispatch_run(vo->in->dispatch, run_reconfig, p);
+@@ -665,6 +686,9 @@ int vo_reconfig2(struct vo *vo, struct mp_image *img)
+ 
+ void vo_ohcodec_retire_frames(struct vo *vo)
+ {
++#if HAVE_OHOS
++    vo_hw_output_invalidate(vo, false);
++#endif
+     struct vo_internal *in = vo->in;
+     mp_mutex_lock(&in->lock);
+     /* Lifecycle boundary: the old decoder's frames must not be re-mapped or
+@@ -915,6 +939,17 @@ void vo_queue_frame(struct vo *vo, struct vo_frame *frame)
+            (!in->current_frame || in->current_frame->num_vsyncs < 1));
+     in->hasframe = true;
+     frame->frame_id = ++(in->current_frame_id);
++#if HAVE_OHOS
++    frame->hw_output_token = (struct mp_hw_output_token){0};
++    if (frame->current) {
++        struct mpv_global *g = vo->global;
++        mp_mutex_lock(&g->hw_output_lock);
++        if (!g->hw_output_suspend)
++            frame->hw_output_token = mp_hw_output_admit(&g->hw_output,
++                frame->current->host_session_id, frame->current->host_load_generation);
++        mp_mutex_unlock(&g->hw_output_lock);
++    }
++#endif
+     in->frame_queued = frame;
+     in->wakeup_pts = frame->display_synced
+                    ? 0 : frame->pts + MPMAX(frame->duration, 0);
+@@ -1352,6 +1387,9 @@ void vo_seek_reset(struct vo *vo)
+ {
+     struct vo_internal *in = vo->in;
+     mp_mutex_lock(&in->lock);
++#if HAVE_OHOS
++    vo_hw_output_invalidate(vo, true);
++#endif
+     forget_frames(vo);
+     reset_vsync_timings(vo);
+     in->send_reset = true;
+diff --git a/video/out/vo.h b/video/out/vo.h
+index faa5366..0bd0927 100644
+--- a/video/out/vo.h
++++ b/video/out/vo.h
+@@ -31,6 +31,9 @@
+ #include "options/options.h"
+ #include "osdep/threads.h"
+ #include "player/clipboard/clipboard.h"
++#if HAVE_OHOS
++#include "common/hw-output-state.h"
++#endif
+ 
+ enum {
+     // VO needs to redraw
+@@ -320,6 +323,9 @@ struct vo_frame {
+     // drops or reconfigs will keep the guarantee.
+     // The ID is never 0 (unless num_frames==0). IDs are strictly monotonous.
+     uint64_t frame_id;
++#if HAVE_OHOS
++    struct mp_hw_output_token hw_output_token;
++#endif
+ };
+ 
+ // Presentation feedback. See get_vsync() for how backends should fill this
+diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
+index db57433..5618d42 100644
+--- a/video/out/vo_gpu_next.c
++++ b/video/out/vo_gpu_next.c
+@@ -32,6 +32,7 @@
+ #include "config.h"
+ #include "common/common.h"
+ #include "common/stats.h"
++#include "common/global.h"
+ #include "misc/io_utils.h"
+ #include "options/m_config.h"
+ #include "options/options.h"
+@@ -140,6 +141,12 @@ struct priv {
+     struct mp_log *log;
+     struct mp_dv_draw_observation dv_observation;
+     bool perf_observation, perf_pending_valid;
++#if HAVE_OHOS
++    struct mp_hw_output_token hw_output_token;
++    struct mp_image *hw_output_candidate; // borrowed only during current render attempt
++    unsigned hw_output_evidence;
++    bool hw_output_rendered;
++#endif
+     double perf_pending_pts;
+     struct mp_vidall_perf_frames perf_submit;
+     struct mp_vidall_perf_time perf_map, perf_render, perf_swap_submit, perf_reshape_gpu;
+@@ -621,6 +628,11 @@ struct frame_priv {
+     struct ra_hwdec *el_hwdec;
+     pl_tex el_tex[4];
+     struct pl_frame el_frame;
++#if HAVE_OHOS
++    uint64_t hw_output_frame_id;
++    struct mp_hw_output_token hw_output_token;
++    bool hw_output_sw_uploaded;
++#endif
+ };
+ 
+ static int plane_data_from_imgfmt(struct pl_plane_data out_data[4],
+@@ -903,8 +915,13 @@ static bool hwdec_acquire(pl_gpu gpu, struct pl_frame *frame)
+     struct mp_image *mpi = frame->user_data;
+     struct frame_priv *fp = mpi->priv;
+     struct priv *p = fp->vo->priv;
+-    return slot_reconfig(p, &p->hwdec, fp->hwdec, &mpi->params) &&
+-           slot_acquire(p, &p->hwdec, mpi, mpi, frame);
++    bool acquired = slot_reconfig(p, &p->hwdec, fp->hwdec, &mpi->params) &&
++                    slot_acquire(p, &p->hwdec, mpi, mpi, frame);
++#if HAVE_OHOS
++    if (acquired && mpi == p->hw_output_candidate && mpi->imgfmt == IMGFMT_OHCODEC)
++        p->hw_output_evidence |= MP_HW_OUTPUT_OHCODEC_ACQUIRED;
++#endif
++    return acquired;
+ }
+ 
+ static void hwdec_release(pl_gpu gpu, struct pl_frame *frame)
+@@ -1099,6 +1116,9 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src
+             return false;
+         }
+         p->sw_upload_perf = timer_pool_measure(p->sw_upload_timer);
++#if HAVE_OHOS
++        fp->hw_output_sw_uploaded = !(mp_imgfmt_get_desc(mpi->imgfmt).flags & MP_IMGFLAG_HWACCEL);
++#endif
+     }
+ 
+     // Update chroma location, must be done after initializing planes
+@@ -1417,6 +1437,12 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
+ {
+     struct priv *p = vo->priv;
+     mp_dv_draw_begin(&p->dv_observation);
++#if HAVE_OHOS
++    p->hw_output_token = frame->hw_output_token;
++    p->hw_output_candidate = NULL;
++    p->hw_output_evidence = 0;
++    p->hw_output_rendered = false;
++#endif
+     if (p->perf_observation) {
+         p->perf_pending_valid = false;
+         p->perf_pending_pts = frame->current ? frame->current->pts : MP_NOPTS_VALUE;
+@@ -1508,6 +1534,11 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
+         struct frame_priv *fp = talloc_zero(mpi, struct frame_priv);
+         mpi->priv = fp;
+         fp->vo = vo;
++#if HAVE_OHOS
++        fp->hw_output_frame_id = id;
++        if (n == 0)
++            fp->hw_output_token = frame->hw_output_token;
++#endif
+ 
+         pl_queue_push(p->queue, &(struct pl_source_frame) {
+             .pts = mpi->pts,
+@@ -1865,10 +1896,27 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
+             mp_vidall_perf_duration(&p->perf_segments.source_overlays, segment_start, mp_time_ns());
+     }
+ 
++#if HAVE_OHOS
++    if (mix.num_frames == 1 && frame->current && mix.frames[0]->user_data) {
++        struct mp_image *candidate = mix.frames[0]->user_data;
++        struct frame_priv *fp = candidate->priv;
++        if (fp && fp->hw_output_frame_id == frame->frame_id &&
++            fp->hw_output_token.admission_serial &&
++            fp->hw_output_token.admission_serial == frame->hw_output_token.admission_serial) {
++            p->hw_output_candidate = candidate;
++            p->hw_output_evidence = MP_HW_OUTPUT_NONEMPTY_SINGLE;
++            if (fp->hw_output_sw_uploaded)
++                p->hw_output_evidence |= MP_HW_OUTPUT_SOFTWARE_UPLOADED;
++        }
++    }
++#endif
+     // Render frame
+     stats_time_start(p->stats, "render");
+     int64_t perf_start = p->perf_observation ? mp_time_ns() : 0;
+     bool render_ok = pl_render_image_mix(p->rr, &mix, &target, &params);
++#if HAVE_OHOS
++    p->hw_output_candidate = NULL;
++#endif
+     if (p->perf_observation) mp_vidall_perf_duration(&p->perf_render, perf_start, mp_time_ns());
+     stats_time_end(p->stats, "render");
+     if (!render_ok) {
+@@ -1918,6 +1966,9 @@ done:
+         pl_vidall_perf_swap_scope(perf_previous);
+     }
+     mp_dv_draw_complete(&p->dv_observation, valid);
++#if HAVE_OHOS
++    p->hw_output_rendered = valid;
++#endif
+     if (p->perf_observation) p->perf_pending_valid = valid;
+     p->frame_pending = true;
+     return VO_TRUE;
+@@ -2022,6 +2073,24 @@ static void flip_page(struct vo *vo)
+     if (p->frame_pending) {
+         int64_t perf_start = p->perf_observation ? mp_time_ns() : 0;
+         bool submitted = pl_swapchain_submit_frame(p->sw);
++#if HAVE_OHOS
++        struct mpv_global *g = vo->global;
++        mp_mutex_lock(&g->hw_output_lock);
++        if (!g->hw_output_suspend) {
++            if (submitted && p->hw_output_rendered) {
++                unsigned evidence = p->hw_output_evidence |
++                    MP_HW_OUTPUT_RENDERED | MP_HW_OUTPUT_SUBMITTED;
++                if (!mp_hw_output_commit(&g->hw_output, p->hw_output_token, evidence))
++                    mp_hw_output_unclassified(&g->hw_output, p->hw_output_token);
++            } else if (mp_hw_output_token_current(&g->hw_output, p->hw_output_token)) {
++                mp_hw_output_invalidate(&g->hw_output);
++            }
++        }
++        mp_mutex_unlock(&g->hw_output_lock);
++        p->hw_output_token = (struct mp_hw_output_token){0};
++        p->hw_output_rendered = false;
++        p->hw_output_evidence = 0;
++#endif
+         if (p->perf_observation) {
+             int64_t now = mp_time_ns();
+             mp_vidall_perf_duration(&p->perf_swap_submit, perf_start, now);
