@@ -59,14 +59,15 @@ TELEMETRY_MARKERS = (b"DV_PAIR reason=", b"DV_RENDER reason=",
 COOPERATIVE_CODEC_MARKERS = (b"ohcodec_async_receive\0", b"ohcodec_retry_pending\0",
                              b"OHCodec progress wait:", b"OHCodec progress flush:")
 COOPERATIVE_MPV_MARKER = b"OHCodec asynchronous retry scheduler enabled"
+COOPERATIVE_SCOPE_DISABLED_MARKER = b"OHCodec cooperative retry disabled (no confirmed P7 BL/EL pair)"
+COOPERATIVE_MPV_MARKERS = (COOPERATIVE_MPV_MARKER, COOPERATIVE_SCOPE_DISABLED_MARKER)
 
 def check_cooperative_markers(codec_data, mpv_data):
     # NUL-delimited AVOption names plus concrete progress and scheduler strings.
     # This is static binding evidence only, not proof of runtime negotiation.
     missing = [m.rstrip(b"\0").decode("ascii") for m in COOPERATIVE_CODEC_MARKERS
                if m not in codec_data]
-    if COOPERATIVE_MPV_MARKER not in mpv_data:
-        missing.append(COOPERATIVE_MPV_MARKER.decode("ascii"))
+    missing += [marker.decode("ascii") for marker in COOPERATIVE_MPV_MARKERS if marker not in mpv_data]
     if missing:
         raise ValueError("cooperative OHCodec markers missing from exact runtime: " + ", ".join(missing))
 
@@ -95,6 +96,21 @@ def all_rows(root, entries):
         rows[p] = (entry["size"], entry["sha256"])
     return rows
 
+
+def expected_source_patches(lock):
+    # Verify the producer's complete, ordered source-patch closure against
+    # bytes in this exact B checkout, not simply the manifest's commit name.
+    order = ("mpv", "libplacebo", "mpvLifecycle", "mpvVulkanCompat",
+             "mpvHostRecovery", "mpvDVObservation", "libplaceboDVObservation",
+             "mpvOHCodecRetry", "mpvOHCodecP7Scope")
+    rows = []
+    for key in order:
+        path = lock["initialPorts"][key]
+        data = (ROOT / path).read_bytes()
+        blob = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+        rows.append({"path": path, "gitBlob": blob, "size": len(data),
+                     "target": "libplacebo" if key.startswith("libplacebo") else "mpv"})
+    return rows
 
 def metadata(root, manifest, lock, producer, patch_commit):
     if not base.HEX40.fullmatch(producer) or not base.HEX40.fullmatch(patch_commit):
@@ -164,8 +180,11 @@ def metadata(root, manifest, lock, producer, patch_commit):
         sorted(recovery.get("exports", [])) != sorted(RECOVERY)):
         raise ValueError("candidate preserve-host recovery ABI declaration missing or invalid")
     binding = json.loads(base.unique_path(root, "evidence/combined-sources.lock.json").read_text())["source"]
-    if binding["patchRepo"]["commit"] != patch_commit:
-        raise ValueError("embedded source patch provenance mismatch")
+    patch_repo = binding["patchRepo"]
+    if (patch_repo["commit"] != patch_commit or
+        patch_repo.get("url") != "https://github.com/yaoshining/VidAll_Player.git" or
+        patch_repo.get("patches") != expected_source_patches(lock)):
+        raise ValueError("embedded ordered source patch provenance mismatch")
     if binding["phase18"]["libdovi"]["observedCommit"] != lock["sources"]["libdovi"]["commit"]:
         raise ValueError("embedded libdovi source identity mismatch")
     return libs
@@ -225,13 +244,16 @@ def main():
     if not base.HEX64.fullmatch(a.expected_manifest_sha256) or base.digest(manifest_file) != a.expected_manifest_sha256:
         raise ValueError("manifest 未由审查方固定")
     manifest = json.loads(manifest_file.read_text())
-    libs = metadata(root, manifest, json.loads(LOCK.read_text()), a.expected_producer_commit,
+    lock = json.loads(LOCK.read_text())
+    libs = metadata(root, manifest, lock, a.expected_producer_commit,
                     a.expected_patch_commit)
     deps = elf_and_symbols(root, libs, a.readelf, a.nm)
     print(json.dumps({"combinedCandidateAbiVerified": True, "source": manifest["source"],
         "producerCommit": manifest["producerCommit"], "dependencies": deps,
+        "sourcePatchInventoryVerified": True, "sourcePatchCount": len(expected_source_patches(lock)),
+        "p7ScopeGitBlob": expected_source_patches(lock)[-1]["gitBlob"],
         "telemetryMarkerPresenceVerified": [marker.decode("ascii") for marker in TELEMETRY_MARKERS],
-        "cooperativeMarkerPresenceVerified": [marker.rstrip(b"\0").decode("ascii") for marker in COOPERATIVE_CODEC_MARKERS] + [COOPERATIVE_MPV_MARKER.decode("ascii")],
+        "cooperativeMarkerPresenceVerified": [marker.rstrip(b"\0").decode("ascii") for marker in COOPERATIVE_CODEC_MARKERS] + [marker.decode("ascii") for marker in COOPERATIVE_MPV_MARKERS],
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, indent=2))
     return 0
 

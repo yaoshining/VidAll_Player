@@ -38,7 +38,8 @@ class CombinedPreflight(unittest.TestCase):
                      "evidence/COMBINED-ELF-REPORT.json", "evidence/mpv-link.map"):
             self.put(name, "test text")
         self.put("evidence/combined-sources.lock.json", json.dumps({"source": {
-            "patchRepo": {"commit": self.patch}, "phase18": {"libdovi": {
+            "patchRepo": {"commit": self.patch, "url": "https://github.com/yaoshining/VidAll_Player.git",
+                          "patches": sdk.expected_source_patches(self.lock)}, "phase18": {"libdovi": {
                 "observedCommit": self.lock["sources"]["libdovi"]["commit"]}}}}))
         self.put(sdk.RECOVERY_HEADER, (ROOT / "native/mpv/host_recovery_api.h").read_text())
         self.put("evidence/empty.log", "")
@@ -100,16 +101,37 @@ class CombinedPreflight(unittest.TestCase):
     def test_cooperative_markers_require_exact_option_names_and_scheduler(self):
         markers = sdk.COOPERATIVE_CODEC_MARKERS
         codec = b"\x00".join(markers)
-        sdk.check_cooperative_markers(codec, sdk.COOPERATIVE_MPV_MARKER)
+        mpv = b"\x00".join(sdk.COOPERATIVE_MPV_MARKERS)
+        sdk.check_cooperative_markers(codec, mpv)
         for missing in markers:
             with self.assertRaises(ValueError):
                 sdk.check_cooperative_markers(b"\x00".join(m for m in markers if m != missing),
-                                              sdk.COOPERATIVE_MPV_MARKER)
-        with self.assertRaises(ValueError):
-            sdk.check_cooperative_markers(codec, b"")
+                                              mpv)
+        for missing in sdk.COOPERATIVE_MPV_MARKERS:
+            with self.assertRaises(ValueError):
+                sdk.check_cooperative_markers(codec, b"\x00".join(m for m in sdk.COOPERATIVE_MPV_MARKERS if m != missing))
         with self.assertRaises(ValueError):
             sdk.check_cooperative_markers(codec.replace(b"ohcodec_retry_pending\0",
-                                          b"ohcodec_retry_pending_extra\0"), sdk.COOPERATIVE_MPV_MARKER)
+                                          b"ohcodec_retry_pending_extra\0"), mpv)
+
+    def test_scope_patch_is_exact_and_ordered_even_with_updated_hashes(self):
+        path = "evidence/combined-sources.lock.json"
+        original = json.loads((self.root / path).read_text())
+        for operation in ("missing", "wrong_blob", "wrong_size", "order"):
+            data = json.loads(json.dumps(original))
+            rows = data["source"]["patchRepo"]["patches"]
+            if operation == "missing":
+                rows.pop()
+            elif operation == "wrong_blob":
+                rows[-1]["gitBlob"] = "0" * 40
+            elif operation == "wrong_size":
+                rows[-1]["size"] += 1
+            else:
+                rows[-1], rows[-2] = rows[-2], rows[-1]
+            self.put(path, json.dumps(data))
+            self.refresh()
+            with self.assertRaises(ValueError):
+                self.verify()
 
     def test_static_telemetry_markers_mandatory(self):
         markers = sdk.TELEMETRY_MARKERS
