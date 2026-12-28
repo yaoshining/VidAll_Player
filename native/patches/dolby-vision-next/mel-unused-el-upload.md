@@ -1,15 +1,5 @@
-# Candidate: skip unused MEL software enhancement-plane upload
+# 候选优化：跳过未使用的 MEL 软件增强层平面上传
 
-The exact mpv 0.42 map_frame currently initializes/uploads an attached EL before
-libplacebo determines whether NLQ residual composition is active. For positively
-known software EL and effective BL Dolby Vision representation with present
-metadata and NLQ inactive, no EL sample is used by the renderer. Avoid only
-the unused EL setup/upload. Keep original attached EL mp_image, BL/RPU, decoder,
-pairing, texture owner cleanup, same-frame peak/tone mapping and all FEL/unknown
-and hardware EL paths unchanged.
+mpv 0.42 的 `map_frame` 原本先初始化并上传附着的 EL，再由 libplacebo 判定 NLQ 残差合成是否生效。当能够确证软件 EL、有效 BL Dolby Vision 表示及元数据存在且 NLQ 未启用时，渲染器不会采样 EL。仅省去这一无用的 EL 初始化与上传。保留原附着的 EL `mp_image`、BL/RPU、解码、配对、纹理所有者清理、同帧峰值/色调映射；所有 FEL、未知状态和硬件 EL 路径不变。
 
-The source-extracted host test checks the exact predicate, including per-frame
-NLQ transitions and fail-conservative unknown metadata/format. Actual offscreen
-MEL pixel equivalence and FEL positive control are separate gates. Target
-build/performance, full P7 frame delivery and device quality remain unverified.
-No change to the production delivery lock.
+源码提取的宿主测试检查真实判定条件，包括逐帧 NLQ 转换，以及元数据/格式未知时保守沿用旧路径。当 MEL 含 EL 与省略 EL 的离屏像素等价性、FEL 正向对照独立验证；宿主门禁不替代目标构建/性能、完整 P7 帧交付及设备画质验收。本候选补丁不直接改变正式交付锁。

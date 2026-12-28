@@ -1,19 +1,7 @@
-# Candidate-only delayed peak A/B
-Same V2 SDK, libmpv/libplacebo source patch inventory and all runtime libraries unchanged.
-The optional `PlayerOptions.hdrPeakTiming` is fixed before initialization for a fresh session.
-Omitted and `same-frame` leave upstream's default unchanged. Explicit `delayed` invokes
-`allow-delayed-peak-detect=yes` only on the Vulkan backend, failing on option rejection or
-explicit disabled peak detection. Never switch this during a session. Keep existing
-tone mapping, RPU/EL processing, sync, frame drop, and peak computation policy.
+# 仅限候选实验：延迟峰值检测 A/B
 
-Upstream permits up to one processed-frame delayed peak result. Source PTS gaps may
-make that longer than one source frame. Hard cuts may flicker; this is an opt-in
-experiment, not a claim of equivalent quality or native Dolby Vision display.
-Use same V2 SDK, fresh same-frame/delayed sessions, fixed fixture/settings, three warmed
-repeats per mode (P5, matched P8.1/HDR10 4K60, scene cuts/one-frame flash/fades/ramp).
-Report unique GPU submits, raw decoder/VO counts, actual EOF, peak-read/skip/force
-aggregate, wall-stage times. Target >=57 distinct GPU submits/s and no new errors;
-not physical presentation. Measure per-PTS HDR luminance/image differences separately
-if calibrated/offscreen capture is available; otherwise quality/physical output unverified.
-Neither aggregate counters nor the source-extracted I/O/metadata fixture prove per-frame
-display fidelity. Retain P7 MEL/FEL and ordinary EOF regressions. No default change.
+实验保持 V2 SDK、libmpv/libplacebo 源补丁清单和运行库不变。可选 `PlayerOptions.hdrPeakTiming` 在新会话 initialize 前固定；默认省略或使用 `same-frame` 均保持上游默认行为。仅 Vulkan 后端显式 `delayed` 设置 `allow-delayed-peak-detect=yes`；若选项被拒绝或明确关闭峰值检测则失败。会话中不切换此选项；沿用既有色调映射、RPU/EL 处理、同步、丢帧与峰值计算策略。
+
+上游允许峰值检测结果最多延迟一个**已处理帧**，有源 PTS 间隔时实际可能超过一个源帧。硬切换可能闪烁，因此仅用于显式实验，不声称画质等价或输出原生 Dolby Vision。使用同一 V2 SDK、分别创建全新 same-frame/delayed 会话、固定素材/设置，每模式预热后三次重复（P5、匹配 P8.1/HDR10 4K60、场景切换、单帧闪光、渐变）。输出不同有效 PTS 的 GPU submit 数、原始解码/VO 次数、真实 EOF、峰值 read/skip/force 汇总和各阶段墙钟耗时。性能目标为 >=57 distinct GPU submits/s 且无新增错误，不代表物理呈现。
+
+若可使用校准或离屏采集，须另测逐 PTS HDR 亮度/图像差异；否则画质及物理输出未验证。汇总计数和源码提取的 I/O/metadata 测试均不能证明逐帧显示保真度。保留 P7 MEL/FEL 及普通 EOF 回归。默认行为不变；不将此实验默认开启。

@@ -666,7 +666,7 @@ public:
             return {false, handle, "NATIVE_PLAYBACK_FAILED"};
         }
         diagnosticsStopped_ = false;
-        hwObservationMediaActive_ = true;
+        // 仅命令回复绑定的当前 playlist_entry_id 已 FILE_LOADED 后激活观测。
         firstFrameSent_ = false;
         // 抑制旧文件残留 time-pos：在新文件 FILE_LOADED 之前不派发 position，
         // 避免旧媒体进度携带新 eventEpoch_ 误报到 ArkTS。
@@ -805,11 +805,12 @@ public:
         std::lock_guard<std::mutex> lock(lifecycleMutex_);
         if (const char* error = RuntimeAdmissionError()) return {false, handle, error};
         if (released_) return {false, handle, "RELEASED"};
-        hwObservationMediaActive_ = false;
-        if (hwObservationBound_) ControlHardwareObservation(MPV_HOST_HW_STOP, handle, eventEpoch_.load(), generation_.load());
+        // 先在 completionMutex_ 内撤销加载归属，迟到 FILE_LOADED 不得重新激活。
         // 窗口分离后仍须停止已初始化的播放器，且撤销尚未交付的结束事件。
         smb_.Revoke();
         InvalidateCompletion();
+        hwObservationMediaActive_ = false;
+        if (hwObservationBound_) ControlHardwareObservation(MPV_HOST_HW_STOP, handle, eventEpoch_.load(), generation_.load());
         if (!mpvInitialized_) return {false, handle, "SURFACE_UNAVAILABLE"};
         const char* command[] = {"stop", nullptr};
         if (mpv_command_async(player_.get(), 0, command) < 0) return {false, handle, "NATIVE_PLAYBACK_FAILED"};
@@ -918,11 +919,11 @@ public:
         std::lock_guard<std::mutex> lock(lifecycleMutex_);
         vidall::runtime::ParkIfTerminal(IsRecoverySession());
         if (released_) return;
+        smb_.Revoke();
+        InvalidateCompletion();
         hwObservationMediaActive_ = false;
         if (hwObservationEverBound_) ControlHardwareObservation(MPV_HOST_HW_CLOSE,
             surfaceSessionHandle_.load(), eventEpoch_.load(), generation_.load());
-        smb_.Revoke();
-        InvalidateCompletion();
         released_ = true;
         // gpu-next 的 VO 由 mpv 持有，最终 destroy 时客户端与事件线程已消失。
         // 先走正常的 VO 重配置关闭旧输出，让 mapper 的 owner 故障仍能被观察。
@@ -1143,6 +1144,18 @@ private:
         return ok;
     }
 
+    // 事件线程独占 loadedEntry；回复可能在 FILE_LOADED 前或后到达。
+    // 只有当前加载命令回复确证的条目仍加载且未结束时，才允许查询实际提交证据。
+    void RefreshHardwareObservation(std::int64_t loadedEntry)
+    {
+        std::lock_guard<std::mutex> lock(completionMutex_);
+        const bool active = loadedEntry > 0 && completionEpoch_ != 0 &&
+                            completionEpoch_ == eventEpoch_.load() && completionReplied_ &&
+                            completionEntry_ == loadedEntry && !released_.load();
+        if (hwObservationMediaActive_.exchange(active) != active)
+            hwEvidenceFence_->fetch_add(2);
+    }
+
     struct HardwareEvidence {
         std::string wire;
         std::uint64_t revision = 0;
@@ -1277,6 +1290,7 @@ private:
             Dispatch("position", msg);
         };
         int64_t activeEntry = -1;
+        int64_t loadedEntry = -1;
         auto nextHardwarePoll = std::chrono::steady_clock::time_point{};
         while (!stopEvents_) {
             mpv_event* event = mpv_wait_event(player, 0.1);
@@ -1300,8 +1314,13 @@ private:
             }
             if (event->event_id == MPV_EVENT_START_FILE && event->data) {
                 activeEntry = static_cast<const mpv_event_start_file*>(event->data)->playlist_entry_id;
+                loadedEntry = -1;
+                RefreshHardwareObservation(loadedEntry);
             }
-            if (event->event_id == MPV_EVENT_COMMAND_REPLY) CompletionReply(*event);
+            if (event->event_id == MPV_EVENT_COMMAND_REPLY) {
+                CompletionReply(*event);
+                RefreshHardwareObservation(loadedEntry);
+            }
             // VIDEO_RECONFIG只表明输出格式已更新，Vulkan首帧/音频可能还在初始化。
             // 首次重启完成后再通知playing；seek/尺寸更新不重复，非Vulkan路径由渲染循环通知。
             if (renderBackend_ == vidall::render::RenderBackend::Vulkan &&
@@ -1321,10 +1340,10 @@ private:
             if (event->event_id == MPV_EVENT_END_FILE) {
                 const auto* end = static_cast<mpv_event_end_file*>(event->data);
                 CompleteFile(end);
+                if (end && end->playlist_entry_id == loadedEntry) loadedEntry = -1;
+                RefreshHardwareObservation(loadedEntry);
                 if (!end || end->playlist_entry_id != activeEntry) continue;
                 activeEntry = -1;
-                hwObservationMediaActive_ = false;
-                hwEvidenceFence_->fetch_add(2);
                 // 重置 video-params 缓存，避免跨文件残留旧属性
                 vpPixfmt_.clear(); vpHwPixfmt_.clear(); vpBitDepth_ = 0; vpPrimaries_.clear();
                 vpTransfer_.clear(); vpMatrix_.clear(); vpVideoRange_.clear();
@@ -1348,6 +1367,8 @@ private:
                 // positionActive_ 置 false，旧文件残留的 time-pos 会被丢弃，
                 // 不会携带新 eventEpoch_ 误报旧媒体进度。
                 positionActive_ = true;
+                loadedEntry = activeEntry;
+                RefreshHardwareObservation(loadedEntry);
             }
             if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
                 const auto* prop = static_cast<mpv_event_property*>(event->data);

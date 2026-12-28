@@ -16,6 +16,10 @@
 * map/render/submit/draw/flip 的 count/total/max_ns 为 CPU 墙钟调用区间，彼此可能重叠，不可简单相加；flip 包括 swap 等待，不是物理呈现。reshape GPU samples 为 libplacebo 回调实际计时样本，可能延迟/缓存复用，不是当前帧 GPU 延迟或每帧独立 GPU 计时。
 * 测试输入、同一候选和设备、会话及 reset epoch 必须对齐；不得公开用户文件名、路径、原始日志。默认关闭和开启分别跑三次，比较新增汇总观测开销；若结果改变，报告观测扰动而非性能改进。
 
+## 术语速查
+
+`decoder-avframe` 指底层解码返回帧；`decoder-delivery` 指播放器解码包装层真正交付的视频帧。`vo-attempt`/`vo-drop-before-draw`/`vo-draw-call` 分别是输出调度尝试、绘制前丢帧、驱动绘制调用；`gpu-valid-submit` 是渲染及交换链提交均成功的观察，不能等同实际面板呈现。`checkpoint` 是同一次会话的累计检查点，`reset`/`destroy` 是重置/销毁边界；采样时只对同一 epoch 的累计值求差。
+
 ## 后续受控素材和通过判据
 
 在离线工具链生成 15–30 s、3840×1920、60 fps HEVC Main10、固定 x265 参数/GOP/码率、确定性运动图案。先同一 local 文件三次，后同 NAS 传输对照；固定播放器参数、音频/silent 对照、热机/播放区间（至少 10s）、记录重启/seek/暂停排除段。SDR 与 PQ/HDR10；P8.1 采用同一合法 HDR10 BL（无 RPU vs 合法 RPU，逐包/解码验证）。P5 的 BL 为 IPTPQc2，不得把去掉 RPU 的 P5 误称 SDR。P5 取已获用户授权的实际样本，仅匿名编号。P7 用已验证的 240-frame MEL/FEL 合成样本，P8.1 另含静音真实 EOF。

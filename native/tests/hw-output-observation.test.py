@@ -29,6 +29,15 @@ assert 'actual_surface && actual_surface == g->hw_output_surface_id' in flip
 assert 'hw_output_current_or_confirmed' in flip
 assert 'if (surface_rc == 0)' in window and 'ctx->surface_id = surface' in window
 assert 'event->hardwareFence->load() != event->hardwareRevision' in native
+# 真实 event loop 四条路径必须共同接入回复身份门禁，禁止 Load 提前激活。
+event_loop=extract(native,'    void EventLoop(')
+for marker in ['MPV_EVENT_START_FILE && event->data','MPV_EVENT_COMMAND_REPLY) {','MPV_EVENT_END_FILE) {','MPV_EVENT_FILE_LOADED) {']:
+    branch=extract(event_loop,'if (event->event_id == '+marker)
+    assert 'RefreshHardwareObservation(loadedEntry)' in branch
+assert 'hwObservationMediaActive_ = true' not in extract(native,'    NativeResult Load(')
+for method in ['    NativeResult Stop(', '    void Release()']:
+    body=extract(native,method)
+    assert body.index('InvalidateCompletion();') < body.index('ControlHardwareObservation(')
 assert (args.mpv/'common/host_hw_output_api.h').read_bytes()==(ROOT/'native/mpv/host_hw_output_api.h').read_bytes()
 c=r"""
 #include <assert.h>
@@ -94,6 +103,9 @@ cpp=r"""
 #include <cstring>
 #include <cassert>
 #include <iostream>
+#include <mutex>
+#include <vector>
+#include <mpv/client.h>
 #include "host_hw_output_api.h"
 struct mpv_handle{};
 namespace vidall::render { enum class RenderBackend {Vulkan,Software}; }
@@ -110,6 +122,22 @@ struct Harness {
  std::atomic<uint64_t> eventEpoch_{3},generation_{4},surfaceSessionHandle_{9};
  std::atomic<bool> hwObservationFaulted_{false},positionActive_{true},hwObservationMediaActive_{true},released_{false},hwPolicyDisabled_{false},hwPolicyKnown_{true};
  vidall::render::RenderBackend renderBackend_=vidall::render::RenderBackend::Vulkan;
+ std::mutex completionMutex_;
+ uint64_t completionEpoch_=3,eventSequence_=0;
+ int64_t completionEntry_=10;
+ bool completionReplied_=true;
+ std::vector<mpv_event_end_file> completionEnded_;
+ // 仅替代回调投递，保留真实完成逻辑的 epoch 关闭契约。
+ void DispatchCompletion(int){completionEpoch_=0;}
+ void reply(uint64_t id,int64_t entry,int error=0){
+  char key[]="playlist_entry_id";char* keys[]={key};
+  mpv_node value{};value.format=MPV_FORMAT_INT64;value.u.int64=entry;
+  mpv_node_list list{};list.num=1;list.keys=keys;list.values=&value;
+  mpv_event_command command{};command.result.format=MPV_FORMAT_NODE_MAP;command.result.u.list=&list;
+  mpv_event event{};event.reply_userdata=id;event.error=error;event.data=&command;
+  CompletionReply(event);
+ }
+ void end(int64_t entry){mpv_event_end_file event{};event.playlist_entry_id=entry;event.reason=MPV_END_FILE_REASON_EOF;CompleteFile(&event);}
  bool known(const char* s){return ReadHardwareEvidence(player_.get()).wire==s;}
  METHODS
 };
@@ -126,11 +154,44 @@ int main(){
  record.state=MPV_HOST_HW_HARDWARE;h.hwEvidenceFence_->fetch_add(1);assert(h.known("|hw1|unknown|0|0|0"));h.hwEvidenceFence_->fetch_add(1);
  h.positionActive_=false;assert(h.known("|hw1|unknown|0|0|0"));h.positionActive_=true;
  h.hwPolicyDisabled_=true;assert(h.known("|hw1|policy-disabled|3|4|0"));h.hwPolicyDisabled_=false;
- control_ok=false;auto re=h.hwEvidenceFence_->load();assert(!h.ControlHardwareObservation(MPV_HOST_HW_SEEK,9,3,4));
+ // 锁定真实命令回复关联，重载旧 END_FILE 不得屏蔽新媒体，也不能凭 FILE_LOADED 就声称硬件输出。
+ assert(h.BeginCompletion(4)==4);
+ h.hwObservationMediaActive_=false; // 真正 Load() 的提交前清理。
+ h.end(10);h.RefreshHardwareObservation(-1);
+ h.RefreshHardwareObservation(20); // FILE_LOADED 先于新命令回复
+ assert(!h.hwObservationMediaActive_&&h.known("|hw1|unknown|0|0|0"));
+ h.reply(3,10);h.RefreshHardwareObservation(20); // stale reply
+ assert(!h.hwObservationMediaActive_);
+ h.reply(4,20);h.RefreshHardwareObservation(20);
+ assert(h.hwObservationMediaActive_&&h.known("|hw1|unknown|0|0|0")); // 旧 load3 提交仍不匹配
+ record.load_generation=4;record.state=MPV_HOST_HW_PENDING;
+ assert(h.known("|hw1|unknown|0|0|0"));
+ record.state=MPV_HOST_HW_HARDWARE;
+ assert(h.known("|hw1|hardware|4|4|7"));
+ auto re0=h.hwEvidenceFence_->load();
+ h.end(10);h.RefreshHardwareObservation(20); // late END_FILE from replaced file
+ assert(h.hwEvidenceFence_->load()==re0&&h.known("|hw1|hardware|4|4|7"));
+ h.end(20);h.RefreshHardwareObservation(-1);
+ assert(!h.hwObservationMediaActive_&&h.hwEvidenceFence_->load()==re0+2);
+ assert(h.known("|hw1|unknown|0|0|0"));
+ assert(h.BeginCompletion(5)==5);h.reply(5,30);h.RefreshHardwareObservation(-1); // reply first
+ assert(!h.hwObservationMediaActive_);
+ h.RefreshHardwareObservation(30);assert(h.hwObservationMediaActive_);
+ record.load_generation=5;assert(h.known("|hw1|hardware|5|4|7"));
+ h.InvalidateCompletion();h.RefreshHardwareObservation(30); // stop/close, late load signal
+ assert(!h.hwObservationMediaActive_&&h.known("|hw1|unknown|0|0|0"));
+ assert(h.BeginCompletion(6)==6);h.end(40);h.reply(6,40);h.RefreshHardwareObservation(40); // end before reply
+ assert(!h.hwObservationMediaActive_&&h.known("|hw1|unknown|0|0|0"));
+ assert(h.BeginCompletion(7)==7);h.reply(7,50,-1);h.RefreshHardwareObservation(50); // rejected load
+ assert(!h.hwObservationMediaActive_);
+ // 正常取样仍要求真正同一 load 的已提交帧。
+ assert(h.BeginCompletion(8)==8);h.reply(8,60);h.RefreshHardwareObservation(60);
+ record.load_generation=8;assert(h.known("|hw1|hardware|8|4|7"));
+ control_ok=false;auto re=h.hwEvidenceFence_->load();assert(!h.ControlHardwareObservation(MPV_HOST_HW_SEEK,9,8,4));
  assert(h.hwEvidenceFence_->load()==re+2 && h.known("|hw1|unknown|0|0|0"));
  std::cout<<"PASS actual HAR evidence read/control source with tuple and revision doubles\n";
 }
-""".replace('METHODS',extract(native,'    bool ControlHardwareObservation(')+'\n'+extract(native,'    struct HardwareEvidence')+';\n'+extract(native,'    HardwareEvidence ReadHardwareEvidence('))
+""".replace('METHODS','\n'.join(extract(native, marker) for marker in ['    std::uint64_t BeginCompletion(','    void InvalidateCompletion(', '    void CompletionReply(', '    void CompleteFile(', '    void RefreshHardwareObservation(', '    bool ControlHardwareObservation('])+'\n'+extract(native,'    struct HardwareEvidence')+';\n'+extract(native,'    HardwareEvidence ReadHardwareEvidence('))
 parser=(ROOT/'packages/vidall-player/src/main/ets/internal/hardwareOutputObservation.ets').read_text()
 ts=parser+r"""
 import assert from 'node:assert/strict';
@@ -153,6 +214,6 @@ with tempfile.TemporaryDirectory() as td:
     p=Path(td);(p/'producer.c').write_text(c);(p/'har.cpp').write_text(cpp);(p/'wire.ts').write_text(ts)
     subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-pthread','-I'+str(args.mpv),str(p/'producer.c'),'-o',str(p/'producer')],check=True)
     subprocess.run([str(p/'producer')],check=True)
-    subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-I'+str(ROOT/'native/mpv'),str(p/'har.cpp'),'-o',str(p/'har')],check=True)
+    subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-pthread','-I'+str(ROOT/'release/inputs/004-normal-core/include'),'-I'+str(ROOT/'native/mpv'),str(p/'har.cpp'),'-o',str(p/'har')],check=True)
     subprocess.run([str(p/'har')],check=True)
     subprocess.run(['node','--experimental-strip-types',str(p/'wire.ts')],check=True)
