@@ -75,7 +75,11 @@ COOPERATIVE_MPV_MARKERS = (COOPERATIVE_MPV_MARKER, COOPERATIVE_SCOPE_DISABLED_MA
                            b"VIDALL_PERF_V2 stage=lp-cache", b"VIDALL_PERF_V2 stage=lp-gpu-samples",
                            b"VIDALL_PERF_V3 stage=software-el-upload",
                            b"scope=vo-lifetime", b"gpu_upload_completion=unavailable",
-                           b"pool_released_handles=", b"pool_storage_estimate_bytes=")
+                           b"pool_released_handles=", b"pool_storage_estimate_bytes=",
+                           b"packed_frames=", b"packed_source_chroma_planes=", b"packed_uploads=",
+                           b"packed_preupload_fallbacks=", b"packed_upload_failures=", b"packed_copy_bytes=",
+                           b"packed_filter_precision_fallbacks=", b"packed_layout_fallbacks=", b"packed_scratch_fallbacks=",
+                           b"packed_copy_calls=", b"packed_copy_total_ns=", b"packed_copy_max_ns=")
 
 def check_cooperative_markers(codec_data, mpv_data):
     # NUL-delimited AVOption names plus concrete progress and scheduler strings.
@@ -118,7 +122,7 @@ def expected_source_patches(lock):
     order = ("mpv", "libplacebo", "mpvLifecycle", "mpvVulkanCompat",
              "mpvHostRecovery", "mpvDVObservation", "libplaceboDVObservation",
              "mpvOHCodecRetry", "mpvOHCodecP7Scope", "mpvOHCodecEofPerf",
-             "libplaceboPerfSegments", "mpvPerfSegments", "mpvMELUnusedELUpload", "mpvFELUploadObservation", "mpvFELTextureReuse")
+             "libplaceboPerfSegments", "mpvPerfSegments", "mpvMELUnusedELUpload", "mpvFELUploadObservation", "mpvFELTextureReuse", "mpvFELChromaInterleave")
     rows = []
     for key in order:
         path = lock["initialPorts"][key]
@@ -278,6 +282,7 @@ def main():
         "mpvMELUnusedELUploadGitBlob": blob_by_path[lock["initialPorts"]["mpvMELUnusedELUpload"]],
         "mpvFELUploadObservationGitBlob": blob_by_path[lock["initialPorts"]["mpvFELUploadObservation"]],
         "mpvFELTextureReuseGitBlob": blob_by_path[lock["initialPorts"]["mpvFELTextureReuse"]],
+        "mpvFELChromaInterleaveGitBlob": blob_by_path[lock["initialPorts"]["mpvFELChromaInterleave"]],
         "telemetryMarkerPresenceVerified": [marker.decode("ascii") for marker in TELEMETRY_MARKERS],
         "cooperativeMarkerPresenceVerified": [marker.rstrip(b"\0").decode("ascii") for marker in COOPERATIVE_CODEC_MARKERS] + [marker.decode("ascii") for marker in COOPERATIVE_MPV_MARKERS],
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, indent=2))

@@ -1,7 +1,7 @@
 name: Dolby Vision 新八库独立消费预检
 on:
   pull_request:
-    branches: [main, feat/dolby-vision-next-player, feat/dolby-vision-mel-upload, feat/dolby-vision-fel-upload-observation]
+    branches: [main, feat/dolby-vision-next-player, feat/dolby-vision-mel-upload, feat/dolby-vision-fel-upload-observation, feat/dolby-vision-fel-texture-reuse]
     paths:
       - '.github/workflows/dolby-vision-candidate-abi.yml'
       - 'native/config/dolby-vision-candidate-delivery.lock.json'
