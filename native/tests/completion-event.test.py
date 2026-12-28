@@ -8,7 +8,7 @@ def method(name):
     while depth:
         depth+=(source[i]=='{')-(source[i]=='}');i+=1
     return source[at:i]
-names=['std::uint64_t BeginCompletion(', 'void InvalidateCompletion()', 'void CompletionReply(', 'void CompleteFile(', 'void DispatchCompletion(']
+names=['std::uint64_t BeginCompletion(', 'void InvalidateCompletion()', 'void CompletionReply(', 'void CompleteFile(', 'void DispatchCompletion(' ,'void RefreshHardwareObservation(']
 legacy='--legacy-red' in sys.argv
 methods='' if legacy else '\n'.join(method(n) for n in names)
 start=source.index('            if (event->event_id == MPV_EVENT_END_FILE) {');begin=source.index('{',start);depth=1;i=begin+1
@@ -21,7 +21,8 @@ load='struct NativeResult {bool ok;uint64_t handle;const char* error;};' + metho
 load+=' NativeResult load(){return Load("same://input", "", "", "", 1);}'
 reply_line=''
 if not legacy:
-    reply_line=re.search(r'if \(event->event_id == MPV_EVENT_COMMAND_REPLY\) CompletionReply\(\*event\);',source).group(0)
+    reply_line=method('if (event->event_id == MPV_EVENT_COMMAND_REPLY) {')
+    assert 'CompletionReply(*event);' in reply_line and 'RefreshHardwareObservation(loadedEntry);' in reply_line
     stop=method('NativeResult Stop(')
     release=method('void Release()')
     assert stop.index('InvalidateCompletion();') < stop.index('mpv_command_async(')
@@ -77,7 +78,7 @@ const char* RuntimeAdmissionError(){return vidall::runtime::AdmissionError();}
 std::shared_ptr<vidall::runtime::SessionIsolation> isolation_;
 std::shared_ptr<std::atomic<bool>> callbackOpen_;
 std::mutex completionMutex_,callbackMutex_,lifecycleMutex_;void* eventTsfn_=this;bool rendererReady_=true;std::atomic<uint64_t> eventEpoch_{0},generation_{1},eventSequence_{0};std::atomic<bool> released_{false};
-uint64_t completionEpoch_=0,completionGeneration_=0;int64_t completionEntry_=-1;bool completionReplied_=false;std::vector<mpv_event_end_file> completionEnded_;bool mpvInitialized_=true;int64_t activeEntry=-1;
+uint64_t completionEpoch_=0,completionGeneration_=0;int64_t completionEntry_=-1;bool completionReplied_=false;std::vector<mpv_event_end_file> completionEnded_;bool mpvInitialized_=true;int64_t activeEntry=-1,loadedEntry=-1;
 static std::string EscapeMpvOptionValue(const std::string& input){return input;}
 vidall::smb::TicketStub smb_;
 int mpv_set_option_string(void*,const char*,const char*){return 0;}
