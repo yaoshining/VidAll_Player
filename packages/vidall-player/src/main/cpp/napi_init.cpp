@@ -151,9 +151,9 @@ std::string EscapeJsonString(const std::string& s)
 
 // 将 mpv "track-list" 属性（MPV_FORMAT_NODE_ARRAY，元素为 MPV_FORMAT_NODE_MAP）编码为
 // JSON 字符串上报给 ArkTS 层。每条轨道记录包含扩展元数据字段（codec/profile/level/
-// bitrate/default/forced/demux-fps/demux-samplerate/demux-channels 等）。
+// bitrate/default/forced/ff-index/demux-channel-count/demux-channels 等）。
 // 记录间以 \x1e（record separator）分隔作为去重键，完整 JSON 数组作为消息体。
-// 只保留 audio/sub 类型（视频轨不参与 ArkTS 层音轨/字幕选择 UI）。
+// 保留 audio/sub/video 类型；ff-index 是源内 FFmpeg 流索引，不能用作 mpv aid/sid。
 std::string EncodeTrackList(const mpv_node* node)
 {
     if (node == nullptr || node->format != MPV_FORMAT_NODE_ARRAY || node->u.list == nullptr) return "";
@@ -167,6 +167,7 @@ std::string EncodeTrackList(const mpv_node* node)
         const mpv_node_list* map = entry.u.list;
         // 收集字段
         int64_t id = -1;
+        int64_t streamIndex = -1;
         std::string type;
         std::string lang;
         std::string title;
@@ -179,7 +180,9 @@ std::string EncodeTrackList(const mpv_node* node)
         int forced = 0;
         double demuxFps = 0;
         double demuxSamplerate = 0;
-        double demuxChannels = 0;
+        int64_t demuxChannelCount = 0;
+        int64_t legacyDemuxChannelCount = 0;
+        std::string demuxChannelLayout;
         int64_t demuxW = 0;
         int64_t demuxH = 0;
         for (int j = 0; j < map->num; ++j) {
@@ -188,6 +191,8 @@ std::string EncodeTrackList(const mpv_node* node)
             const mpv_node& value = map->values[j];
             if (key == "id" && value.format == MPV_FORMAT_INT64) {
                 id = value.u.int64;
+            } else if (key == "ff-index" && value.format == MPV_FORMAT_INT64) {
+                streamIndex = value.u.int64;
             } else if (key == "type" && value.format == MPV_FORMAT_STRING && value.u.string != nullptr) {
                 type = value.u.string;
             } else if (key == "lang" && value.format == MPV_FORMAT_STRING && value.u.string != nullptr) {
@@ -202,6 +207,8 @@ std::string EncodeTrackList(const mpv_node* node)
                 profile = value.u.string;
             } else if (key == "level" && value.format == MPV_FORMAT_DOUBLE) {
                 level = value.u.double_;
+            } else if (key == "demux-bitrate" && value.format == MPV_FORMAT_INT64) {
+                bitrate = static_cast<double>(value.u.int64);
             } else if (key == "demux-bitrate" && value.format == MPV_FORMAT_DOUBLE) {
                 bitrate = value.u.double_;
             } else if (key == "default" && value.format == MPV_FORMAT_FLAG) {
@@ -210,10 +217,19 @@ std::string EncodeTrackList(const mpv_node* node)
                 forced = value.u.flag;
             } else if (key == "demux-fps" && value.format == MPV_FORMAT_DOUBLE) {
                 demuxFps = value.u.double_;
+            } else if (key == "demux-samplerate" && value.format == MPV_FORMAT_INT64) {
+                demuxSamplerate = static_cast<double>(value.u.int64);
             } else if (key == "demux-samplerate" && value.format == MPV_FORMAT_DOUBLE) {
                 demuxSamplerate = value.u.double_;
+            } else if (key == "demux-channel-count" && value.format == MPV_FORMAT_INT64) {
+                if (value.u.int64 > 0 && value.u.int64 <= INT32_MAX) demuxChannelCount = value.u.int64;
+            } else if (key == "demux-channels" && value.format == MPV_FORMAT_STRING && value.u.string != nullptr) {
+                demuxChannelLayout = value.u.string;
             } else if (key == "demux-channels" && value.format == MPV_FORMAT_DOUBLE) {
-                demuxChannels = value.u.double_;
+                // Historical numeric payload only. Never infer a count from a layout string.
+                const double count = value.u.double_;
+                if (std::isfinite(count) && count > 0 && count <= INT32_MAX && std::floor(count) == count)
+                    legacyDemuxChannelCount = static_cast<int64_t>(count);
             } else if (key == "demux-w" && value.format == MPV_FORMAT_INT64) {
                 demuxW = value.u.int64;
             } else if (key == "demux-h" && value.format == MPV_FORMAT_INT64) {
@@ -235,13 +251,20 @@ std::string EncodeTrackList(const mpv_node* node)
             ",\"selected\":" + (selected ? "1" : "0") +
             ",\"default\":" + (defaultTrack ? "1" : "0") +
             ",\"forced\":" + (forced ? "1" : "0");
+        if (streamIndex >= 0 && streamIndex <= INT32_MAX) json += ",\"ff_index\":" + std::to_string(streamIndex);
         if (!codec.empty()) json += ",\"codec\":\"" + EscapeJsonString(codec) + "\"";
         if (!profile.empty()) json += ",\"profile\":\"" + EscapeJsonString(profile) + "\"";
         if (level > 0) json += ",\"level\":" + std::to_string(static_cast<int>(level));
         if (bitrate > 0) json += ",\"bitrate\":" + std::to_string(static_cast<int64_t>(bitrate));
         if (type == "audio") {
             if (demuxSamplerate > 0) json += ",\"demux_samplerate\":" + std::to_string(static_cast<int>(demuxSamplerate));
-            if (demuxChannels > 0) json += ",\"demux_channels\":" + std::to_string(static_cast<int>(demuxChannels));
+            const int64_t count = demuxChannelCount > 0 ? demuxChannelCount : legacyDemuxChannelCount;
+            if (count > 0) {
+                // Backward-compatible numeric alias, plus unambiguous explicit count.
+                json += ",\"demux_channels\":" + std::to_string(count);
+                json += ",\"demux_channel_count\":" + std::to_string(count);
+            }
+            if (!demuxChannelLayout.empty()) json += ",\"demux_channel_layout\":\"" + EscapeJsonString(demuxChannelLayout) + "\"";
         }
         if (type == "video" && demuxFps > 0) {
             json += ",\"demux_fps\":" + std::to_string(demuxFps);

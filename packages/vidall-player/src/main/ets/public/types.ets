@@ -72,6 +72,8 @@ export interface ExternalSubtitle {
 
 export interface PlayerTrack {
   id: number;
+  // FFmpeg 源内 stream index（0 合法）；仅元数据，不能替代 id 选择轨道，未知省略。
+  streamIndex?: number;
   kind: PlayerTrackKind;
   language?: string;
   title?: string;

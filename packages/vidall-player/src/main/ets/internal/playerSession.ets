@@ -956,6 +956,11 @@ export class PlayerSession implements VidAllPlayer {
       if (title.length > 0) {
         track.title = title;
       }
+      // FFmpeg stream index is independent of the mpv selection id; 0 is valid.
+      const streamIndex = r['ff_index'] ?? r['ff-index'];
+      if (typeof streamIndex === 'number' && Number.isSafeInteger(streamIndex) && streamIndex >= 0) {
+        track.streamIndex = streamIndex;
+      }
       // 扩展元数据
       const codec = String(r['codec'] ?? '');
       if (codec.length > 0) {
@@ -987,9 +992,15 @@ export class PlayerSession implements VidAllPlayer {
         if (sampleRate !== undefined && sampleRate !== null && Number.isFinite(Number(sampleRate)) && Number(sampleRate) > 0) {
           track.sampleRate = Number(sampleRate);
         }
-        const channels = r['demux_channels'] ?? r['demux-channels'];
-        if (channels !== undefined && channels !== null && Number.isFinite(Number(channels)) && Number(channels) > 0) {
-          track.channels = Number(channels);
+        const legacyChannels = r['demux-channels'];
+        const channels = r['demux_channel_count'] ?? r['demux-channel-count'] ?? r['demux_channels'] ??
+          (typeof legacyChannels === 'number' ? legacyChannels : undefined);
+        if (typeof channels === 'number' && Number.isSafeInteger(channels) && channels > 0) {
+          track.channels = channels;
+        }
+        const layout = r['demux_channel_layout'] ?? r['demux-channel-layout'] ?? legacyChannels;
+        if (typeof layout === 'string' && layout.length > 0) {
+          track.channelLayout = layout;
         }
       }
       // 视频轨道特有（如果 type 包含 video）
