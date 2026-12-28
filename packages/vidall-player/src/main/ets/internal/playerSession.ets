@@ -336,6 +336,9 @@ export class PlayerSession implements VidAllPlayer {
   addExternalAudio(audio: ExternalAudio): Promise<void> {
     return this.enqueue('addExternalAudio', () => {
       this.requireActiveSessionState('addExternalAudio');
+      if (this.source?.webDavHttpsTrust !== undefined) {
+        throw lifecycleFailure('WEBDAV_TLS_SOURCE_RESTRICTED', '受信任 WebDAV HTTPS 会话不允许外挂媒体。');
+      }
       validateExternalAudio(audio);
       this.tracks.push({ id: this.nextTrackId(), kind: 'audio', title: audio.title, language: audio.language, selected: false, recognitionStatus: 'recognized' });
       this.emitTracks();
@@ -348,6 +351,9 @@ export class PlayerSession implements VidAllPlayer {
       // 网络失败或停止后进入 error/idle 状态：source 可能仍存在，但会话已不可
       // 继续编辑轨道，需与 selectTrack/setSubtitleDelay 一致地要求活跃状态。
       this.requireActiveSessionState('addExternalSubtitle');
+      if (this.source?.webDavHttpsTrust !== undefined) {
+        throw lifecycleFailure('WEBDAV_TLS_SOURCE_RESTRICTED', '受信任 WebDAV HTTPS 会话不允许外挂媒体。');
+      }
       validateExternalSubtitle(subtitle);
       const nextId = this.nextTrackId();
       this.tracks.push({

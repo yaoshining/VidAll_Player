@@ -1,0 +1,59 @@
+name: WebDAV HTTPS 源专属信任回归
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/webdav-https-trust.yml'
+      - 'native/runtime/webdav_https_trust*.h'
+      - 'native/tests/webdav-https-trust*'
+      - 'packages/vidall-player/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 源专属 trust 参数与命令隔离
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -I native/runtime native/tests/webdav-https-trust.test.cpp -o "$RUNNER_TEMP/webdav-trust"
+          "$RUNNER_TEMP/webdav-trust"
+          python3 -B native/tests/host-survival/load-entry.test.py
+          python3 -B native/tests/completion-event.test.py
+      - uses: actions/checkout@v4
+        with:
+          repository: FFmpeg/FFmpeg
+          ref: 74e4393595cf2b5857f0da925c4e0dd74ea306e5
+          path: .cache/webdav-ffmpeg9
+          persist-credentials: false
+      - name: 实际相同 FFmpeg 9.1 GnuTLS 后端
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgnutls28-dev pkg-config openssl
+          cd .cache/webdav-ffmpeg9
+          test "$(git rev-parse HEAD)" = 74e4393595cf2b5857f0da925c4e0dd74ea306e5
+          ./configure --prefix="$RUNNER_TEMP/ffmpeg9-webdav" --disable-everything --disable-programs --enable-ffprobe \
+            --disable-doc --disable-x86asm --disable-autodetect --enable-shared --disable-static \
+            --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample \
+            --enable-network --enable-gnutls --enable-protocol=file,http,https,tls,tcp \
+            --enable-demuxer=wav --enable-decoder=pcm_s16le
+          grep -Fx '#define CONFIG_GNUTLS 1' config.h
+          make -j2
+          make install
+      - name: 精确后端能力、证书摘要和 TLS 环回正反例
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="$RUNNER_TEMP/ffmpeg9-webdav"
+          export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
+          export LD_LIBRARY_PATH="$prefix/lib"
+          c++ -std=c++17 -Wall -Wextra -Werror -I native/runtime native/tests/webdav-https-trust-ffmpeg.test.cpp \
+            $(pkg-config --cflags --libs libavformat libavutil) -o "$RUNNER_TEMP/webdav-trust-ffmpeg"
+          "$RUNNER_TEMP/webdav-trust-ffmpeg"
+          python3 -B native/tests/webdav-https-trust-loopback.test.py --ffprobe "$prefix/bin/ffprobe"

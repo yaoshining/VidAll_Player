@@ -29,6 +29,7 @@
 #if VIDALL_MPV_AVAILABLE
 #include <ace/xcomponent/native_interface_xcomponent.h>
 #include <mpv/client.h>
+#include "webdav_https_trust_ffmpeg.h"
 #include "mpv_smb_stream.h"
 #include <dlfcn.h>
 #include "../../../../../native/diagnostics/diagnostics.h"
@@ -622,12 +623,24 @@ public:
 
     NativeResult Load(const std::string& uri, const std::string& headerFields,
                        const std::string& smbUsername, const std::string& smbPassword, std::uint64_t handle,
-                       std::uint64_t loadGeneration = 0)
+                       std::uint64_t loadGeneration = 0,
+                       const std::string& trustOrigin = "", const std::string& certificatePemPath = "",
+                       const std::string& certificatePemSha256 = "", const std::string& peerName = "")
     {
         if (const char* error = RuntimeAdmissionError()) return {false, handle, error};
         std::lock_guard<std::mutex> lock(lifecycleMutex_);
         if (const char* error = RuntimeAdmissionError()) return {false, handle, error};
         if (released_) return {false, handle, "RELEASED"};
+        // 已批准证书只用于此直接媒体条目；拒绝不符合范围或未获确证的后端，不回退不安全 TLS。
+        vidall::network::WebDavTrustOptions trust;
+        if (!vidall::network::makeWebDavTrustOptions(uri, trustOrigin, certificatePemPath,
+                certificatePemSha256, peerName, headerFields, trust))
+            return {false, handle, "WEBDAV_TLS_TRUST_INVALID"};
+        if (trust.enabled && (!smbUsername.empty() || !smbPassword.empty() ||
+                !vidall::network::verifiedCertificateFile(certificatePemPath, certificatePemSha256)))
+            return {false, handle, "WEBDAV_TLS_TRUST_INVALID"};
+        if (trust.enabled && !vidall::network::supportsVerifiedWebDavTls())
+            return {false, handle, "WEBDAV_TLS_TRUST_UNAVAILABLE"};
         // 被排队拒绝的加载可形成空洞；显式代避免两端计数错位。
         const auto request = BeginCompletion(loadGeneration);
         if (!request) return {false, handle, "INPUT_INVALID"};
@@ -653,7 +666,14 @@ public:
         mpv_set_option_string(player_.get(), "http-header-fields", isSmb ? "" : headerFields.c_str());
         // COMMAND_REPLY / END_FILE 必须在 preparing 入队之后才能交付。
         std::lock_guard<std::mutex> terminalLock(completionMutex_);
-        const char* command[] = {"loadfile", isSmb ? smbUri.c_str() : uri.c_str(), "replace", nullptr};
+        const char* ordinaryCommand[] = {"loadfile", isSmb ? smbUri.c_str() : uri.c_str(), "replace", nullptr};
+        // 只对已校验的原始 HTTPS URI 生成内部 lavf 前缀，避免其它 stream backend 忽略 FFmpeg 约束。
+        const std::string trustedUri = trust.enabled ? "lavf://" + uri : "";
+        const char* trustedCommand[] = {"loadfile", trustedUri.c_str(), "replace", "-1", trust.fileOptions.c_str(), nullptr};
+        const char** command = trust.enabled ? trustedCommand : ordinaryCommand;
+        completionWebDavTrust_ = trust.enabled;
+        // 新的普通加载必须确认自己的 FILE_LOADED 后才解除旧受限媒体的外部命令保护。
+        if (trust.enabled) webDavTrustRestricted_ = true;
         using HostLoad = int (*)(mpv_handle*, std::uint64_t, std::uint64_t, const char**);
         static const auto hostLoad = reinterpret_cast<HostLoad>(vidall::runtime::ResolveMpvSymbol("mpv_host_loadfile_async"));
         if (hwObservationBound_ && hostLoad)
@@ -746,6 +766,8 @@ public:
         if (released_) return {false, handle, "RELEASED"};
         if (!rendererReady_) return {false, handle, "SURFACE_UNAVAILABLE"};
         if (property.empty()) return {false, handle, "INPUT_INVALID"};
+        if (webDavTrustRestricted_.load() && !vidall::network::safeTrustedPlaybackProperty(property))
+            return {false, handle, "WEBDAV_TLS_SOURCE_RESTRICTED"};
         if (hwObservationBound_ && (property == "time-pos" || property == "playback-time" ||
             property == "percent-pos" || property == "chapter" || property == "edition"))
             ControlHardwareObservation(MPV_HOST_HW_SEEK, handle, eventEpoch_.load(), generation_.load());
@@ -794,6 +816,7 @@ public:
         if (released_) return {false, handle, "RELEASED"};
         if (!rendererReady_) return {false, handle, "SURFACE_UNAVAILABLE"};
         if (uri.empty()) return {false, handle, "INPUT_INVALID"};
+        if (webDavTrustRestricted_.load()) return {false, handle, "WEBDAV_TLS_SOURCE_RESTRICTED"};
         const char* command[] = {kind == "subtitle" ? "sub-add" : "audio-add", uri.c_str(), nullptr};
         return mpv_command_async(player_.get(), 0, command) >= 0
             ? NativeResult{true, handle, "OK"} : NativeResult{false, handle, "NATIVE_PLAYBACK_FAILED"};
@@ -1154,6 +1177,7 @@ private:
                             completionEntry_ == loadedEntry && !released_.load();
         if (hwObservationMediaActive_.exchange(active) != active)
             hwEvidenceFence_->fetch_add(2);
+        if (active) webDavTrustRestricted_ = completionWebDavTrust_;
     }
 
     struct HardwareEvidence {
@@ -2125,6 +2149,8 @@ private:
     std::uint64_t completionEpoch_ = 0;
     int64_t completionEntry_ = -1;
     bool completionReplied_ = false;
+    bool completionWebDavTrust_ = false; // completionMutex_ 下与实际加载命令绑定。
+    std::atomic<bool> webDavTrustRestricted_{false};
     std::vector<mpv_event_end_file> completionEnded_;
     std::atomic<std::uint64_t> eventEpoch_{0};
     std::atomic<std::uint64_t> eventSequence_{0};
@@ -2552,21 +2578,26 @@ napi_value DetachSurface(napi_env env, napi_callback_info info)
 
 napi_value Load(napi_env env, napi_callback_info info)
 {
-    napi_value args[6] = {nullptr};
+    napi_value args[10] = {nullptr};
     double requestedGeneration = 0; size_t argc = 0; std::uint64_t handle = 0;
     std::string uri; std::string headerFields; std::string smbUsername; std::string smbPassword;
-    if (!GetArguments(env, info, 6, args, argc) || (argc != 5 && argc != 6) || !ReadHandle(env, args[0], handle) ||
+    std::string trustOrigin, certificatePemPath, certificatePemSha256, peerName;
+    if (!GetArguments(env, info, 10, args, argc) || (argc != 5 && argc != 6 && argc != 10) || !ReadHandle(env, args[0], handle) ||
         !ReadString(env, args[1], uri) || !ReadString(env, args[2], headerFields) ||
         !ReadString(env, args[3], smbUsername) || !ReadString(env, args[4], smbPassword)) return nullptr;
-    if (argc == 6 && (napi_get_value_double(env, args[5], &requestedGeneration) != napi_ok ||
+    if (argc >= 6 && (napi_get_value_double(env, args[5], &requestedGeneration) != napi_ok ||
         !std::isfinite(requestedGeneration) || requestedGeneration < 1 || requestedGeneration > 9007199254740991.0 ||
         std::floor(requestedGeneration) != requestedGeneration)) return nullptr;
+    if (argc == 10 && (!ReadString(env, args[6], trustOrigin) || !ReadString(env, args[7], certificatePemPath) ||
+        !ReadString(env, args[8], certificatePemSha256) || !ReadString(env, args[9], peerName) ||
+        trustOrigin.empty() || certificatePemPath.empty() || certificatePemSha256.empty() || peerName.empty())) return nullptr;
     const auto loadGeneration = static_cast<std::uint64_t>(requestedGeneration);
 #if VIDALL_MPV_AVAILABLE
     return QueueNative(env, handle, [=]() mutable -> NativeResult {
     std::shared_ptr<NativeSession> session = FindSession(handle, env);
     if (session != nullptr) {
-        NativeResult result = session->Load(uri, headerFields, smbUsername, smbPassword, handle, loadGeneration);
+        NativeResult result = session->Load(uri, headerFields, smbUsername, smbPassword, handle, loadGeneration,
+                                            trustOrigin, certificatePemPath, certificatePemSha256, peerName);
         smbUsername.assign(smbUsername.size(), '\0');
         smbPassword.assign(smbPassword.size(), '\0');
         return result;

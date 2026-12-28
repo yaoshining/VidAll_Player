@@ -165,6 +165,7 @@ struct Harness {
  uint64_t completionEpoch_=3,eventSequence_=0;
  int64_t completionEntry_=10;
  bool completionReplied_=true;
+ bool completionWebDavTrust_=false;std::atomic<bool> webDavTrustRestricted_{false};
  std::vector<mpv_event_end_file> completionEnded_;
  // 仅替代回调投递，保留真实完成逻辑的 epoch 关闭契约。
  void DispatchCompletion(int){completionEpoch_=0;}
