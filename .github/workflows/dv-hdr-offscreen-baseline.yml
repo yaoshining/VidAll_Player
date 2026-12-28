@@ -44,5 +44,8 @@ jobs:
           export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
           test -f "$VK_ICD_FILENAMES"
           cc -std=c11 -Wall -Wextra -Werror $(pkg-config --cflags libplacebo) -c native/tests/hdr-offscreen-baseline.test.c -o "$RUNNER_TEMP/hdr-baseline.o"
-          c++ "$RUNNER_TEMP/hdr-baseline.o" $(pkg-config --libs --static libplacebo) -lvulkan -lm -o "$RUNNER_TEMP/hdr-baseline"
+          # Ubuntu's glslang static pkg-config dependencies have an archive
+          # ordering cycle with SPIRV-Tools-opt. Resolve the existing packaged
+          # closure explicitly; keep all shader compilation code unchanged.
+          c++ "$RUNNER_TEMP/hdr-baseline.o" -Wl,--start-group $(pkg-config --libs --static libplacebo) -lSPIRV-Tools-opt -lSPIRV-Tools -Wl,--end-group -lvulkan -lm -o "$RUNNER_TEMP/hdr-baseline"
           "$RUNNER_TEMP/hdr-baseline"
