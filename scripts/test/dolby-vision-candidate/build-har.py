@@ -236,7 +236,9 @@ def har_integrity(har, libs, bridge, project, base, native, work):
         raise CandidateHarMismatch(compare_candidate_runtime(actual, libs, project, base, native, bridge, work))
     recovery_exports = subprocess.check_output([str(native / "llvm/bin/llvm-nm"), "-D", "--defined-only", "--format=posix", str(recovery_core)], text=True, timeout=30)
     combined = module("combined_candidate", ROOT / "native/scripts/verify-dv-combined-sdk.py")
-    combined.check_public_exports({line.split()[0] for line in recovery_exports.splitlines() if line.split()})
+    public_symbols = {line.split()[0] for line in recovery_exports.splitlines() if line.split()}
+    combined.check_public_exports(public_symbols)
+    combined.check_hw_output_exports(public_symbols)
     mpv_bytes = recovery_core.read_bytes()
     combined.check_telemetry_markers(mpv_bytes)
     combined.check_cooperative_markers(codec_bytes, mpv_bytes)

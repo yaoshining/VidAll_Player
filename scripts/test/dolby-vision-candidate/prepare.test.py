@@ -18,6 +18,7 @@ def module(name, path):
     return m
 P = module("prep_test", "prepare.py")
 B = module("build_test", "build-har.py")
+V = module("verify_hw_test", "../../../native/scripts/verify-dv-combined-sdk.py")
 
 
 class CandidateTests(unittest.TestCase):
@@ -25,6 +26,28 @@ class CandidateTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+
+    def test_hw_output_v1_header_and_exports(self):
+        h = self.root / V.HW_OUTPUT_HEADER
+        h.parent.mkdir(parents=True)
+        h.write_bytes((B.ROOT / "native/mpv/host_hw_output_api.h").read_bytes())
+        expected = {"abiVersion": 65536, "header": V.HW_OUTPUT_HEADER,
+                    "headerSHA256": V.HW_OUTPUT_HEADER_SHA256,
+                    "headerGitBlob": V.HW_OUTPUT_HEADER_GIT_BLOB, "recordBytes": 56,
+                    "exports": sorted(V.HW_OUTPUT_EXPORTS), "targetRuntimeVerified": False}
+        V.check_hw_output_header(self.root, {"hardwareOutputObservation": expected})
+        V.check_hw_output_exports(V.HW_OUTPUT_EXPORTS)
+        for exports in ({}, {"mpv_host_hw_output_control_v1"},
+                        V.HW_OUTPUT_EXPORTS | {"mpv_host_hw_output_extra"}):
+            with self.assertRaises(ValueError):
+                V.check_hw_output_exports(exports)
+        with self.assertRaises(ValueError):
+            V.check_private_perf_dynsym({"mp_hw_output_commit"}, "fixture.so")
+        with self.assertRaises(ValueError):
+            V.check_hw_output_header(self.root, {"hardwareOutputObservation": dict(expected, recordBytes=48)})
+        h.write_bytes(h.read_bytes() + b"\n")
+        with self.assertRaises(ValueError):
+            V.check_hw_output_header(self.root, {"hardwareOutputObservation": expected})
 
     def fixture(self, bad=False):
         tar = self.root / "fixture.tgz"
