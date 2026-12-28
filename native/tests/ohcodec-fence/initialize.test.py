@@ -54,6 +54,10 @@ int main() {
  { Harness h;options.clear();assert(h.Initialize("/fonts","no","",""));
    assert(options.at("load-console")=="no"&&options.at("sub-font-provider")=="none");
    assert(options.at("sub-fonts-dir")=="/fonts"&&!options.count("sid")); }
+ { Harness h;options.clear();assert(h.Initialize("","no","",""));assert(!options.count("vidall-perf-observation")); }
+ { Harness h;options.clear();assert(h.Initialize("","no","","","standard",false));assert(!options.count("vidall-perf-observation")); }
+ { Harness h;options.clear();assert(h.Initialize("","no","","","standard",true));assert(options.at("vidall-perf-observation")=="yes"); }
+ { Harness h;failOption="vidall-perf-observation";assert(!h.Initialize("","no","","","standard",true));failOption.clear(); }
  { Harness h;failOption="load-console";assert(!h.Initialize("","no","",""));failOption.clear(); }
  gpu=true;options.clear();
  { Harness h;assert(h.Initialize("","auto","","","compatible"));
