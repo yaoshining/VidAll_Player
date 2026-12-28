@@ -69,10 +69,10 @@ index 0000000..9d1b274
 +#endif
 diff --git a/common/hw-output-state.h b/common/hw-output-state.h
 new file mode 100644
-index 0000000..ad0ef33
+index 0000000..40de8a5
 --- /dev/null
 +++ b/common/hw-output-state.h
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,217 @@
 +/* Internal source-port observation primitive. No exported symbols.
 + * All operations, including snapshot copies and token admission/commit, must
 + * be serialized by the same owner lock. The caller supplies real draw facts;
@@ -196,6 +196,29 @@ index 0000000..ad0ef33
 +    t.observation_epoch = s->observation_epoch;
 +    t.admission_serial = ++s->next_admission;
 +    return t;
++}
++// Lookahead entries inherit only the admission's media/Surface/VO epoch, not
++// permission to commit as that frame. Commit always uses the current VO token.
++static inline struct mp_hw_output_token mp_hw_output_queue_stamp(
++    struct mp_hw_output_token t, uint64_t session, uint64_t load)
++{
++    if (!t.admission_serial || !t.observation_epoch || !t.surface_generation ||
++        !session || !load || t.session_id != session || t.load_generation != load)
++        return (struct mp_hw_output_token){0};
++    return t;
++}
++static inline bool mp_hw_output_queued_current(
++    struct mp_hw_output_token stamp, struct mp_hw_output_token current,
++    uint64_t queued_id, uint64_t current_id, uint64_t session, uint64_t load)
++{
++    return queued_id && queued_id == current_id &&
++        mp_hw_output_queue_stamp(stamp, session, load).admission_serial &&
++        mp_hw_output_queue_stamp(current, session, load).admission_serial &&
++        stamp.session_id == current.session_id &&
++        stamp.load_generation == current.load_generation &&
++        stamp.surface_generation == current.surface_generation &&
++        stamp.observation_epoch == current.observation_epoch &&
++        stamp.admission_serial <= current.admission_serial;
 +}
 +static inline bool mp_hw_output_token_current(const struct mp_hw_output_state *s,
 +                                             struct mp_hw_output_token t)
@@ -567,7 +590,7 @@ index faa5366..0bd0927 100644
  
  // Presentation feedback. See get_vsync() for how backends should fill this
 diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
-index 4848187..fa32e23 100644
+index 4848187..47889b0 100644
 --- a/video/out/vo_gpu_next.c
 +++ b/video/out/vo_gpu_next.c
 @@ -32,6 +32,10 @@
@@ -651,8 +674,8 @@ index 4848187..fa32e23 100644
              clear_el_pool(p);
 +#if HAVE_OHOS
 +        fp->hw_output_frame_id = id;
-+        if (n == 0)
-+            fp->hw_output_token = frame->hw_output_token;
++        fp->hw_output_token = mp_hw_output_queue_stamp(frame->hw_output_token,
++            mpi->host_session_id, mpi->host_load_generation);
 +#endif
  
          pl_queue_push(p->queue, &(struct pl_source_frame) {
@@ -665,9 +688,9 @@ index 4848187..fa32e23 100644
 +    if (mix.num_frames == 1 && frame->current && mix.frames[0]->user_data) {
 +        struct mp_image *candidate = mix.frames[0]->user_data;
 +        struct frame_priv *fp = candidate->priv;
-+        if (fp && fp->hw_output_frame_id == frame->frame_id &&
-+            fp->hw_output_token.admission_serial &&
-+            fp->hw_output_token.admission_serial == frame->hw_output_token.admission_serial) {
++        if (fp && mp_hw_output_queued_current(fp->hw_output_token, frame->hw_output_token,
++                            fp->hw_output_frame_id, frame->frame_id,
++                            candidate->host_session_id, candidate->host_load_generation)) {
 +            p->hw_output_candidate = candidate;
 +            p->hw_output_evidence = MP_HW_OUTPUT_NONEMPTY_SINGLE;
 +            if (fp->hw_output_sw_uploaded)

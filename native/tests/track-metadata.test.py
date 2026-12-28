@@ -42,15 +42,17 @@ int main(){
 }
 '''.replace('/* ENCODER */',extract(src,'std::string EscapeJsonString(')+'\n'+extract(src,'std::string EncodeTrackList('))
 ets=(ROOT/'packages/vidall-player/src/main/ets/internal/playerSession.ets').read_text()
-method=extract(ets,'  private mergeNativeTracksJson(')
+method=extract(ets,'  private mergeNativeTracksJson(')+'\n'+extract(ets,'  private emitTracks()')
 ts=r'''
 type PlayerTrackKind='audio'|'video'|'subtitle';
 type PlayerTrack=Record<string,unknown>;
 class Harness {
     tracks: PlayerTrack[]=[];
     nativeTrackIdMap=new Map<number,number>();
+    events:Array<{tracks:PlayerTrack[]}> = [];
+    stateMachine={emit:(event:{tracks:PlayerTrack[]})=>this.events.push(event)};
 /* METHOD */
-    run(records:Array<Record<string,Object>>):void {this.mergeNativeTracksJson(records,100000);}
+    run(records:Array<Record<string,Object>>):void {this.mergeNativeTracksJson(records,100000);this.emitTracks();}
 }
 const h=new Harness();
 h.run([{id:7,type:'audio',ff_index:0,demux_channel_count:6,demux_channels:6,demux_channel_layout:'5.1(side)'},
@@ -59,7 +61,8 @@ h.run([{id:7,type:'audio',ff_index:0,demux_channel_count:6,demux_channels:6,demu
        {id:10,type:'audio',ff_index:'0','demux-channels':'5.1'},
        {id:11,type:'audio',demux_channels:5.1},
        {id:3,type:'sub',ff_index:0}]);
-console.log(JSON.stringify({tracks:h.tracks,ids:Array.from(h.nativeTrackIdMap.entries())}));
+const event=h.events[h.events.length-1];
+console.log(JSON.stringify({tracks:h.tracks,ids:Array.from(h.nativeTrackIdMap.entries()),snapshot:event.tracks}));
 '''.replace('/* METHOD */',method)
 with tempfile.TemporaryDirectory() as td:
     p=Path(td);(p/'test.cpp').write_text(cpp)
@@ -80,4 +83,7 @@ with tempfile.TemporaryDirectory() as td:
     assert 'streamIndex' not in c and c['channels']==2
     assert 'streamIndex' not in d and 'channels' not in d and d['channelLayout']=='5.1'
     assert 'channels' not in e and f['streamIndex']==0
+    public=out['snapshot']
+    assert public[0]['id']==100007 and public[0]['streamIndex']==0 and public[0]['channels']==6 and public[0]['channelLayout']=='5.1(side)'
+    assert public[1]['streamIndex']==2 and 'streamIndex' not in public[2] and 'streamIndex' not in public[3] and public[5]['streamIndex']==0
 print('PASS actual native encoder and extracted ArkTS parser metadata semantics (host only)')

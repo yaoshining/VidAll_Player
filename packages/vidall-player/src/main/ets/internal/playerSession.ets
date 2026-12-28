@@ -1061,7 +1061,8 @@ export class PlayerSession implements VidAllPlayer {
       if (track.title !== undefined) {
         copy.title = track.title;
       }
-      // 扩展元数据深拷贝
+      // 扩展元数据深拷贝，源 streamIndex（包含有效 0）不可替代选轨 id。
+      if (track.streamIndex !== undefined) { copy.streamIndex = track.streamIndex; }
       if (track.codec !== undefined) { copy.codec = track.codec; }
       if (track.profile !== undefined) { copy.profile = track.profile; }
       if (track.level !== undefined) { copy.level = track.level; }

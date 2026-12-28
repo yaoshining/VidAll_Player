@@ -349,6 +349,15 @@ def bridge_abi(project, base, native, bridge, ninja, work, rows, env, libs):
             "automaticRuntimeDisabled": True}
 
 
+def cleanup_projects(report, consumer_cleanup, player_cleanup):
+    # 两个项目属于本次独立构建；消费者清理失败仍必须尝试播放器清理。
+    try:
+        if consumer_cleanup is not None:
+            report["consumerCleanup"] = consumer_cleanup()
+    finally:
+        report["playerCleanup"] = player_cleanup()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--sdk", type=Path, required=True)
@@ -484,9 +493,10 @@ def main():
         report["passed"] = True
     finally:
         try:
-            if consumer_env is not None and consumer_project.is_dir():
-                report["consumerCleanup"] = C.stop_project(consumer_project, consumer_env, studio, work, rows)
-            report["playerCleanup"] = C.stop_project(project, env, studio, work, rows, "candidate-player")
+            consumer_cleanup = ((lambda: C.stop_project(consumer_project, consumer_env, studio, work, rows))
+                                if consumer_env is not None and consumer_project.is_dir() else None)
+            cleanup_projects(report, consumer_cleanup,
+                             lambda: C.stop_project(project, env, studio, work, rows, "candidate-player"))
         except Exception:
             report["passed"] = False
             raise

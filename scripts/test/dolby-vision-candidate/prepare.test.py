@@ -49,6 +49,38 @@ class CandidateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             V.check_hw_output_header(self.root, {"hardwareOutputObservation": expected})
 
+    def test_unlisted_dynamic_dependency_rejected(self):
+        header = "Class: ELF64\nMachine: AArch64"
+        dynamic = "(SONAME) Library soname: [libmpv.so]\n(NEEDED) Shared library: [libavcodec.so.63]\n(NEEDED) Shared library: [libvulkan.so]"
+        delivered = {"libmpv.so", "libavcodec.so.63"}
+        deps = V.base.check_elf_text(header, dynamic, "libmpv.so", delivered)
+        V.check_dynamic_dependency_closure(deps, delivered, "libmpv.so")
+        unknown = dynamic + "\n(NEEDED) Shared library: [libvidall_missing.so]"
+        deps = V.base.check_elf_text(header, unknown, "libmpv.so", delivered)
+        with self.assertRaisesRegex(ValueError, "libvidall_missing.so"):
+            V.check_dynamic_dependency_closure(deps, delivered, "libmpv.so")
+
+    def test_cleanup_attempts_both_projects_on_consumer_failure(self):
+        for failure in (False, True):
+            report, calls = {}, []
+            def consumer():
+                calls.append("consumer")
+                if failure:
+                    raise RuntimeError("consumer stop failed")
+                return "consumer stopped"
+            def player():
+                calls.append("player")
+                return "player stopped"
+            if failure:
+                with self.assertRaisesRegex(RuntimeError, "consumer stop failed"):
+                    B.cleanup_projects(report, consumer, player)
+                self.assertNotIn("consumerCleanup", report)
+            else:
+                B.cleanup_projects(report, consumer, player)
+                self.assertEqual(report["consumerCleanup"], "consumer stopped")
+            self.assertEqual(calls, ["consumer", "player"])
+            self.assertEqual(report["playerCleanup"], "player stopped")
+
     def fixture(self, bad=False):
         tar = self.root / "fixture.tgz"
         content = b'{"candidate": true}'

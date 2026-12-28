@@ -1253,9 +1253,11 @@ private:
             return msg;
         };
         std::string lastHardwareWire;
-        auto DispatchVideoParams = [this, player, &BuildVideoParamsMessage, &lastHardwareWire]() {
+        std::uint64_t lastHardwareRevision = 0;
+        auto DispatchVideoParams = [this, player, &BuildVideoParamsMessage, &lastHardwareWire, &lastHardwareRevision]() {
             const auto evidence = ReadHardwareEvidence(player);
             lastHardwareWire = evidence.wire;
+            lastHardwareRevision = evidence.revision;
             Dispatch("videoParams", BuildVideoParamsMessage() + evidence.wire, evidence.revision);
         };
         // 构建完整的 audioParams 消息：samplerate|channels|channelCount|format
@@ -1605,7 +1607,8 @@ private:
             if (now >= nextHardwarePoll) {
                 nextHardwarePoll = now + std::chrono::milliseconds(100);
                 const auto evidence = ReadHardwareEvidence(player);
-                if (evidence.wire != lastHardwareWire && videoWidth_ > 0 && videoHeight_ > 0)
+                if ((evidence.wire != lastHardwareWire || evidence.revision != lastHardwareRevision) &&
+                    videoWidth_ > 0 && videoHeight_ > 0)
                     DispatchVideoParams();
             }
         }

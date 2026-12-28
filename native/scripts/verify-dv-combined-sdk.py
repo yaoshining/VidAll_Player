@@ -260,6 +260,22 @@ def metadata(root, manifest, lock, producer, patch_commit):
     return libs
 
 
+# 明确允许本次真实 ARM64 SDK 已验证的目标系统库；新依赖须显式审查。
+OHOS_SYSTEM_LIBRARIES = {
+    "libc.so", "libEGL.so", "libdeviceinfo_ndk.z.so", "libnative_buffer.so",
+    "libnative_image.so", "libnative_window.so", "libohaudio.so", "libvulkan.so",
+    "libz.so", "libnative_media_acodec.so", "libnative_media_codecbase.so",
+    "libnative_media_core.so", "libnative_media_vdec.so", "libnative_media_venc.so",
+}
+
+
+def check_dynamic_dependency_closure(deps, delivered, library):
+    missing = set(deps) - set(delivered) - OHOS_SYSTEM_LIBRARIES
+    if missing:
+        raise ValueError("DT_NEEDED absent from delivery or OHOS system allowlist: " +
+                         library + ": " + ", ".join(sorted(missing)))
+
+
 def elf_and_symbols(root, libs, readelf, nm):
     allowed = {PurePosixPath(path).name for path in libs}
     reports, imports, exports = {}, {}, {}
@@ -269,6 +285,7 @@ def elf_and_symbols(root, libs, readelf, nm):
         header = subprocess.check_output([readelf, "-h", str(path)], text=True, timeout=20)
         dynamic = subprocess.check_output([readelf, "-d", str(path)], text=True, timeout=20)
         deps = base.check_elf_text(header, dynamic, name, allowed)
+        check_dynamic_dependency_closure(deps, allowed, name)
         if not re.search(r"Type:\s*DYN", header) or not re.search(r"Data:.*little endian", header):
             raise ValueError("unexpected ELF type/byte order")
         if re.search(r"\((?:RPATH|RUNPATH)\)", dynamic) or any(PRIVATE_DEP.match(dep) for dep in deps):

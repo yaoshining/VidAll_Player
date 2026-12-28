@@ -5,6 +5,11 @@ on:
     paths:
       - '.github/workflows/dolby-vision-candidate-abi.yml'
       - 'native/config/dolby-vision-candidate-delivery.lock.json'
+      - 'native/config/dolby-vision-next.lock.json'
+      - 'native/patches/dolby-vision-next/**'
+      - 'native/scripts/verify-ffmpeg9-sdk.py'
+      - 'native/mpv/host_hw_output_api.h'
+      - 'release/inputs/phase30-host-recovery/host-recovery-static-validation.json'
       - 'native/scripts/verify-dv-combined-sdk.py'
       - 'scripts/test/dolby-vision-candidate/**'
   workflow_dispatch:

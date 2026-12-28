@@ -14,7 +14,7 @@ VidAll 主应用目前集成 `c8030513816bcdef02ac1b05defd6a4647cc25c3` 的 Play
 - FR-04：P5 无兼容基层时必须走正确 RPU 色彩路径；非 Vulkan 无法保障恢复时只报告受限/不可播放，不声称正确。P8.1/P8.4 独立测试 RPU 应用以及 HDR10/HLG 基层降级；P7 MEL 独立 RPU 验证；P7 FEL 必须证实 BL+EL 分离、解码、时间配对及实际 shader 合成。不能仅以容器 `el_present_flag`、解码成功、`colormatrix=dolbyvision` 或 Vulkan 状态宣称 FEL。
 - FR-05：向 VidAll 公共 API 以可选 `VideoParams.dolbyVision` 传递真实观测：`profile`、`baseLayerCompatibilityId`、`rpuApplied`、`enhancementLayerPresent`、`enhancementLayerType`（MEL/FEL，仅残差信号确证）、`enhancementLayerApplied`、`outputDynamicRange`。缺失代表未知，false 只表示经实际观察未应用。当前输出协议允许 SDR/HDR10/HLG/unknown，不接受未经端到端验证的 DOLBY_VISION。
 - FR-06：所有 native DV 观测必须与正在解码的媒体代及实际 Surface 代绑定。旧代、旧 Surface、切源、停止、释放后的状态不得传播；旧 HAR 或不支持的 native schema 不应触发更高能力路由，且不影响普通 VideoParams。构建能力、设备能力及媒体帧实际应用是三个不同层级。可选 `PlayerRuntimeStatus.dolbyVisionCapabilities` 仅由设备可用性证据填充。
-- FR-07：正式交付必须为相互匹配的 FFmpeg6 库 + libmpv + libc++_shared 同一交接、相关公开 headers/manifest/许可证/SBOM/构建/ELF 证据，重建新 SONAME 的 HAR 及消费 HAP；不可混合旧 ABI；旧 #98 可回滚。流程继续使用 GitHub Actions 分支 iMac 非交互 CI、主线既有托管 Mac CI；本轮禁止合并/正式发布，待联合验收。
+- FR-07：正式交付必须为相互匹配的 FFmpeg6 库 + libmpv + libc++_shared 同一交接、相关公开 headers/manifest/许可证/SBOM/构建/ELF 证据，重建新 SONAME 的 HAR 及消费 HAP；不可混合旧 ABI；旧 #98 可回滚。流程继续使用 GitHub Actions 分支 iMac 非交互 CI、主线既有托管 Mac CI 或经授权的实际 CI 消费构建。本轮已获授权按 producer → Player → VidAll 顺序合并：每个当前精确提交都须通过审查、CI、实际候选 HAR 验证后才能合并；由实际合并后的主线来源重建、独立核对摘要及消费端，不能用 PR 暂存产物冒充主线交付。未通过对应设备验收前不得标注发布已验证或具备已证实的设备能力。
 
 ## 验收标准
 

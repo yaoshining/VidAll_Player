@@ -21,7 +21,10 @@ assert vo.index('vo_hw_output_invalidate(vo, true);',vo.index('void vo_seek_rese
 acquire=extract(gpu,'static bool hwdec_acquire(')
 assert acquire.index('slot_acquire(')<acquire.index('MP_HW_OUTPUT_OHCODEC_ACQUIRED')
 draw=extract(gpu,'static bool draw_frame(')
-assert draw.index('fp->hw_output_frame_id == frame->frame_id') < draw.index('pl_render_image_mix(') < draw.index('p->hw_output_rendered = valid')
+assert draw.index('mp_hw_output_queue_stamp(frame->hw_output_token,') < draw.index('pl_queue_push(')
+assert draw.index('mp_hw_output_queued_current(fp->hw_output_token, frame->hw_output_token,') < draw.index('pl_render_image_mix(') < draw.index('p->hw_output_rendered = valid')
+assert 'mpi->host_session_id, mpi->host_load_generation' in draw and 'candidate->host_session_id, candidate->host_load_generation' in draw
+assert 'fp->hw_output_frame_id, frame->frame_id' in draw
 flip=extract(gpu,'static void flip_page(')
 assert flip.index('pl_swapchain_submit_frame(') < flip.index('mp_hw_output_commit(')
 assert 'submitted && p->hw_output_rendered' in flip and 'mp_hw_output_unclassified' in flip
@@ -29,6 +32,9 @@ assert 'actual_surface && actual_surface == g->hw_output_surface_id' in flip
 assert 'hw_output_current_or_confirmed' in flip
 assert 'if (surface_rc == 0)' in window and 'ctx->surface_id = surface' in window
 assert 'event->hardwareFence->load() != event->hardwareRevision' in native
+assert 'lastHardwareRevision = evidence.revision;' in native
+redispatch=native[native.index('if ((evidence.wire != lastHardwareWire'):native.index('if ((evidence.wire != lastHardwareWire')+300]
+redispatch=redispatch[:redispatch.index('DispatchVideoParams();')+len('DispatchVideoParams();')]
 # 真实 event loop 四条路径必须共同接入回复身份门禁，禁止 Load 提前激活。
 event_loop=extract(native,'    void EventLoop(')
 for marker in ['MPV_EVENT_START_FILE && event->data','MPV_EVENT_COMMAND_REPLY) {','MPV_EVENT_END_FILE) {','MPV_EVENT_FILE_LOADED) {']:
@@ -92,6 +98,39 @@ int main(void) {
  assert(mpv_host_hw_output_control_v1(&h,MPV_HOST_HW_CLOSE,17,3,2,0)==0);
  assert(mpv_host_hw_output_snapshot_v1(&h,&s)==0&&s.state==MPV_HOST_HW_UNKNOWN);
  s.abi_version=0;assert(mpv_host_hw_output_snapshot_v1(&h,&s)<0);
+ // 模拟 VO 请求的连续单帧与双帧 lookahead：真实 stamp 与候选门禁，
+ // 实际 commit 始终须以当前 admission，而非预排队较旧 serial。
+ for (unsigned depth=1;depth<=2;depth++) {
+  struct mp_hw_output_state q={0};
+  assert(mp_hw_output_bind(&q,17,1,1,true));
+  struct mp_hw_output_token current=mp_hw_output_admit(&q,17,1);
+  struct mp_hw_output_token queued10=mp_hw_output_queue_stamp(current,17,1);
+  struct mp_hw_output_token queued11={0};
+  if(depth==2) queued11=mp_hw_output_queue_stamp(current,17,1);
+  assert(mp_hw_output_queued_current(queued10,current,10,10,17,1));
+  assert(mp_hw_output_commit(&q,current,e));
+  struct mp_hw_output_token next=mp_hw_output_admit(&q,17,1);
+  if(depth==1) queued11=mp_hw_output_queue_stamp(next,17,1);
+  assert(mp_hw_output_queued_current(queued11,next,11,11,17,1));
+  assert(!mp_hw_output_queued_current(queued11,next,11,12,17,1));
+  assert(!mp_hw_output_queued_current(queued11,next,11,11,17,2));
+  assert(!mp_hw_output_queued_current(queued11,next,11,11,18,1));
+  assert(!mp_hw_output_queued_current((struct mp_hw_output_token){0},next,11,11,17,1));
+  assert(!mp_hw_output_queue_stamp(current,17,2).admission_serial);
+  assert(!mp_hw_output_queued_current(next,current,11,11,17,1));
+  assert(mp_hw_output_commit(&q,next,e)&&q.state==MP_HW_OUTPUT_HARDWARE);
+  assert(hw_output_current_or_confirmed(&q,next)); // same-frame failed redraw invalidation
+  assert(mp_hw_output_invalidate(&q));
+  struct mp_hw_output_token after_seek=mp_hw_output_admit(&q,17,1);
+  assert(!mp_hw_output_queued_current(queued11,after_seek,11,11,17,1));
+  assert(mp_hw_output_bind(&q,17,1,2,true));
+  struct mp_hw_output_token after_surface=mp_hw_output_admit(&q,17,1);
+  assert(!mp_hw_output_queued_current(queued11,after_surface,11,11,17,1));
+  assert(mp_hw_output_bind(&q,17,2,2,true));
+  struct mp_hw_output_token after_load=mp_hw_output_admit(&q,17,2);
+  assert(!mp_hw_output_queued_current(queued11,after_load,11,11,17,2));
+ }
+ puts("PASS actual producer prequeue 1/2 frame progression, current commit, stale epoch/media/surface/redraw rejection");
  puts("PASS actual producer control/snapshot and seek reset source with epoch doubles");
 }
 """.replace('API',extract(producer,'int mpv_host_hw_output_control_v1(')+'\n'+extract(producer,'int mpv_host_hw_output_snapshot_v1(')+'\n'+extract(vo,'static void vo_hw_output_invalidate(')+'\n'+extract(gpu,'static bool hw_output_current_or_confirmed(')+'\n'+extract(window,'uint64_t vo_ohos_surface_id('))
@@ -142,6 +181,15 @@ struct Harness {
  METHODS
 };
 int main(){
+ // 编译真实 polling 分支：同 wire 的 revision 变化也须重新投递。
+ std::string lastHardwareWire="policy-disabled";uint64_t lastHardwareRevision=2;
+ int videoWidth_=1920,videoHeight_=1080,calls=0;
+ auto DispatchVideoParams=[&]{calls++;};
+ Harness::HardwareEvidence evidence{"policy-disabled",2};
+ auto poll=[&]{REDISPATCH};
+ poll();assert(calls==0);evidence.revision=4;poll();assert(calls==1);
+ lastHardwareRevision=4;evidence.wire="unknown";poll();assert(calls==2);
+ videoWidth_=0;evidence.revision=6;poll();assert(calls==2);
  Harness h;
  record={sizeof(record),MPV_HOST_HW_OUTPUT_ABI_VERSION,9,3,4,7,1,MPV_HOST_HW_HARDWARE,0};
  assert(h.known("|hw1|hardware|3|4|7"));
@@ -191,7 +239,7 @@ int main(){
  assert(h.hwEvidenceFence_->load()==re+2 && h.known("|hw1|unknown|0|0|0"));
  std::cout<<"PASS actual HAR evidence read/control source with tuple and revision doubles\n";
 }
-""".replace('METHODS','\n'.join(extract(native, marker) for marker in ['    std::uint64_t BeginCompletion(','    void InvalidateCompletion(', '    void CompletionReply(', '    void CompleteFile(', '    void RefreshHardwareObservation(', '    bool ControlHardwareObservation('])+'\n'+extract(native,'    struct HardwareEvidence')+';\n'+extract(native,'    HardwareEvidence ReadHardwareEvidence('))
+""".replace('REDISPATCH',redispatch).replace('METHODS','\n'.join(extract(native, marker) for marker in ['    std::uint64_t BeginCompletion(','    void InvalidateCompletion(', '    void CompletionReply(', '    void CompleteFile(', '    void RefreshHardwareObservation(', '    bool ControlHardwareObservation('])+'\n'+extract(native,'    struct HardwareEvidence')+';\n'+extract(native,'    HardwareEvidence ReadHardwareEvidence('))
 parser=(ROOT/'packages/vidall-player/src/main/ets/internal/hardwareOutputObservation.ets').read_text()
 ts=parser+r"""
 import assert from 'node:assert/strict';
