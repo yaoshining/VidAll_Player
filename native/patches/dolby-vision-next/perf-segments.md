@@ -18,3 +18,7 @@
 每个阶段输出 calls/total_ns/max_ns；同 epoch 取相邻 checkpoint 差值，获取 steady avg 和次数，不混加 reset。用相同已验证 HDR10/P8.1 BL 配对控制，再 P5-60 用户授权样本。优先判断 HDR10 非 render 剩余是否实为 acquire/fence/队列/flush，以及 DV 额外 render 是 GPU 样本、同步 peak readback 或缓存 miss。重复关闭/开启估计诊断扰动，验收仍要求 >=57/s 及无故障，不能通过关丢帧、改同步、降质、跳过峰值/RPU/FEL 或调整资源/缓冲凑数。
 
 实际源码栈能力与 CPU/GPU 计时可指导后续根因优化；宿主 TLS/格式/语义测试不等于实际 Vulkan 设备计时。候选不正式发布，须同一 SDK/HAR/HAP 绑定及新设备授权。
+
+## 私有 ABI 防护
+
+首轮 ARM64 V2 已实际编译/链接，但独立 producer ELF 门禁拦截了 `pl_vidall_perf_*` 私有 helper 的动态符号泄露（未产出任何可消费候选）。修复仅对两个 helper 声明及定义显式 hidden visibility，仍由静态链接供内部 mpv/LP 调用；不禁用 ELF 门禁、不修改其它 ABI。宿主验证真实两个翻译单元 shared link：去除 hidden 的负例必须出现两个 dynsym，修复版二者不得出现并且公开的测试 probe 仍可链接/执行。目标 ELF 仍需独立重建和验证。

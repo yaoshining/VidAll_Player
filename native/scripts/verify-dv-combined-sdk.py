@@ -47,7 +47,7 @@ def check_public_exports(exports):
     missing = historical_public_exports() - names
     if missing:
         raise ValueError("historical public exports missing: " + ", ".join(sorted(missing)))
-    leaked = {name for name in names if name.startswith(("mp_host_", "mp_ohcodec_terminal_")) or
+    leaked = {name for name in names if name.startswith(("mp_host_", "mp_ohcodec_terminal_", "pl_vidall_perf_")) or
               "handoff_test" in name}
     if leaked:
         raise ValueError("private implementation exports leaked: " + ", ".join(sorted(leaked)))

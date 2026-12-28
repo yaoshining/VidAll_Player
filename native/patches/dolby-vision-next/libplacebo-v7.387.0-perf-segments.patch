@@ -1,7 +1,7 @@
 diff --git a/src/include/libplacebo/renderer.h b/src/include/libplacebo/renderer.h
 --- a/src/include/libplacebo/renderer.h
 +++ b/src/include/libplacebo/renderer.h
-@@ -34,6 +34,26 @@
+@@ -34,6 +34,27 @@
  
  PL_API_BEGIN
  
@@ -23,7 +23,8 @@ diff --git a/src/include/libplacebo/renderer.h b/src/include/libplacebo/renderer
 +    struct pl_vidall_perf_time spirv_compile, pipeline_create;
 +    struct pl_vidall_perf_time gpu_samples, gpu_reshape, gpu_fel, gpu_peak;
 +};
-+PL_API struct pl_vidall_perf_scope *pl_vidall_perf_swap_scope(struct pl_vidall_perf_scope *scope);
++__attribute__((visibility("hidden")))
++struct pl_vidall_perf_scope *pl_vidall_perf_swap_scope(struct pl_vidall_perf_scope *scope);
 +
  // Thread-safety: Unsafe
  typedef struct pl_renderer_t *pl_renderer;
@@ -31,7 +32,7 @@ diff --git a/src/include/libplacebo/renderer.h b/src/include/libplacebo/renderer
 diff --git a/src/renderer.c b/src/renderer.c
 --- a/src/renderer.c
 +++ b/src/renderer.c
-@@ -25,7 +25,25 @@
+@@ -25,7 +25,27 @@
  #include "dispatch.h"
  
  #include <libplacebo/renderer.h>
@@ -41,6 +42,7 @@ diff --git a/src/renderer.c b/src/renderer.c
 + * command, worker, fence callback or another playback session. */
 +static _Thread_local struct pl_vidall_perf_scope *vidall_perf_scope;
 +
++__attribute__((visibility("hidden")))
 +struct pl_vidall_perf_scope *pl_vidall_perf_swap_scope(struct pl_vidall_perf_scope *scope)
 +{
 +    struct pl_vidall_perf_scope *previous = vidall_perf_scope;
@@ -48,6 +50,7 @@ diff --git a/src/renderer.c b/src/renderer.c
 +    return previous;
 +}
 +
++__attribute__((visibility("hidden")))
 +struct pl_vidall_perf_scope *pl_vidall_perf_current(void)
 +{
 +    return vidall_perf_scope;
@@ -61,7 +64,7 @@ diff --git a/src/vidall_perf.h b/src/vidall_perf.h
 new file mode 100644
 --- /dev/null
 +++ b/src/vidall_perf.h
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,27 @@
 +/* Candidate-only aggregate timing helpers. No clock calls or writes if the
 + * caller has not enabled a thread-local diagnostic scope. */
 +#pragma once
@@ -69,6 +72,7 @@ new file mode 100644
 +#include <libplacebo/renderer.h>
 +#include "pl_clock.h"
 +
++__attribute__((visibility("hidden")))
 +struct pl_vidall_perf_scope *pl_vidall_perf_current(void);
 +
 +static inline void pl_vidall_perf_add(struct pl_vidall_perf_time *o, uint64_t ns)

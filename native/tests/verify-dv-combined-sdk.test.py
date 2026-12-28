@@ -94,7 +94,7 @@ class CombinedPreflight(unittest.TestCase):
         for missing in names:
             with self.assertRaises(ValueError):
                 sdk.check_public_exports(names - {missing})
-        for leaked in ("mp_host_generation", "mp_ohcodec_terminal_register", "mpv_handoff_test"):
+        for leaked in ("mp_host_generation", "mp_ohcodec_terminal_register", "mpv_handoff_test", "pl_vidall_perf_swap_scope", "pl_vidall_perf_current"):
             with self.assertRaises(ValueError):
                 sdk.check_public_exports(names | {leaked})
 
@@ -117,7 +117,7 @@ class CombinedPreflight(unittest.TestCase):
     def test_latest_eof_perf_patch_is_exact_and_ordered_even_with_updated_hashes(self):
         path = "evidence/combined-sources.lock.json"
         original = json.loads((self.root / path).read_text())
-        for operation in ("missing", "wrong_blob", "wrong_size", "order"):
+        for operation in ("missing", "wrong_blob", "wrong_size", "wrong_lp_blob", "wrong_lp_size", "order"):
             data = json.loads(json.dumps(original))
             rows = data["source"]["patchRepo"]["patches"]
             if operation == "missing":
@@ -126,6 +126,10 @@ class CombinedPreflight(unittest.TestCase):
                 rows[-1]["gitBlob"] = "0" * 40
             elif operation == "wrong_size":
                 rows[-1]["size"] += 1
+            elif operation == "wrong_lp_blob":
+                rows[-2]["gitBlob"] = "0" * 40
+            elif operation == "wrong_lp_size":
+                rows[-2]["size"] += 1
             else:
                 rows[-1], rows[-2] = rows[-2], rows[-1]
             self.put(path, json.dumps(data))

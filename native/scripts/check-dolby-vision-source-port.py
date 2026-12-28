@@ -237,6 +237,49 @@ def main():
                 str(ROOT / "native/tests/vidall-perf-segments.test.c"), "-o", str(binary)],
                 check=True, timeout=60)
             subprocess.run([str(binary)], check=True, timeout=10)
+            # Actual shared link visibility test; exact declarations/definitions
+            # compiled across two TUs, with default compiler visibility. The red
+            # mutant removes only the explicit hidden attributes. The public
+            # probe must remain callable, helper dynsyms must be absent in green.
+            hidden_attribute = '__attribute__((visibility("hidden")))'
+            shared_sources = ("libplacebo/renderer.h", "vidall_perf.h", "perf2_scope.inc",
+                              "pl_clock.h", "os.h")
+            helpers = {"pl_vidall_perf_swap_scope", "pl_vidall_perf_current"}
+            for mutant in (False, True):
+                directory = temp / ("visibility-red" if mutant else "visibility-green")
+                directory.mkdir()
+                for name in shared_sources:
+                    dest = directory / name
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    source = (temp / name).read_text()
+                    if mutant:
+                        source = source.replace(hidden_attribute, "")
+                    dest.write_text(source)
+                (directory / "scope.c").write_text(
+                    '#include "vidall_perf.h"\n#include "perf2_scope.inc"\n')
+                (directory / "consumer.c").write_text(
+                    '#include "vidall_perf.h"\n'
+                    'int vidall_perf_scope_probe(void) {\n'
+                    ' struct pl_vidall_perf_scope local = {0};\n'
+                    ' if (pl_vidall_perf_swap_scope(&local) || pl_vidall_perf_current() != &local) return 1;\n'
+                    ' return pl_vidall_perf_swap_scope(0) != &local || pl_vidall_perf_current() != 0;\n}\n')
+                shared = directory / "libperf2visibility.so"
+                subprocess.run(["cc", "-D_GNU_SOURCE", "-std=c11", "-fPIC", "-shared",
+                    "-fvisibility=default", "-Wl,--no-undefined", "-I" + str(directory),
+                    str(directory / "scope.c"), str(directory / "consumer.c"), "-o", str(shared)],
+                    check=True, timeout=60)
+                dyn = subprocess.check_output(["nm", "-D", str(shared)], text=True, timeout=10)
+                names = {line.split()[-1].split("@")[0] for line in dyn.splitlines() if line.split()}
+                if "vidall_perf_scope_probe" not in names or (helpers & names) != (helpers if mutant else set()):
+                    raise ValueError("private helper shared-link dynsym visibility contract failed")
+                (directory / "main.c").write_text(
+                    'int vidall_perf_scope_probe(void);\nint main(void) { return vidall_perf_scope_probe(); }\n')
+                caller = directory / "probe"
+                subprocess.run(["cc", str(directory / "main.c"), "-L" + str(directory),
+                    "-lperf2visibility", "-Wl,-rpath," + str(directory), "-o", str(caller)],
+                    check=True, timeout=60)
+                subprocess.run([str(caller)], check=True, timeout=10)
+            print("PASS exact helper shared link: visibility red leaks both, hidden green leaks none, external probe callable")
             # Both marker labels must originate in the exact libplacebo shader source.
             colorspace = (libpl / "src/shaders/colorspace.c").read_text()
             for marker in ("vidall-dovi-reshape", "vidall-dovi-fel-nlq"):
@@ -260,6 +303,7 @@ def main():
         "hostP7DependentScopeAndActualNegotiationVerified": True,
         "hostEofOnlyRetryAndPerfAggregateVerified": True,
         "hostPerfSegmentsTLSAndSummaryVerified": True,
+        "hostPerfPrivateSharedLinkVisibilityVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))
