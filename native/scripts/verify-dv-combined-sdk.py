@@ -41,6 +41,12 @@ def historical_public_exports():
     return names
 
 
+def check_private_perf_dynsym(symbols, library):
+    leaked = {sym.split("@")[0] for sym in symbols if sym.split("@")[0].startswith("pl_vidall_perf_")}
+    if leaked:
+        raise ValueError("private libplacebo performance dynsym leaked: " + library + ": " + ", ".join(sorted(leaked)))
+
+
 def check_public_exports(exports):
     names = {sym.split("@")[0] for sym in exports}
     check_recovery_exports(names)
@@ -216,6 +222,7 @@ def elf_and_symbols(root, libs, readelf, nm):
             return {line.split()[0].replace("@@", "@") for line in out.splitlines() if line.split()}
         exports[name] = syms("--defined-only")
         imported = syms("--undefined-only")
+        check_private_perf_dynsym(imported | exports[name], name)
         imports[name] = {sym for sym in imported if VERSIONED_AV.search(sym)}
         if any(re.search(r"(^|_)smbc_|libsmbclient", sym) for sym in imported | exports[name]):
             raise ValueError("Samba API unexpectedly present")
@@ -260,6 +267,7 @@ def main():
     print(json.dumps({"combinedCandidateAbiVerified": True, "source": manifest["source"],
         "producerCommit": manifest["producerCommit"], "dependencies": deps,
         "sourcePatchInventoryVerified": True, "sourcePatchCount": len(patch_rows),
+        "privatePerfDynsymAllEightVerified": True,
         "p7ScopeGitBlob": blob_by_path[lock["initialPorts"]["mpvOHCodecP7Scope"]],
         "eofPerfGitBlob": blob_by_path[lock["initialPorts"]["mpvOHCodecEofPerf"]],
         "libplaceboPerfSegmentsGitBlob": blob_by_path[lock["initialPorts"]["libplaceboPerfSegments"]],

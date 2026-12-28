@@ -88,6 +88,13 @@ class CombinedPreflight(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sdk.check_recovery_exports(sdk.RECOVERY - {missing})
 
+    def test_private_perf_dynsym_any_library(self):
+        sdk.check_private_perf_dynsym({"mpv_new_future_api", "avcodec_version@LIBAVCODEC_63"}, "libmpv.so")
+        for library in ("libmpv.so", "libavcodec.so.63", "libc++_shared.so"):
+            for leaked in ("pl_vidall_perf_current", "pl_vidall_perf_swap_scope@@PRIVATE_1"):
+                with self.subTest(library=library, leaked=leaked), self.assertRaisesRegex(ValueError, "private libplacebo performance dynsym leaked"):
+                    sdk.check_private_perf_dynsym({leaked}, library)
+
     def test_public_subset_and_private_exports(self):
         names = sdk.historical_public_exports()
         sdk.check_public_exports(names | {"mpv_new_future_api"})
