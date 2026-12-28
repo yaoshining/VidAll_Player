@@ -1,0 +1,51 @@
+name: Dolby Vision 源码补丁候选预检
+
+on:
+  pull_request:
+    branches: [main, feat/dolby-vision-next-player, feat/dolby-vision-mel-upload, feat/dolby-vision-fel-upload-observation]
+    paths:
+      - 'native/config/dolby-vision-next.lock.json'
+      - 'native/patches/dolby-vision-next/**'
+      - 'native/scripts/check-dolby-vision-source-port.py'
+      - 'native/tests/dolby-vision-port-host.test.c'
+      - 'native/tests/dolby-vision-observation.test.c'
+      - 'native/tests/ohcodec-cooperative-retry.test.c'
+      - 'native/tests/ohcodec-p7-scope.test.c'
+      - 'native/tests/vidall-perf-observation.test.c'
+      - 'native/tests/vidall-perf-segments.test.c'
+      - 'native/tests/mel-unused-el-upload.test.c'
+      - 'native/tests/fel-upload-observation.test.c'
+      - 'native/tests/fel-texture-reuse.test.c'
+      - 'native/tests/hw-output-observation.test.py'
+      - 'native/tests/track-metadata.test.py'
+      - 'native/tests/dolby-vision-vulkan-headers.test.c'
+      - '.github/workflows/dolby-vision-source-preflight.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-port:
+    name: mpv 0.42 / libplacebo 7.387 OHOS 生命周期补丁与宿主测试（非目标构建）
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 下载候选精确提交并核对补丁上下文
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/dv-source-port.XXXXXX")"
+          python3 -B native/scripts/fetch-locked-source.py --repository https://github.com/mpv-player/mpv.git --commit b0841e8c4d156b8403dc1876c4cbd9011eb583f3 --destination "$work/mpv" --timeout 120 --attempts 2
+          python3 -B native/scripts/fetch-locked-source.py --repository https://github.com/haasn/libplacebo.git --commit 275f7dea27924cdd34ab2e6c20e448b6bc4fab65 --destination "$work/libplacebo" --timeout 120 --attempts 2
+          python3 -B native/scripts/fetch-locked-source.py --repository https://github.com/ErBWs/libmpv-ohos-build.git --commit 375719bfed00648800fefe1f7cf94284b8650b8e --destination "$work/builder" --timeout 120 --attempts 2
+          python3 -B native/scripts/fetch-locked-source.py --repository https://github.com/KhronosGroup/Vulkan-Headers.git --commit 74d8a6cb930c68ef617b202c3ff3c59d919e086b --destination "$work/vulkan-headers" --timeout 120 --attempts 2
+          python3 -B native/scripts/fetch-locked-source.py --repository https://github.com/openharmony/third_party_vulkan-headers.git --commit c412f30581628826de3e6421a319af260239bd17 --destination "$work/vendor-vulkan-headers" --timeout 120 --attempts 2
+          python3 -B native/scripts/check-dolby-vision-source-port.py --mpv "$work/mpv" --libplacebo "$work/libplacebo" --ohos-builder "$work/builder" --vulkan-headers "$work/vulkan-headers" --vendor-vulkan-headers "$work/vendor-vulkan-headers"

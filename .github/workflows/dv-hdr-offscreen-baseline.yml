@@ -1,0 +1,51 @@
+name: Dolby Vision host-only HDR baseline
+on:
+  pull_request:
+    paths:
+      - 'native/tests/hdr-offscreen-baseline.test.c'
+      - '.github/workflows/dv-hdr-offscreen-baseline.yml'
+permissions:
+  contents: read
+jobs:
+  offscreen-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Public runner dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends meson ninja-build pkg-config python3-jinja2 libvulkan-dev mesa-vulkan-drivers glslang-dev spirv-tools
+      - name: Pinned libplacebo and V2 patches (host only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/lp-hdr-baseline"
+          git init -q "$src"
+          git -C "$src" remote add origin https://github.com/haasn/libplacebo.git
+          git -C "$src" fetch --depth=1 origin 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+          git -C "$src" submodule update --init --recursive --depth 1 -- 3rdparty
+          for patch in libplacebo-v7.387.0-ohos-external-yuv.patch libplacebo-v7.387.0-dv-observation.patch libplacebo-v7.387.0-perf-segments.patch; do
+            git -C "$src" apply --check "$GITHUB_WORKSPACE/native/patches/dolby-vision-next/$patch"
+            git -C "$src" apply "$GITHUB_WORKSPACE/native/patches/dolby-vision-next/$patch"
+          done
+          prefix="$RUNNER_TEMP/lp-hdr-install"
+          meson setup "$src/build" "$src" --prefix="$prefix" --libdir=lib --default-library=static -Dbuildtype=release -Ddemos=false -Dtests=false -Dvulkan=enabled -Dvk-proc-addr=enabled -Dglslang=enabled -Dshaderc=disabled -Dopengl=disabled -Dd3d11=disabled -Dlcms=disabled -Dlibdovi=disabled
+          meson compile -C "$src/build" -j2
+          meson install -C "$src/build"
+      - name: Render and download twice on software Vulkan
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/lp-hdr-install/lib/pkgconfig"
+          pkg-config --modversion libplacebo
+          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -f "$VK_ICD_FILENAMES"
+          cc -std=c11 -Wall -Wextra -Werror $(pkg-config --cflags libplacebo) -c native/tests/hdr-offscreen-baseline.test.c -o "$RUNNER_TEMP/hdr-baseline.o"
+          # Ubuntu's glslang static pkg-config dependencies have an archive
+          # ordering cycle with SPIRV-Tools-opt. Resolve the existing packaged
+          # closure explicitly; keep all shader compilation code unchanged.
+          c++ "$RUNNER_TEMP/hdr-baseline.o" -Wl,--start-group $(pkg-config --libs --static libplacebo) -lSPIRV-Tools-opt -lSPIRV-Tools -Wl,--end-group -lvulkan -lm -o "$RUNNER_TEMP/hdr-baseline"
+          "$RUNNER_TEMP/hdr-baseline"

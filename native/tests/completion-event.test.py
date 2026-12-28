@@ -8,20 +8,21 @@ def method(name):
     while depth:
         depth+=(source[i]=='{')-(source[i]=='}');i+=1
     return source[at:i]
-names=['std::uint64_t BeginCompletion(', 'void InvalidateCompletion()', 'void CompletionReply(', 'void CompleteFile(', 'void DispatchCompletion(']
+names=['std::uint64_t BeginCompletion(', 'void InvalidateCompletion()', 'void CompletionReply(', 'void CompleteFile(', 'void DispatchCompletion(' ,'void RefreshHardwareObservation(']
 legacy='--legacy-red' in sys.argv
 methods='' if legacy else '\n'.join(method(n) for n in names)
 start=source.index('            if (event->event_id == MPV_EVENT_END_FILE) {');begin=source.index('{',start);depth=1;i=begin+1
 while depth:depth+=(source[i]=='{')-(source[i]=='}');i+=1
 end_block=source[start:i]
 fields=sorted(set(re.findall(r'\b([A-Za-z]\w*_)\s*(?:=|\.clear)',end_block)))
-fields=[f for f in fields if f not in ['completionEpoch_','eventEpoch_','generation_','released_']]
+fields=[f for f in fields if f not in ['completionEpoch_','eventEpoch_','generation_','released_','hwObservationMediaActive_']]
 extras='struct Field {void clear(){};template<class T> Field& operator=(T){return *this;}};'+''.join('Field '+f+';' for f in fields)
 load='struct NativeResult {bool ok;uint64_t handle;const char* error;};' + method('NativeResult Load(')
 load+=' NativeResult load(){return Load("same://input", "", "", "", 1);}'
 reply_line=''
 if not legacy:
-    reply_line=re.search(r'if \(event->event_id == MPV_EVENT_COMMAND_REPLY\) CompletionReply\(\*event\);',source).group(0)
+    reply_line=method('if (event->event_id == MPV_EVENT_COMMAND_REPLY) {')
+    assert 'CompletionReply(*event);' in reply_line and 'RefreshHardwareObservation(loadedEntry);' in reply_line
     stop=method('NativeResult Stop(')
     release=method('void Release()')
     assert stop.index('InvalidateCompletion();') < stop.index('mpv_command_async(')
@@ -77,11 +78,16 @@ const char* RuntimeAdmissionError(){return vidall::runtime::AdmissionError();}
 std::shared_ptr<vidall::runtime::SessionIsolation> isolation_;
 std::shared_ptr<std::atomic<bool>> callbackOpen_;
 std::mutex completionMutex_,callbackMutex_,lifecycleMutex_;void* eventTsfn_=this;bool rendererReady_=true;std::atomic<uint64_t> eventEpoch_{0},generation_{1},eventSequence_{0};std::atomic<bool> released_{false};
-uint64_t completionEpoch_=0,completionGeneration_=0;int64_t completionEntry_=-1;bool completionReplied_=false;std::vector<mpv_event_end_file> completionEnded_;bool mpvInitialized_=true;int64_t activeEntry=-1;
+uint64_t completionEpoch_=0,completionGeneration_=0;int64_t completionEntry_=-1;bool completionReplied_=false;std::vector<mpv_event_end_file> completionEnded_;bool mpvInitialized_=true;int64_t activeEntry=-1,loadedEntry=-1;
 static std::string EscapeMpvOptionValue(const std::string& input){return input;}
 vidall::smb::TicketStub smb_;
 int mpv_set_option_string(void*,const char*,const char*){return 0;}
 Handle player_;bool diagnosticsStopped_=false,firstFrameSent_=false; EXTRAS
+std::atomic<bool> hwObservationMediaActive_{false};
+bool hwObservationBound_=false;
+std::shared_ptr<std::atomic<uint64_t>> hwEvidenceFence_=std::make_shared<std::atomic<uint64_t>>(2);
+enum {MPV_HOST_HW_LOAD=3,MPV_HOST_HW_STOP=5};
+bool ControlHardwareObservation(unsigned,uint64_t,uint64_t,uint64_t){return true;}
 std::vector<uint64_t> errors;std::vector<std::pair<uint64_t,uint64_t>> sent;std::mutex testMutex;std::condition_variable cv;bool block=false,entered=false,unblock=false;
 bool verifyOrder=false;std::atomic<bool> preparing{false};
 void Dispatch(const std::string& type,const std::string& message){if(type=="state"&&message=="preparing")preparing=true;if(type=="error")errors.push_back(eventEpoch_); if(type=="state"&&message=="completed")sent.push_back({eventEpoch_,generation_});}

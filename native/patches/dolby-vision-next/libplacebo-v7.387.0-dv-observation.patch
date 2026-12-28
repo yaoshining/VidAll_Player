@@ -1,0 +1,21 @@
+diff --git a/src/shaders/colorspace.c b/src/shaders/colorspace.c
+--- a/src/shaders/colorspace.c
++++ b/src/shaders/colorspace.c
+@@ -138,6 +138,9 @@
+         .data = hdr_max,
+     });
+ 
++    // A successful dispatch callback carrying this marker is direct evidence
++    // of this NLQ shader path, not of mere EL presence.
++    sh_describe(sh, "vidall-dovi-fel-nlq");
+     // LINEAR_DZ dequantization of the EL codes, rounded to integers after
+     // the resampling: rr = 0 gives no residual, otherwise
+     //   residual = sign(rr) * ((|rr| - 0.5) * slope + threshold)
+@@ -170,6 +173,7 @@
+     }
+ 
+     sh_describe(sh, "reshaping");
++    sh_describe(sh, "vidall-dovi-reshape");
+     GLSL("// pl_shader_reshape                  \n"
+          "{                                     \n"
+          "vec3 sig;                             \n"

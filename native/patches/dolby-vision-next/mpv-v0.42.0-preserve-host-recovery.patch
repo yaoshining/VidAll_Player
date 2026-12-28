@@ -1,0 +1,1590 @@
+diff --git a/audio/out/ao.c b/audio/out/ao.c
+--- a/audio/out/ao.c
++++ b/audio/out/ao.c
+@@ -388,6 +388,16 @@
+     ao_add_events(ao, AO_EVENT_RELOAD);
+ }
+ 
++void ao_request_pause(struct ao *ao)
++{
++    ao_add_events(ao, AO_EVENT_PAUSE);
++}
++
++bool ao_is_per_file(struct ao *ao)
++{
++    return ao && ao->per_file;
++}
++
+ // Notify the player that the device list changed. Fully thread-safe.
+ void ao_hotplug_event(struct ao *ao)
+ {
+diff --git a/audio/out/ao.h b/audio/out/ao.h
+--- a/audio/out/ao.h
++++ b/audio/out/ao.h
+@@ -43,6 +43,7 @@
+ enum {
+     AO_EVENT_RELOAD = 1,
+     AO_EVENT_HOTPLUG = 2,
++    AO_EVENT_PAUSE = 4,
+ };
+ 
+ enum {
+@@ -104,6 +105,8 @@
+ struct mp_async_queue;
+ struct mp_async_queue *ao_get_queue(struct ao *ao);
+ int ao_query_and_reset_events(struct ao *ao, int events);
++bool ao_is_per_file(struct ao *ao);
++void ao_request_pause(struct ao *ao);
+ void ao_request_reload(struct ao *ao);
+ void ao_hotplug_event(struct ao *ao);
+ 
+diff --git a/audio/out/ao_ohaudio.c b/audio/out/ao_ohaudio.c
+--- a/audio/out/ao_ohaudio.c
++++ b/audio/out/ao_ohaudio.c
+@@ -20,6 +20,8 @@
+  */
+ 
+ #include "ao.h"
++#include "common/global.h"
++#include "common/host_recovery.h"
+ #include "internal.h"
+ #include "common/msg.h"
+ #include "audio/format.h"
+@@ -27,10 +29,23 @@
+ #include "osdep/threads.h"
+ #include "osdep/timer.h"
+ 
++#include <pthread.h>
++#include <limits.h>
++#include <time.h>
++#include <dlfcn.h>
++#include <deviceinfo.h>
+ #include <ohaudio/native_audiorenderer.h>
+ #include <ohaudio/native_audiostreambuilder.h>
+ 
++struct legacy_binding {
++    uintptr_t token;
++    struct ao *ao;
++    struct legacy_binding *next;
++    unsigned in_flight;
++};
++
+ struct priv {
++    unsigned long long recovery_token, recovery_generation;
+     OH_AudioStreamBuilder* builder;
+     OH_AudioRenderer *renderer;
+     int64_t last_query;
+@@ -39,77 +54,230 @@
+     int64_t written_frames;
+     int64_t queued_frames;
+     bool timestamp_valid;
++    mp_mutex timing_lock;
++    mp_cond timing_wakeup;
++    pthread_t timing_thread;
++    bool timing_initialized, timing_started, timing_stop;
+ 
++    struct legacy_binding legacy;
+     int encoding_type;
+ };
+ 
++// token 永不复用；全局锁只保护登记和引用计数，不能跨平台回调持锁。
++static pthread_mutex_t legacy_lock = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t legacy_idle = PTHREAD_COND_INITIALIZER;
++static struct legacy_binding *legacy_bindings;
++static uintptr_t last_legacy_token;
++
++static void *bind_legacy(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++    pthread_mutex_lock(&legacy_lock);
++    void *token = NULL;
++    if (!p->legacy.token && last_legacy_token != UINTPTR_MAX) {
++        p->legacy = (struct legacy_binding){
++            .token = ++last_legacy_token, .ao = ao, .next = legacy_bindings,
++        };
++        legacy_bindings = &p->legacy;
++        token = (void *)p->legacy.token;
++    }
++    pthread_mutex_unlock(&legacy_lock);
++    return token;
++}
++
++static struct legacy_binding *acquire_legacy(void *user)
++{
++    struct legacy_binding *found = NULL;
++    pthread_mutex_lock(&legacy_lock);
++    for (struct legacy_binding *b = legacy_bindings; b; b = b->next) {
++        if (b->token == (uintptr_t)user) {
++            // 极端重复回调也不能让引用回绕后提前释放 AO。
++            if (b->in_flight != UINT_MAX) {
++                b->in_flight++;
++                found = b;
++            }
++            break;
++        }
++    }
++    pthread_mutex_unlock(&legacy_lock);
++    return found;
++}
++
++static void release_legacy(struct legacy_binding *binding)
++{
++    pthread_mutex_lock(&legacy_lock);
++    if (--binding->in_flight == 0)
++        pthread_cond_broadcast(&legacy_idle);
++    pthread_mutex_unlock(&legacy_lock);
++}
++
++static void unbind_legacy(struct priv *p)
++{
++    pthread_mutex_lock(&legacy_lock);
++    if (p->legacy.token) {
++        struct legacy_binding **link = &legacy_bindings;
++        while (*link && *link != &p->legacy)
++            link = &(*link)->next;
++        if (*link)
++            *link = p->legacy.next;
++        // 先撤销查找，再仅等本 AO 的在途回调；等待会释放全局锁。
++        // 不能以超时为由返回并释放仍在使用的 AO。
++        while (p->legacy.in_flight)
++            pthread_cond_wait(&legacy_idle, &legacy_lock);
++        p->legacy = (struct legacy_binding){0};
++    }
++    pthread_mutex_unlock(&legacy_lock);
++}
++
+ static void reset_timing(struct priv *p)
+ {
++    if (!p->timing_initialized) return;
++    mp_mutex_lock(&p->timing_lock);
+     p->last_query = 0;
+     p->frame_position = 0;
+     p->frame_timestamp = 0;
+     p->written_frames = 0;
+     p->queued_frames = 0;
+     p->timestamp_valid = false;
++    mp_cond_signal(&p->timing_wakeup);
++    mp_mutex_unlock(&p->timing_lock);
+ }
+ 
+-static void uninit(struct ao* ao)
++// 每个已登记音频槽最多一个采样线程，和槽一起保留或释放；不为重试另起线程。
++// 查询与控制/关闭共用同一槽锁，但绝不在平台写回调内调用 Renderer API。
++static void *timing_worker(void *opaque)
+ {
+-    struct priv* p = ao->priv;
++    struct ao *ao = opaque;
++    struct priv *p = ao->priv;
++    for (;;) {
++        mp_mutex_lock(&p->timing_lock);
++        bool stop = p->timing_stop;
++        mp_mutex_unlock(&p->timing_lock);
++        if (stop || !mp_host_audio_control_lock(p->recovery_token)) break;
++        mp_mutex_lock(&p->timing_lock);
++        stop = p->timing_stop;
++        mp_mutex_unlock(&p->timing_lock);
++        if (!stop) {
++            int64_t position = 0, timestamp = 0;
++            OH_AudioStream_Result result = OH_AudioRenderer_GetAudioTimestampInfo(
++                p->renderer, &position, &timestamp);
++            // 查询可能耗时；不能用进入查询前的时间检查返回值或推算播放时刻。
++            struct timespec mono;
++            bool clock_ok = clock_gettime(CLOCK_MONOTONIC, &mono) == 0;
++            int64_t mono_now = clock_ok ? MP_TIME_S_TO_NS(mono.tv_sec) + mono.tv_nsec : 0;
++            int64_t now = mp_time_ns();
++            // 平台是系统MONOTONIC，mpv是可选RAW源减初始化原点；不能直接相减。
++            // 先在平台时钟域验证年龄，再映射到紧邻采样的mpv时间。
++            int64_t age = clock_ok && timestamp > 0 && timestamp <= mono_now ?
++                mono_now - timestamp : -1;
++            mp_mutex_lock(&p->timing_lock);
++            if (!p->timing_stop && result == AUDIOSTREAM_SUCCESS && position >= 0 &&
++                age >= 0 && age < MP_TIME_S_TO_NS(2) && age < now) {
++                if (p->last_query && position < p->frame_position)
++                    p->written_frames = position;
++                p->frame_position = position;
++                p->frame_timestamp = now - age;
++                p->timestamp_valid = true;
++            }
++            p->last_query = now;
++            mp_mutex_unlock(&p->timing_lock);
++        }
++        mp_host_audio_control_unlock(p->recovery_token);
++        if (stop) break;
++        mp_mutex_lock(&p->timing_lock);
++        if (!p->timing_stop)
++            mp_cond_timedwait(&p->timing_wakeup, &p->timing_lock, MP_TIME_MS_TO_NS(250));
++        stop = p->timing_stop;
++        mp_mutex_unlock(&p->timing_lock);
++        if (stop) break;
++    }
++    return NULL;
++}
+ 
++static void stop_timing_worker(struct priv *p)
++{
++    if (!p->timing_initialized) return;
++    mp_mutex_lock(&p->timing_lock);
++    p->timing_stop = true;
++    mp_cond_broadcast(&p->timing_wakeup);
++    mp_mutex_unlock(&p->timing_lock);
++    // 查询未返回时保留AO、renderer、线程及槽，不并发Release或强行取消线程。
++    if (p->timing_started) {
++        pthread_join(p->timing_thread, NULL);
++        p->timing_started = false;
++    }
++}
++
++static int release_for_recovery(void *opaque)
++{
++    struct ao *ao = opaque;
++    struct priv *p = ao->priv;
+     if (p->renderer) {
+-        uint32_t underflows;
+-        if (OH_AudioRenderer_GetUnderflowCount(p->renderer, &underflows) ==
+-            AUDIOSTREAM_SUCCESS)
+-            MP_TRACE(ao, "OHAudio underflows: %u\n", underflows);
+-        OH_AudioRenderer_Release(p->renderer);
++        // remove 已持有本槽控制锁，后续不再 Start；只保留明确 STOPPED 的事实。
++        // Release 未返回时仍保留全部对象和预算，不能把静止等同资源释放。
++        OH_AudioStream_State state;
++        if (OH_AudioRenderer_GetCurrentState(p->renderer, &state) == AUDIOSTREAM_SUCCESS &&
++            state == AUDIOSTREAM_STATE_STOPPED)
++            mp_host_audio_confirm_quiescent(p->recovery_token);
++        if (OH_AudioRenderer_Release(p->renderer) != AUDIOSTREAM_SUCCESS) return -1;
+         p->renderer = NULL;
+     }
+-
++    // Renderer 已释放或从未创建；Builder 的清理失败不能抹掉音频静止事实。
++    // 槽、AO 和 Builder 仍由 remove 保留，绝不在这里归还资源额度。
++    mp_host_audio_confirm_quiescent(p->recovery_token);
+     if (p->builder) {
+-        OH_AudioStreamBuilder_Destroy(p->builder);
++        if (OH_AudioStreamBuilder_Destroy(p->builder) != AUDIOSTREAM_SUCCESS) return -1;
+         p->builder = NULL;
+     }
+-
+     reset_timing(p);
++    return 0;
+ }
+ 
++static void uninit(struct ao* ao)
++{
++    struct priv *p = ao->priv;
++    unbind_legacy(p);
++    stop_timing_worker(p);
++    if (!p->recovery_token) return;
++    if (!mp_host_audio_remove(p->recovery_token, release_for_recovery, ao)) {
++        // 平台释放失败：保留回调宿主与 renderer，不能返回后释放 ao。
++        // 宿主有界执行器负责停止等待；保留预算不归还。
++        for (;;) mp_sleep_ns(MP_TIME_MS_TO_NS(100));
++    }
++    p->recovery_token = 0;
++    if (p->timing_initialized) {
++        mp_cond_destroy(&p->timing_wakeup);
++        mp_mutex_destroy(&p->timing_lock);
++        p->timing_initialized = false;
++    }
++}
++
+ static OH_AudioData_Callback_Result audio_on_write_callback(
+     OH_AudioRenderer* renderer,
+     void* userData,
+     void* audioData,
+     int32_t audioDataSize)
+ {
++    (void)renderer;
+     struct ao* ao = userData;
+     struct priv* p = ao->priv;
++    if (mp_host_is_retired(p->recovery_generation)) {
++        memset(audioData, ao->format == AF_FORMAT_U8 ? 128 : 0, audioDataSize);
++        return AUDIO_DATA_CALLBACK_RESULT_VALID;
++    }
+ 
+     int samples = audioDataSize / ao->sstride;
+     int64_t now = mp_time_ns();
++    mp_mutex_lock(&p->timing_lock);
+     int64_t written = p->written_frames;
++    // 过期或暂停/路由切换后停滞的快照不能被无限外推。
++    if (p->timestamp_valid && (now < p->frame_timestamp ||
++        now - p->frame_timestamp >= MP_TIME_S_TO_NS(2)))
++        p->timestamp_valid = false;
+ 
+-    // The timestamp query may involve audio-service IPC. Keep it outside the
+-    // per-buffer hot path except at the documented >= 200 ms interval.
+-    if (!p->last_query || now - p->last_query >= MP_TIME_MS_TO_NS(250)) {
+-        int64_t position, timestamp;
+-        OH_AudioStream_Result res = OH_AudioRenderer_GetAudioTimestampInfo(
+-            renderer, &position, &timestamp);
+-        p->last_query = now;
+-        if (res == AUDIOSTREAM_SUCCESS && position >= 0 && timestamp > 0 &&
+-            timestamp <= now && now - timestamp < MP_TIME_S_TO_NS(2))
+-        {
+-            // A route change resets position while written frames remain
+-            // cumulative. Start a new local epoch when that happens.
+-            if (p->timestamp_valid && position < p->frame_position) {
+-                p->written_frames = position;
+-                written = position;
+-            }
+-            p->frame_position = position;
+-            p->frame_timestamp = timestamp;
+-            p->timestamp_valid = true;
+-        }
+-    }
+-
+-    if (p->timestamp_valid) {
++    // 位置0可能是尚未启动的固定时间戳；不能按流逝时间虚构已播放帧。
++    // 路由/Flush归零也采用已写帧保守估计，正位置恢复后再使用平台时钟。
++    if (p->timestamp_valid && p->frame_position > 0) {
+         int64_t elapsed = now - p->frame_timestamp;
+         int64_t played = p->frame_position +
+             elapsed * ao->samplerate / MP_TIME_S_TO_NS(1);
+@@ -123,17 +291,133 @@
+ 
+     int64_t end_time = now +
+         MP_TIME_S_TO_NS(samples + p->queued_frames) / ao->samplerate;
+-    ao_read_data(ao, &audioData, samples, end_time, NULL, true, true);
+     p->written_frames += samples;
++    mp_mutex_unlock(&p->timing_lock);
++    ao_read_data(ao, &audioData, samples, end_time, NULL, true, true);
++    if (mp_host_is_retired(p->recovery_generation))
++        memset(audioData, ao->format == AF_FORMAT_U8 ? 128 : 0, audioDataSize);
+ 
+     return AUDIO_DATA_CALLBACK_RESULT_VALID;
+ }
+ 
++static int32_t legacy_write(OH_AudioRenderer *renderer, void *user, void *data, int32_t size)
++{
++    struct legacy_binding *binding = acquire_legacy(user);
++    if (binding) {
++        audio_on_write_callback(renderer, binding->ao, data, size);
++        release_legacy(binding);
++    } else if (data && size > 0) {
++        memset(data, 0, size);
++    }
++    return 0;
++}
++
++static int32_t legacy_interrupt(OH_AudioRenderer *renderer, void *user,
++                                OH_AudioInterrupt_ForceType type, OH_AudioInterrupt_Hint hint)
++{
++    if (hint == AUDIOSTREAM_INTERRUPT_HINT_PAUSE || hint == AUDIOSTREAM_INTERRUPT_HINT_STOP) {
++        struct legacy_binding *binding = acquire_legacy(user);
++        if (binding) {
++            struct ao *ao = binding->ao;
++            if (!mp_host_is_retired(((struct priv *)ao->priv)->recovery_generation))
++                ao_request_pause(ao);
++            release_legacy(binding);
++        }
++    }
++    return 0;
++}
++
++// 平台的写入/中断回调可能共用 userData；两者必须统一传 token。
++static OH_AudioData_Callback_Result modern_write(OH_AudioRenderer *renderer, void *user,
++                                                 void *data, int32_t size)
++{
++    legacy_write(renderer, user, data, size);
++    return AUDIO_DATA_CALLBACK_RESULT_VALID;
++}
++
++// 现代 API 返回 void；中断处理仍走同一 token/恢复代隔离路径。
++static void modern_interrupt(OH_AudioRenderer *renderer, void *user,
++                             OH_AudioInterrupt_ForceType type, OH_AudioInterrupt_Hint hint)
++{
++    legacy_interrupt(renderer, user, type, hint);
++}
++
++static OH_AudioStream_Result register_callbacks(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++    // 两种 API 都按文件注销登记，旧音频的迟到中断不能影响下一条视频。
++    ao->per_file = true;
++    void *token = bind_legacy(ao);
++    if (!token)
++        return AUDIOSTREAM_ERROR_SYSTEM;
++    if (OH_GetSdkApiVersion() >= 20) {
++        OH_AudioStream_Result result = OH_AudioStreamBuilder_SetRendererWriteDataCallback(
++            p->builder, modern_write, token);
++        if (result != AUDIOSTREAM_SUCCESS)
++            return result;
++        // 新符号只在现代系统查找，避免 API19 动态装载时依赖 API20 符号。
++        typedef OH_AudioStream_Result (*set_interrupt_fn)(OH_AudioStreamBuilder *,
++            OH_AudioRenderer_OnInterruptCallback, void *);
++        set_interrupt_fn set_interrupt = (set_interrupt_fn)dlsym(
++            RTLD_DEFAULT, "OH_AudioStreamBuilder_SetRendererInterruptCallback");
++        // 某些动态加载作用域不向 RTLD_DEFAULT 暴露系统库；从官方库句柄查找。
++        // 仍仅在 API20+ 调用新接口，符号确实缺失时失败，不省略中断注册。
++        void *audio_library = NULL;
++        if (!set_interrupt) {
++            audio_library = dlopen("libohaudio.so", RTLD_NOW | RTLD_LOCAL);
++            if (audio_library)
++                set_interrupt = (set_interrupt_fn)dlsym(audio_library,
++                    "OH_AudioStreamBuilder_SetRendererInterruptCallback");
++        }
++        if (!set_interrupt) {
++            if (audio_library) dlclose(audio_library);
++            MP_ERR(ao, "OHAudio callback registration failed: stage=interrupt-symbol api=%d\n",
++                   OH_GetSdkApiVersion());
++            return AUDIOSTREAM_ERROR_SYSTEM;
++        }
++        result = set_interrupt(p->builder, modern_interrupt, token);
++        // libohaudio 已是本核心的链接依赖；这里只归还本次额外取得的引用。
++        if (audio_library) dlclose(audio_library);
++        if (result != AUDIOSTREAM_SUCCESS)
++            MP_ERR(ao, "OHAudio callback registration failed: stage=interrupt-register code=%d\n", result);
++        return result;
++    }
++
++    // 旧系统必须一次注册两种回调，分别注册可能覆盖先前的写入回调。
++    OH_AudioRenderer_Callbacks callbacks = {
++        .OH_AudioRenderer_OnWriteData = legacy_write,
++        .OH_AudioRenderer_OnInterruptEvent = legacy_interrupt,
++    };
++    return OH_AudioStreamBuilder_SetRendererCallback(p->builder, callbacks, token);
++}
++
++static int stop_for_recovery(void *opaque)
++{
++    OH_AudioRenderer *renderer = opaque;
++    OH_AudioStream_State state;
++    if (OH_AudioRenderer_GetCurrentState(renderer, &state) != AUDIOSTREAM_SUCCESS) return -1;
++    if (state == AUDIOSTREAM_STATE_PREPARED || state == AUDIOSTREAM_STATE_STOPPED) return 0;
++    // Stop 已返回；返回错误也可能伴随状态转换，仍须以随后明确 STOPPED 为准。
++    // 未返回时不会执行查询；这里不重试 Stop，也不释放仍保留的 renderer。
++    OH_AudioRenderer_Stop(renderer);
++    return OH_AudioRenderer_GetCurrentState(renderer, &state) == AUDIOSTREAM_SUCCESS &&
++        state == AUDIOSTREAM_STATE_STOPPED ? 0 : -1;
++}
++
+ static int init(struct ao* ao)
+ {
+     struct priv* p = ao->priv;
+     OH_AudioStream_Result res = 0;
++    p->recovery_generation = ao->global->host_generation;
++    p->recovery_token = mp_host_audio_begin(p->recovery_generation);
++    if (!p->recovery_token) return -1;
+ 
++    if (mp_mutex_init(&p->timing_lock)) goto error;
++    if (mp_cond_init(&p->timing_wakeup)) {
++        mp_mutex_destroy(&p->timing_lock);
++        goto error;
++    }
++    p->timing_initialized = true;
+     res = OH_AudioStreamBuilder_Create(&p->builder, AUDIOSTREAM_TYPE_RENDERER);
+ 
+     if (res != AUDIOSTREAM_SUCCESS) {
+@@ -176,8 +460,11 @@
+         break;
+     }
+ 
+-    OH_AudioRenderer_OnWriteDataCallback callback = audio_on_write_callback;
+-    OH_AudioStreamBuilder_SetRendererWriteDataCallback(p->builder, callback, ao);
++    res = register_callbacks(ao);
++    if (res != AUDIOSTREAM_SUCCESS) {
++        MP_ERR(ao, "Fail to register renderer callbacks: error code %d.\n", res);
++        goto error;
++    }
+ 
+     res = OH_AudioStreamBuilder_GenerateRenderer(p->builder, &p->renderer);
+ 
+@@ -186,7 +473,10 @@
+         goto error;
+     }
+ 
++    if (!mp_host_audio_publish(p->recovery_token, stop_for_recovery, p->renderer)) goto error;
+     reset_timing(p);
++    if (pthread_create(&p->timing_thread, NULL, timing_worker, ao)) goto error;
++    p->timing_started = true;
+ 
+     return 0;
+ error:
+@@ -194,7 +484,7 @@
+     return -1;
+ }
+ 
+-static int control(struct ao *ao, enum aocontrol cmd, void *arg)
++static int control_unlocked(struct ao *ao, enum aocontrol cmd, void *arg)
+ {
+     struct priv *p = ao->priv;
+     float volume;
+@@ -223,33 +513,61 @@
+     return CONTROL_OK;
+ }
+ 
+-static void reset(struct ao *ao)
++static int control(struct ao *ao, enum aocontrol cmd, void *arg)
+ {
+     struct priv *p = ao->priv;
++    if (!mp_host_audio_control_lock(p->recovery_token)) return CONTROL_ERROR;
++    int result = control_unlocked(ao, cmd, arg);
++    mp_host_audio_control_unlock(p->recovery_token);
++    return result;
++}
+ 
+-    OH_AudioRenderer_Pause(p->renderer);
++// 调用方持有当前代的控制锁，与 start/reset/退休清理串行。
++static OH_AudioStream_Result pause_if_running(OH_AudioRenderer *renderer)
++{
++    OH_AudioStream_State state;
++    OH_AudioStream_Result result = OH_AudioRenderer_GetCurrentState(renderer, &state);
++    if (result != AUDIOSTREAM_SUCCESS || state != AUDIOSTREAM_STATE_RUNNING)
++        return result;
++    return OH_AudioRenderer_Pause(renderer);
++}
++
++static void reset(struct ao *ao)
++{
++    struct priv *p = ao->priv;
++    if (!mp_host_audio_control_lock(p->recovery_token)) return;
++    pause_if_running(p->renderer);
+     OH_AudioRenderer_Flush(p->renderer);
+     reset_timing(p);
++    mp_host_audio_control_unlock(p->recovery_token);
+ }
+ 
+ static bool set_pause(struct ao *ao, bool paused)
+ {
+     struct priv *p = ao->priv;
+-
+-    if (paused) {
+-        OH_AudioRenderer_Pause(p->renderer);
+-    } else {
+-        p->last_query = 0;
+-        OH_AudioRenderer_Start(p->renderer);
++    if (!mp_host_audio_control_lock(p->recovery_token)) return false;
++    OH_AudioStream_Result result;
++    if (paused) result = pause_if_running(p->renderer);
++    else {
++        mp_mutex_lock(&p->timing_lock);
++        p->timestamp_valid = false;
++        mp_cond_signal(&p->timing_wakeup);
++        mp_mutex_unlock(&p->timing_lock);
++        result = OH_AudioRenderer_Start(p->renderer);
+     }
+-    return true;
++    mp_host_audio_control_unlock(p->recovery_token);
++    return result == AUDIOSTREAM_SUCCESS;
+ }
+ 
+ static void start(struct ao *ao)
+ {
+     struct priv *p = ao->priv;
+-
++    if (!mp_host_audio_control_lock(p->recovery_token)) return;
+     OH_AudioRenderer_Start(p->renderer);
++    mp_mutex_lock(&p->timing_lock);
++    mp_cond_signal(&p->timing_wakeup);
++    mp_mutex_unlock(&p->timing_lock);
++    mp_host_audio_control_unlock(p->recovery_token);
+ }
+ 
+ #define OPT_BASE_STRUCT struct priv
+diff --git a/audio/out/internal.h b/audio/out/internal.h
+--- a/audio/out/internal.h
++++ b/audio/out/internal.h
+@@ -32,6 +32,7 @@
+     int sstride;                // size of a sample on each plane
+                                 // (format_size*num_channels/num_planes)
+     int num_planes;
++    bool per_file;              // 回调归属于当前文件，换源须销毁本 AO。
+     bool probing;               // if true, don't fail loudly on init
+     bool untimed;               // don't assume realtime playback
+     int device_buffer;          // device buffer in samples (guessed by
+diff --git a/common/global.h b/common/global.h
+--- a/common/global.h
++++ b/common/global.h
+@@ -1,10 +1,14 @@
+ #ifndef MPV_MPV_H
+ #define MPV_MPV_H
++#include <stdatomic.h>
+ 
+ // This should be accessed by glue code only, never normal code.
+ // The only purpose of this is to make mpv library-safe.
+ // Think hard before adding new members.
+ struct mpv_global {
++    unsigned long long host_generation;
++    atomic_ullong host_session_id;
++    atomic_ullong host_load_generation;
+     struct mp_log *log;
+     struct m_config_shadow *config;
+     struct mp_client_api *client_api;
+diff --git a/common/host_recovery.c b/common/host_recovery.c
+new file mode 100644
+--- /dev/null
++++ b/common/host_recovery.c
+@@ -0,0 +1,158 @@
++#include "host_recovery.h"
++#include <pthread.h>
++#include <stdatomic.h>
++#include <limits.h>
++
++#define AUDIO_SLOTS 16
++// FAILED 仍占用资源，不自动重试未知状态的平台停止。
++enum audio_state { EMPTY, BUILDING, ACTIVE, STOPPING, STOPPED, FAILED };
++struct audio_slot {
++    pthread_mutex_t control;
++    unsigned long long token, generation;
++    enum audio_state state;
++    bool quiescent;
++    int (*stop)(void *);
++    void *opaque;
++};
++static struct audio_slot slots[AUDIO_SLOTS];
++static pthread_once_t initialized = PTHREAD_ONCE_INIT;
++static pthread_mutex_t registry = PTHREAD_MUTEX_INITIALIZER;
++static atomic_ullong generation = 1;
++static unsigned long long serial;
++static void initialize(void) {
++    for (unsigned i = 0; i < AUDIO_SLOTS; ++i)
++        pthread_mutex_init(&slots[i].control, NULL);
++}
++static struct audio_slot *slot_for(unsigned long long token) {
++    unsigned index = token & 255;
++    if (!token || !index || index > AUDIO_SLOTS) return NULL;
++    pthread_once(&initialized, initialize);
++    return &slots[index - 1];
++}
++unsigned long long mp_host_generation(void) { return atomic_load(&generation); }
++bool mp_host_is_retired(unsigned long long born) { return born != mp_host_generation(); }
++void mp_host_retire_all(void) {
++    pthread_mutex_lock(&registry);
++    // OHCodec 进程终局只发生一次；迟到终局不能退休已创建的兼容代。
++    atomic_store(&generation, 2);
++    pthread_mutex_unlock(&registry);
++}
++unsigned long long mp_host_audio_begin(unsigned long long born) {
++    pthread_once(&initialized, initialize);
++    pthread_mutex_lock(&registry);
++    unsigned long long token = 0;
++    if (!mp_host_is_retired(born) && serial < (ULLONG_MAX >> 8)) {
++        for (unsigned i = 0; i < AUDIO_SLOTS; ++i) {
++            struct audio_slot *s = &slots[i];
++            // 不等待另一槽内的平台调用；remove/control 的锁顺序与这里不会互锁。
++            if (s->state != EMPTY || pthread_mutex_trylock(&s->control)) continue;
++            token = (++serial << 8) | (i + 1);
++            s->token = token; s->generation = born; s->state = BUILDING;
++            s->quiescent = false;
++            s->stop = NULL; s->opaque = NULL;
++            pthread_mutex_unlock(&s->control);
++            break;
++        }
++    }
++    pthread_mutex_unlock(&registry);
++    return token;
++}
++bool mp_host_audio_publish(unsigned long long token, int (*stop)(void *), void *opaque) {
++    struct audio_slot *s = slot_for(token);
++    if (!s || !stop) return false;
++    pthread_mutex_lock(&s->control);
++    pthread_mutex_lock(&registry);
++    bool ok = s->token == token && s->state == BUILDING;
++    if (ok) { s->stop = stop; s->opaque = opaque; s->state = ACTIVE; }
++    pthread_mutex_unlock(&registry);
++    pthread_mutex_unlock(&s->control);
++    return ok;
++}
++bool mp_host_audio_control_lock(unsigned long long token) {
++    struct audio_slot *s = slot_for(token);
++    if (!s) return false;
++    pthread_mutex_lock(&s->control);
++    pthread_mutex_lock(&registry);
++    bool ok = s->token == token && s->state == ACTIVE && !mp_host_is_retired(s->generation);
++    pthread_mutex_unlock(&registry);
++    if (!ok) pthread_mutex_unlock(&s->control);
++    return ok;
++}
++void mp_host_audio_control_unlock(unsigned long long token) {
++    struct audio_slot *s = slot_for(token);
++    // 仅匹配成功的 control_lock 调用此函数，期间槽不能被复用。
++    if (s) pthread_mutex_unlock(&s->control);
++}
++bool mp_host_audio_remove(unsigned long long token, int (*release)(void *), void *opaque) {
++    struct audio_slot *s = slot_for(token);
++    if (!s || !release) return false;
++    pthread_mutex_lock(&s->control);
++    pthread_mutex_lock(&registry);
++    bool ok = s->token == token && s->state != EMPTY;
++    pthread_mutex_unlock(&registry);
++    if (ok) {
++        // 平台释放结束前保持占用；平台阻塞只影响本槽。
++        int result = release(opaque);
++        pthread_mutex_lock(&registry);
++        if (result == 0) {
++            s->state = EMPTY; s->token = 0; s->stop = NULL; s->opaque = NULL;
++        } else {
++            s->state = FAILED;
++            ok = false;
++        }
++        pthread_mutex_unlock(&registry);
++    }
++    pthread_mutex_unlock(&s->control);
++    return ok;
++}
++void mp_host_audio_confirm_quiescent(unsigned long long token) {
++    struct audio_slot *s = slot_for(token);
++    if (!s) return;
++    // 调用方已持有 control；不能重入该锁，也不能将事实发布当作资源归还。
++    pthread_mutex_lock(&registry);
++    if (s->token == token && s->state != EMPTY) s->quiescent = true;
++    pthread_mutex_unlock(&registry);
++}
++unsigned mp_host_audio_pending(void) {
++    pthread_mutex_lock(&registry);
++    unsigned pending = 0;
++    for (unsigned i = 0; i < AUDIO_SLOTS; ++i) {
++        struct audio_slot *s = &slots[i];
++        if (s->state != EMPTY && !s->quiescent && mp_host_is_retired(s->generation)) ++pending;
++    }
++    pthread_mutex_unlock(&registry);
++    return pending;
++}
++void mp_host_stop_retired_audio(void) {
++    pthread_once(&initialized, initialize);
++    for (unsigned i = 0; i < AUDIO_SLOTS; ++i) {
++        struct audio_slot *s = &slots[i];
++        pthread_mutex_lock(&registry);
++        unsigned long long token = 0;
++        // 正在清理的槽可在 renderer 释放后发布静止事实；扫描不能等其 Builder 清理锁。
++        // trylock 失败时保持原状态，由有限的下一轮扫描再尝试。
++        if (s->state == ACTIVE && !s->quiescent && mp_host_is_retired(s->generation) &&
++            !pthread_mutex_trylock(&s->control)) {
++            token = s->token; s->state = STOPPING;
++        }
++        pthread_mutex_unlock(&registry);
++        if (!token) continue;
++        pthread_mutex_lock(&registry);
++        bool valid = s->token == token && s->state == STOPPING;
++        pthread_mutex_unlock(&registry);
++        if (valid) {
++            int result = s->stop(s->opaque);
++            pthread_mutex_lock(&registry);
++            s->state = result == 0 ? STOPPED : FAILED;
++            if (result == 0) s->quiescent = true;
++            pthread_mutex_unlock(&registry);
++        }
++        pthread_mutex_unlock(&s->control);
++    }
++}
++
++#include "host_recovery_api.h"
++uint32_t mpv_host_recovery_api_version(void) { return MPV_HOST_RECOVERY_ABI_VERSION; }
++uint64_t mpv_host_recovery_generation(void) { return mp_host_generation(); }
++unsigned mpv_host_recovery_audio_pending(void) { return mp_host_audio_pending(); }
++void mpv_host_recovery_stop_audio(void) { mp_host_stop_retired_audio(); }
+diff --git a/common/host_recovery.h b/common/host_recovery.h
+new file mode 100644
+--- /dev/null
++++ b/common/host_recovery.h
+@@ -0,0 +1,18 @@
++#ifndef MP_HOST_RECOVERY_H
++#define MP_HOST_RECOVERY_H
++#include <stdbool.h>
++// 由 mpv 拥有的恢复代与音频控制；不获取 mpv core、VO 或日志锁。
++unsigned long long mp_host_generation(void);
++bool mp_host_is_retired(unsigned long long generation);
++void mp_host_retire_all(void);
++unsigned long long mp_host_audio_begin(unsigned long long generation);
++bool mp_host_audio_publish(unsigned long long token, int (*stop)(void *), void *opaque);
++bool mp_host_audio_control_lock(unsigned long long token);
++void mp_host_audio_control_unlock(unsigned long long token);
++bool mp_host_audio_remove(unsigned long long token, int (*release)(void *), void *opaque);
++// 仅在 remove 的 release 回调持有槽控制锁且 renderer 已释放或从未创建时调用。
++// 发布音频静止事实，不归还槽或允许重启旧 renderer。
++void mp_host_audio_confirm_quiescent(unsigned long long token);
++unsigned mp_host_audio_pending(void);
++void mp_host_stop_retired_audio(void);
++#endif
+diff --git a/common/host_recovery_api.h b/common/host_recovery_api.h
+new file mode 100644
+--- /dev/null
++++ b/common/host_recovery_api.h
+@@ -0,0 +1,27 @@
++#ifndef MPV_HOST_RECOVERY_API_H
++#define MPV_HOST_RECOVERY_API_H
++#include <stdint.h>
++#ifndef MPV_HOST_OPTIONAL
++#define MPV_HOST_OPTIONAL
++#endif
++#ifdef __cplusplus
++extern "C" {
++#endif
++#define MPV_HOST_RECOVERY_ABI_VERSION 0x00020000u
++__attribute__((visibility("default"))) MPV_HOST_OPTIONAL uint32_t mpv_host_recovery_api_version(void);
++__attribute__((visibility("default"))) MPV_HOST_OPTIONAL uint64_t mpv_host_recovery_generation(void);
++struct mpv_handle;
++typedef struct mpv_host_fault_record {
++    uint32_t size;
++    uint64_t session_id, load_generation; // 两者均非零才可关联；零表示未知。
++} mpv_host_fault_record;
++__attribute__((visibility("default"))) MPV_HOST_OPTIONAL int mpv_host_loadfile_async(struct mpv_handle *, uint64_t generation, uint64_t session_id, const char **args);
++__attribute__((visibility("default"))) MPV_HOST_OPTIONAL int mpv_host_fault_snapshot(mpv_host_fault_record *out);
++// 有界快照，不调用平台。非零表示仍不能开始恢复播放。
++__attribute__((visibility("default"))) MPV_HOST_OPTIONAL unsigned mpv_host_recovery_audio_pending(void);
++// 仅独立恢复线程调用，可能等待平台 Stop；不得从 UI、通知 handler 或 mpv core 调用。
++__attribute__((visibility("default"))) MPV_HOST_OPTIONAL void mpv_host_recovery_stop_audio(void);
++#ifdef __cplusplus
++}
++#endif
++#endif
+diff --git a/common/playlist.h b/common/playlist.h
+--- a/common/playlist.h
++++ b/common/playlist.h
+@@ -31,6 +31,7 @@
+     int pl_index;
+ 
+     uint64_t id;
++    uint64_t host_load_generation;
+ 
+     char *filename;
+     char *playlist_path;
+diff --git a/input/cmd.h b/input/cmd.h
+--- a/input/cmd.h
++++ b/input/cmd.h
+@@ -100,6 +100,7 @@
+ };
+ 
+ typedef struct mp_cmd {
++    uint64_t host_load_generation;
+     char *name;
+     struct mp_cmd_arg *args;
+     int nargs;
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -506,13 +506,14 @@
+ features += {'ohos': get_option('ohos').enabled()}
+ if features['ohos']
+     dependencies += [cc.find_library('ohaudio'),
++                     cc.find_library('deviceinfo_ndk.z'),
+                      cc.find_library('native_media_codecbase'),
+                      cc.find_library('native_media_core'),
+                      cc.find_library('native_media_vdec'),
+                      cc.find_library('native_buffer'),
+                      cc.find_library('native_image'),
+                      cc.find_library('native_window')]
+-    sources += files('audio/out/ao_ohaudio.c',
++    sources += files('common/host_recovery.c', 'audio/out/ao_ohaudio.c',
+                      'video/out/ohos_common.c',
+                      'video/out/hwdec/hwdec_ohcodec.c',
+                      'video/out/hwdec/ohcodec_terminal.c',
+@@ -1888,7 +1889,7 @@
+                'include/mpv/render_d3d11.h', 'include/mpv/render_gl.h',
+                'include/mpv/stream_cb.h']
+     if features['ohos']
+-        headers += ['include/mpv/ohcodec_terminal.h']
++        headers += ['include/mpv/ohcodec_terminal.h', 'common/host_recovery_api.h']
+     endif
+     install_headers(headers, subdir: 'mpv')
+ 
+diff --git a/options/options.c b/options/options.c
+--- a/options/options.c
++++ b/options/options.c
+@@ -125,6 +125,7 @@
+ 
+ static const m_option_t mp_vo_opt_list[] = {
+     {"vo", OPT_SETTINGSLIST(video_driver_list, &vo_obj_list), .flags = UPDATE_VO},
++    {"ohcodec-session-isolation", OPT_BOOL(ohcodec_session_isolation)},
+     {"taskbar-progress", OPT_BOOL(taskbar_progress)},
+     {"drag-and-drop", OPT_CHOICE(drag_and_drop, {"no", -2}, {"auto", -1},
+         {"replace", DND_REPLACE},
+diff --git a/options/options.h b/options/options.h
+--- a/options/options.h
++++ b/options/options.h
+@@ -7,6 +7,7 @@
+ #include "common/common.h"
+ 
+ typedef struct mp_vo_opts {
++    bool ohcodec_session_isolation;
+     struct m_obj_settings *video_driver_list;
+ 
+     bool taskbar_progress;
+diff --git a/player/audio.c b/player/audio.c
+--- a/player/audio.c
++++ b/player/audio.c
+@@ -27,6 +27,7 @@
+ #include "common/msg.h"
+ #include "common/encode.h"
+ #include "options/options.h"
++#include "options/m_config_frontend.h"
+ #include "common/common.h"
+ #include "osdep/timer.h"
+ 
+@@ -888,10 +889,25 @@
+     mp_wakeup_core(mpctx);
+ }
+ 
++void handle_audio_interrupt(struct MPContext *mpctx)
++{
++    if (!mpctx->ao || !ao_query_and_reset_events(mpctx->ao, AO_EVENT_PAUSE))
++        return;
++    if (!mpctx->opts->pause) {
++        // 播放线程修改 pause，随文件卸载恢复；解除打断本身不恢复播放。
++        m_config_backup_opt(mpctx->mconfig, "pause");
++        set_pause_state(mpctx, true);
++    }
++    // 缓存暂停可能保留逐帧计数，长按逐帧也可能只留下临时静音。
++    mpctx->step_frames = 0;
++    step_frame_mute(mpctx, false);
++}
++
+ void fill_audio_out_buffers(struct MPContext *mpctx)
+ {
+     struct MPOpts *opts = mpctx->opts;
+ 
++    handle_audio_interrupt(mpctx);
+     if (mpctx->ao && ao_query_and_reset_events(mpctx->ao, AO_EVENT_RELOAD))
+         reload_audio_output(mpctx);
+ 
+diff --git a/player/client.c b/player/client.c
+--- a/player/client.c
++++ b/player/client.c
+@@ -24,6 +24,9 @@
+ 
+ #include "common/common.h"
+ #include "common/global.h"
++#if HAVE_OHOS
++#include "common/host_recovery_api.h"
++#endif
+ #include "common/msg.h"
+ #include "common/msg_control.h"
+ #include "input/input.h"
+@@ -138,6 +141,7 @@
+     int num_events;         // number of readable events
+     int reserved_events;    // number of entries reserved for replies
+     size_t async_counter;   // pending other async events
++    mpv_event critical_event; // 独立保留首个 owner 故障，不占普通队列名额。
+     bool choked;            // recovering from queue overflow
+     bool destroying;        // pending destruction; no API accesses allowed
+     bool hook_pending;      // hook events are returned after draining properties
+@@ -804,6 +808,34 @@
+     mp_wakeup_core(mpctx);
+ }
+ 
++// 仅用于不可恢复的 owner 故障。由 client 锁保护，独立于队列容量和事件 mask。
++void mp_client_broadcast_critical(struct mp_client_api *api, int event, void *data)
++{
++    mp_mutex_lock(&api->lock);
++    for (int n = 0; n < api->num_clients; n++) {
++        struct mpv_handle *ctx = api->clients[n];
++        mp_mutex_lock(&ctx->lock);
++        if (!ctx->critical_event.event_id) {
++            ctx->critical_event = (mpv_event){.event_id = event, .data = data};
++            dup_event_data(&ctx->critical_event);
++            talloc_steal(ctx, ctx->critical_event.data);
++        }
++        wakeup_client(ctx);
++        mp_mutex_unlock(&ctx->lock);
++    }
++    mp_mutex_unlock(&api->lock);
++}
++
++static bool gen_critical_event(struct mpv_handle *ctx)
++{
++    if (!ctx->critical_event.event_id)
++        return false;
++    *ctx->cur_event = ctx->critical_event;
++    talloc_steal(ctx->cur_event, ctx->cur_event->data);
++    ctx->critical_event = (mpv_event){0};
++    return true;
++}
++
+ // If client_name == NULL, then broadcast and free the event.
+ int mp_client_send_event(struct MPContext *mpctx, const char *client_name,
+                          uint64_t reply_userdata, int event, void *data)
+@@ -922,6 +954,8 @@
+     talloc_free_children(event);
+ 
+     while (1) {
++        if (gen_critical_event(ctx))
++            break;
+         if (ctx->queued_wakeup)
+             deadline = 0;
+         // Recover from overflow.
+@@ -1252,6 +1286,22 @@
+     return run_async(ctx, async_cmd_fn, req);
+ }
+ 
++#if HAVE_OHOS
++int mpv_host_loadfile_async(mpv_handle *ctx, uint64_t generation, uint64_t session_id, const char **args)
++{
++    if (!ctx || !generation || !session_id || !args || !args[0] || strcmp(args[0], "loadfile"))
++        return MPV_ERROR_INVALID_PARAMETER;
++    unsigned long long expected = 0;
++    if (!atomic_compare_exchange_strong(&ctx->mpctx->global->host_session_id, &expected, session_id) &&
++        expected != session_id)
++        return MPV_ERROR_INVALID_PARAMETER;
++    struct mp_cmd *cmd = mp_input_parse_cmd_strv(ctx->log, args);
++    if (!cmd) return MPV_ERROR_INVALID_PARAMETER;
++    cmd->host_load_generation = generation;
++    return run_async_cmd(ctx, generation, cmd);
++}
++#endif
++
+ int mpv_command_async(mpv_handle *ctx, uint64_t ud, const char **args)
+ {
+     return run_async_cmd(ctx, ud, mp_input_parse_cmd_strv(ctx->log, args));
+diff --git a/player/client.h b/player/client.h
+--- a/player/client.h
++++ b/player/client.h
+@@ -36,6 +36,7 @@
+ struct mp_log *mp_client_get_log(struct mpv_handle *ctx);
+ struct mpv_global *mp_client_get_global(struct mpv_handle *ctx);
+ 
++void mp_client_broadcast_critical(struct mp_client_api *api, int event, void *data);
+ void mp_client_broadcast_event_external(struct mp_client_api *api, int event,
+                                         void *data);
+ 
+diff --git a/player/command.c b/player/command.c
+--- a/player/command.c
++++ b/player/command.c
+@@ -6554,6 +6554,7 @@
+ 
+     char *path = mp_get_user_path(NULL, mpctx->global, filename);
+     struct playlist_entry *entry = playlist_entry_new(path);
++    entry->host_load_generation = cmd->cmd->host_load_generation;
+     talloc_free(path);
+     if (cmd->args[3].v.str_list) {
+         char **pairs = cmd->args[3].v.str_list;
+diff --git a/player/core.h b/player/core.h
+--- a/player/core.h
++++ b/player/core.h
+@@ -516,6 +516,7 @@
+ void reinit_audio_decoder(struct MPContext *mpctx);
+ int reinit_audio_filters(struct MPContext *mpctx);
+ double playing_audio_pts(struct MPContext *mpctx);
++void handle_audio_interrupt(struct MPContext *mpctx);
+ void fill_audio_out_buffers(struct MPContext *mpctx);
+ double written_audio_pts(struct MPContext *mpctx);
+ void clear_audio_output_buffers(struct MPContext *mpctx);
+diff --git a/player/loadfile.c b/player/loadfile.c
+--- a/player/loadfile.c
++++ b/player/loadfile.c
+@@ -24,6 +24,7 @@
+ #include <libavutil/avutil.h>
+ 
+ #include "mpv_talloc.h"
++#include "common/global.h"
+ 
+ #include "misc/thread_pool.h"
+ #include "misc/thread_tools.h"
+@@ -1819,6 +1820,7 @@
+     if (mpctx->stop_play || !mpctx->playlist->current)
+         return;
+ 
++    atomic_store(&mpctx->global->host_load_generation, mpctx->playlist->current->host_load_generation);
+     mpv_event_start_file start_event = {
+         .playlist_entry_id = mpctx->playlist->current->id,
+     };
+@@ -2136,7 +2138,7 @@
+     uninit_audio_chain(mpctx);
+     uninit_video_chain(mpctx);
+     uninit_sub_all(mpctx);
+-    if (!opts->gapless_audio && !mpctx->encode_lavc_ctx)
++    if ((!opts->gapless_audio || ao_is_per_file(mpctx->ao)) && !mpctx->encode_lavc_ctx)
+         uninit_audio_out(mpctx);
+ 
+     mpctx->playback_initialized = false;
+diff --git a/player/main.c b/player/main.c
+--- a/player/main.c
++++ b/player/main.c
+@@ -24,6 +24,9 @@
+ #include <locale.h>
+ 
+ #include "config.h"
++#if HAVE_OHOS
++#include "common/host_recovery.h"
++#endif
+ 
+ #include <libplacebo/config.h>
+ 
+@@ -289,6 +292,11 @@
+     mp_mutex_init(&mpctx->abort_lock);
+ 
+     mpctx->global = talloc_zero(mpctx, struct mpv_global);
++    atomic_init(&mpctx->global->host_session_id, 0);
++    atomic_init(&mpctx->global->host_load_generation, 0);
++#if HAVE_OHOS
++    mpctx->global->host_generation = mp_host_generation();
++#endif
+ 
+     demux_packet_pool_init(mpctx->global);
+     stats_global_init(mpctx->global);
+diff --git a/player/playloop.c b/player/playloop.c
+--- a/player/playloop.c
++++ b/player/playloop.c
+@@ -163,10 +163,16 @@
+ // The value passed here is the new value for mpctx->opts->pause
+ void set_pause_state(struct MPContext *mpctx, bool user_pause)
+ {
+-    struct MPOpts *opts = mpctx->opts;
++    // 显式恢复（包括逐帧）覆盖此前排队的打断；缓存状态刷新不消费用户事件。
++    if (!user_pause && mpctx->ao)
++        ao_query_and_reset_events(mpctx->ao, AO_EVENT_PAUSE);
++    mpctx->opts->pause = user_pause;
++    update_internal_pause_state(mpctx);
++}
+ 
+-    opts->pause = user_pause;
+-
++void update_internal_pause_state(struct MPContext *mpctx)
++{
++    struct MPOpts *opts = mpctx->opts;
+     bool internal_paused = get_internal_paused(mpctx);
+     if (internal_paused != mpctx->paused) {
+         mpctx->paused = internal_paused;
+@@ -197,11 +203,6 @@
+     m_config_notify_change_opt_ptr(mpctx->mconfig, &opts->pause);
+ }
+ 
+-void update_internal_pause_state(struct MPContext *mpctx)
+-{
+-    set_pause_state(mpctx, mpctx->opts->pause);
+-}
+-
+ void update_screensaver_state(struct MPContext *mpctx)
+ {
+     if (!mpctx->video_out)
+diff --git a/player/screenshot.c b/player/screenshot.c
+--- a/player/screenshot.c
++++ b/player/screenshot.c
+@@ -620,8 +620,12 @@
+ 
+     // Block (in a reentrant way) until the screenshot was written. Otherwise,
+     // we could pile up screenshot requests forever.
+-    while (!mp_waiter_poll(&wait))
++    for (;;) {
++        handle_audio_interrupt(mpctx);
++        if (mp_waiter_poll(&wait))
++            break;
+         mp_idle(mpctx);
++    }
+ 
+     mp_waiter_wait(&wait);
+ }
+diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
+--- a/video/decode/vd_lavc.c
++++ b/video/decode/vd_lavc.c
+@@ -31,6 +31,7 @@
+ 
+ #include "config.h"
+ #include "mpv_talloc.h"
++#include "common/global.h"
+ #include "common/msg.h"
+ #include "options/m_config.h"
+ #include "options/options.h"
+@@ -198,6 +199,7 @@
+ };
+ 
+ typedef struct lavc_ctx {
++    uint64_t host_session_id, host_load_generation;
+     struct mp_log *log;
+     struct m_config_cache *opts_cache;
+     struct vd_lavc_params *opts;
+@@ -1502,6 +1504,8 @@
+ 
+     ctx->hwdec_fail_count = 0;
+ 
++    mpi->host_session_id = ctx->host_session_id;
++    mpi->host_load_generation = ctx->host_load_generation;
+     mpi->pts = mp_pts_from_av(ctx->pic->pts, &ctx->codec_timebase);
+     mpi->dts = mp_pts_from_av(ctx->pic->pkt_dts, &ctx->codec_timebase);
+     mpi->pkt_duration = mp_pts_from_av(ctx->pic->duration, &ctx->codec_timebase);
+@@ -1687,6 +1691,8 @@
+ 
+     vd_ffmpeg_ctx *ctx = vd->priv;
+     ctx->log = vd->log;
++    ctx->host_session_id = atomic_load(&vd->global->host_session_id);
++    ctx->host_load_generation = atomic_load(&vd->global->host_load_generation);
+     ctx->opts_cache = m_config_cache_alloc(ctx, vd->global, &vd_lavc_conf);
+     ctx->opts = ctx->opts_cache->opts;
+     ctx->hwdec_opts_cache = m_config_cache_alloc(ctx, vd->global, &hwdec_conf);
+diff --git a/video/mp_image.c b/video/mp_image.c
+--- a/video/mp_image.c
++++ b/video/mp_image.c
+@@ -551,6 +551,8 @@
+ {
+     mp_assert(dst != src);
+ 
++    dst->host_session_id = src->host_session_id;
++    dst->host_load_generation = src->host_load_generation;
+     dst->pict_type = src->pict_type;
+     dst->fields = src->fields;
+     dst->pts = src->pts;
+diff --git a/video/mp_image.h b/video/mp_image.h
+--- a/video/mp_image.h
++++ b/video/mp_image.h
+@@ -85,6 +85,8 @@
+  *   image data. mp_image_make_writeable() will do that copy if required.
+  */
+ typedef struct mp_image {
++    // 来源绑定随帧传递；未知路径保持零值，不能借用当前播放器页面。
++    uint64_t host_session_id, host_load_generation;
+     int w, h;  // visible dimensions (redundant with params.w/h)
+ 
+     struct mp_image_params params;
+diff --git a/video/out/hwdec/hwdec_ohcodec.c b/video/out/hwdec/hwdec_ohcodec.c
+--- a/video/out/hwdec/hwdec_ohcodec.c
++++ b/video/out/hwdec/hwdec_ohcodec.c
+@@ -10,6 +10,11 @@
+ #include <libavutil/hwcontext_oh.h>
+ #include <native_window/graphic_error_code.h>
+ 
++#include "common/global.h"
++#include "options/options.h"
++#include "player/client.h"
++#include "video/out/gpu/context.h"
++#include "video/out/vo.h"
+ #include "config.h"
+ #include "hwdec_ohcodec.h"
+ #include "ohcodec_terminal.h"
+@@ -151,14 +156,77 @@
+     return ref;
+ }
+ 
++// 未归还的平台资源及操作线程共同占用名额，只有正常销毁才能释放。
++static atomic_uint isolated_owners;
++
++static void ohcodec_fault_context(struct ra_hwdec *hw, int error, int stage,
++                                  uint64_t session, uint64_t generation)
++{
++    struct ohcodec_priv *owner = hw->priv;
++    if (!owner->isolated || !hw->global->client_api)
++        mp_ohcodec_terminal_enter_context(error, stage, (uintptr_t)hw, session, generation);
++    char err[24], phase[24], session_text[24], generation_text[24];
++    snprintf(err, sizeof(err), "%d", error);
++    snprintf(phase, sizeof(phase), "%d", stage);
++    snprintf(session_text, sizeof(session_text), "%llu", (unsigned long long)session);
++    snprintf(generation_text, sizeof(generation_text), "%llu", (unsigned long long)generation);
++    char *args[] = {"vidall-ohcodec-quarantined", phase, err, session_text, generation_text};
++    mpv_event_client_message event = {.num_args = 5, .args = (const char **)args};
++    mp_client_broadcast_critical(hw->global->client_api, MPV_EVENT_CLIENT_MESSAGE, &event);
++    // 留在当前栈上，父级不能继续销毁 Vulkan 设备、Surface 或解码器。
++    static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
++    static pthread_cond_t parked = PTHREAD_COND_INITIALIZER;
++    pthread_mutex_lock(&mutex);
++    for (;;)
++        pthread_cond_wait(&parked, &mutex);
++}
++
++void ohcodec_mapper_fault(struct ra_hwdec_mapper *mapper, int error, int stage)
++{
++    struct ra_hwdec *hw = mapper->owner;
++    struct ohcodec_mapper_priv *p = mapper->priv;
++    struct mp_image *frame = p->last_src;
++    uint64_t session = 0, generation = 0;
++    // 只采用实际保留帧，不能把新候选帧或当前 entry 当成旧 GPU 工作的来源。
++    if (frame && frame->host_session_id && frame->host_load_generation &&
++        frame->host_session_id == atomic_load(&hw->global->host_session_id)) {
++        session = frame->host_session_id;
++        generation = frame->host_load_generation;
++    }
++    ohcodec_fault_context(hw, error, stage, session, generation);
++}
++
++void ohcodec_owner_fault(struct ra_hwdec *hw, int error, int stage)
++{
++    // 无 mapper 的关闭/创建回滚没有可靠媒体帧，明确记录 unknown。
++    ohcodec_fault_context(hw, error, stage, 0, 0);
++}
++
++static void release_slot(struct ohcodec_priv *p)
++{
++    if (p->isolated) {
++        p->isolated = false;
++        atomic_fetch_sub(&isolated_owners, 1);
++    }
++}
++
+ static int init(struct ra_hwdec *hw)
+ {
+     struct ohcodec_priv *p = hw->priv;
+ 
++    if (hw->ra_ctx->vo && hw->ra_ctx->vo->opts->ohcodec_session_isolation) {
++        unsigned count = atomic_load(&isolated_owners);
++        do {
++            if (count >= 2)
++                return -1;
++        } while (!atomic_compare_exchange_weak(&isolated_owners, &count, count + 1));
++        p->isolated = true;
++    }
+     for (int i = 0; interop_inits[i] && !p->surface; i++)
+         interop_inits[i](hw);
+ 
+     if (!p->surface || !p->interop) {
++        release_slot(p);
+         MP_VERBOSE(hw, "OHCodec Surface hwdec requires compatible GL or Vulkan.\n");
+         return -1;
+     }
+@@ -170,6 +238,7 @@
+     };
+     if (!p->hwctx.av_device_ref) {
+         p->interop->owner_uninit(hw);
++        release_slot(p);
+         return -1;
+     }
+     hwdec_devices_add(hw->devs, &p->hwctx);
+@@ -183,6 +252,7 @@
+     // Decoder and device disappear before listener/NativeImage/GPU objects.
+     av_buffer_unref(&p->hwctx.av_device_ref);
+     p->interop->owner_uninit(hw);
++    release_slot(p);
+ }
+ 
+ static int mapper_init(struct ra_hwdec_mapper *mapper)
+@@ -316,7 +386,7 @@
+ #ifdef MP_OHCODEC_DIAGNOSTIC
+         ohcodec_terminal_barrier(mapper->log, "drain-retained");
+ #endif
+-        mp_ohcodec_terminal_enter(p->terminal_drain_error, MP_OHCODEC_TERMINAL_RETAINED, (uintptr_t)mapper->owner);
++        ohcodec_mapper_fault(mapper, p->terminal_drain_error, MP_OHCODEC_TERMINAL_RETAINED);
+         return OHCODEC_DRAIN_UNSAFE;
+     }
+     int error = 0;
+@@ -338,7 +408,7 @@
+         ohcodec_terminal_barrier(mapper->log, "drain-unsafe");
+ #endif
+     if (result == OHCODEC_DRAIN_UNSAFE)
+-        mp_ohcodec_terminal_enter(error, MP_OHCODEC_TERMINAL_DRAIN, (uintptr_t)mapper->owner);
++        ohcodec_mapper_fault(mapper, error, MP_OHCODEC_TERMINAL_DRAIN);
+     return result;
+ }
+ 
+diff --git a/video/out/hwdec/hwdec_ohcodec.h b/video/out/hwdec/hwdec_ohcodec.h
+--- a/video/out/hwdec/hwdec_ohcodec.h
++++ b/video/out/hwdec/hwdec_ohcodec.h
+@@ -54,6 +54,7 @@
+     /* Surface/owner-scoped terminal state: a release failure forbids a new
+      * OHCodec producer on this Surface even after the decoder is recreated. */
+     bool surface_invalid;
++    bool isolated;
+ #ifdef MP_OHCODEC_HANDOFF_TRACE
+     uint64_t trace_owner, trace_consumer;
+ #endif
+@@ -82,6 +83,8 @@
+ void ohcodec_terminal_barrier(struct mp_log *log, const char *site);
+ #endif
+ 
++void ohcodec_owner_fault(struct ra_hwdec *hw, int error, int stage);
++void ohcodec_mapper_fault(struct ra_hwdec_mapper *mapper, int error, int stage);
+ bool ohcodec_surface_init(struct ohcodec_surface *surface,
+                           OH_NativeImage *image);
+ void ohcodec_surface_destroy(struct ohcodec_surface *surface);
+diff --git a/video/out/hwdec/hwdec_ohcodec_pl.c b/video/out/hwdec/hwdec_ohcodec_pl.c
+--- a/video/out/hwdec/hwdec_ohcodec_pl.c
++++ b/video/out/hwdec/hwdec_ohcodec_pl.c
+@@ -570,6 +570,8 @@
+         mapper_release(mapper);
+     else if (v->window_buffer)
+         release_window_buffer(mapper, -1);
++    if (p->terminal_drain_error)
++        ohcodec_mapper_fault(mapper, p->terminal_drain_error, MP_OHCODEC_TERMINAL_RETAINED);
+     if (v->gpu)
+         pl_gpu_finish(v->gpu);
+     while (v->imports) {
+@@ -623,6 +625,17 @@
+         }
+     }
+ 
++    // 先领取替换缓冲，但在旧帧完成交接之前不提交新图像给 Vulkan。
++    v->release_reason = "replacement";
++    if (v->current) {
++        mapper_release(mapper);
++        if (p->terminal_drain_error) {
++            release_acquired_buffer(mapper, wb, fence_fd, "replacement-cancelled");
++            ohcodec_mapper_fault(mapper, p->terminal_drain_error, MP_OHCODEC_TERMINAL_RETAINED);
++            return NATIVE_ERROR_UNKNOWN;
++        }
++    }
++
+     VkResult vkres = v->acquire_image(v->vk->device, e->image, fence_fd,
+                                       e->acquire_sem, VK_NULL_HANDLE);
+     if (vkres != VK_SUCCESS) {
+@@ -640,12 +653,6 @@
+         .semaphore = { .sem = e->acquire_sem },
+     ));
+ 
+-    // Match the official consumer pipeline: acquire the replacement first,
+-    // then return the previously displayed buffer to the Surface queue.
+-    v->release_reason = "replacement";
+-    if (v->current)
+-        mapper_release(mapper);
+-
+     e->busy = true;
+     v->current = e;
+     v->window_buffer = wb;
+@@ -686,7 +693,7 @@
+ {
+     struct ohcodec_mapper_priv *p = mapper->priv;
+     struct vk_mapper *v = p->priv;
+-    if (!v || !v->current)
++    if (!v || !v->current || p->terminal_drain_error)
+         return;
+ 
+     struct vk_import *e = v->current;
+@@ -706,14 +713,17 @@
+                 p27_monotonic_us(), res, fence_fd);
+         if (res != VK_SUCCESS) {
+             MP_ERR(mapper, "vkQueueSignalReleaseImageOHOS failed: %d\n", res);
+-            fence_fd = -1;
+-            pl_gpu_finish(v->gpu);
++            if (fence_fd >= 0)
++                close(fence_fd);
++            p->terminal_drain_error = res;
++            return;
+         } else {
+             v->external_release_inflight = true;
+         }
+     } else {
+         MP_ERR(mapper, "Failed to hold OHCodec external image for release\n");
+-        pl_gpu_finish(v->gpu);
++        p->terminal_drain_error = -1;
++        return;
+     }
+ 
+     MP_INFO(mapper, "P27_VK t=%"PRId64" op=hold mapper=%p seq=%u held=%d fence=%d\n", p27_monotonic_us(), mapper, e->seq, held, fence_fd);
+@@ -743,6 +753,12 @@
+ #endif
+     MP_INFO(mapper, "P28_DRAIN t=%"PRId64" op=begin reason=%d current=%p window=%p\n",
+             p27_monotonic_us(), reason, (void *)v->current, (void *)v->window_buffer);
++    if (p->terminal_drain_error) {
++        if (platform_error)
++            *platform_error = p->terminal_drain_error;
++        return OHCODEC_DRAIN_UNSAFE;
++    }
++
+     /* 1. Complete libplacebo-tracked work for every queued/current image. */
+     pl_gpu_finish(v->gpu);
+     MP_INFO(mapper, "P28_DRAIN t=%"PRId64" op=gpu-finish-done\n",
+@@ -789,6 +805,9 @@
+         MP_INFO(mapper, "P28_DRAIN t=%"PRId64" op=queue-wait-idle rc=%d\n",
+                 p27_monotonic_us(), wait);
+         if (wait != VK_SUCCESS) {
++            // 导出的 FD 尚未移交 Surface。保留 buffer 和导入对象，关闭本地句柄。
++            if (fence_fd >= 0)
++                close(fence_fd);
+             MP_ERR(mapper, "OHCodec drain: queue wait idle failed: %d\n", wait);
+             if (platform_error)
+                 *platform_error = wait;
+diff --git a/video/out/hwdec/ohcodec_terminal.c b/video/out/hwdec/ohcodec_terminal.c
+--- a/video/out/hwdec/ohcodec_terminal.c
++++ b/video/out/hwdec/ohcodec_terminal.c
+@@ -1,6 +1,7 @@
+ /* 进程寿命终局管理：不借用 mpv/VO/log 对象，不自行终止宿主。 */
+ #define _POSIX_C_SOURCE 200809L
+ #include "ohcodec_terminal.h"
++#include "common/host_recovery.h"
+ #include <pthread.h>
+ #include <stdatomic.h>
+ #include <errno.h>
+@@ -69,11 +70,14 @@
+     *out=record;
+     return true;
+ }
+-void mp_ohcodec_terminal_enter(int error,int stage,uintptr_t owner_tag) {
++void mp_ohcodec_terminal_enter_context(int error,int stage,uintptr_t owner_tag,uint64_t session_id,uint64_t load_generation) {
+     atomic_fetch_or_explicit(&admission,CLOSED,memory_order_acq_rel);
+     int expected=0;
+     if(atomic_compare_exchange_strong_explicit(&publication,&expected,1,memory_order_acq_rel,memory_order_acquire)) {
+-        record=(struct mp_ohcodec_terminal_record){.platform_error=error,.stage=stage,.owner_tag=owner_tag};
++        mp_host_retire_all();
++        record=(struct mp_ohcodec_terminal_record){.platform_error=error,.stage=stage,.owner_tag=owner_tag,
++            .session_id=session_id && load_generation ? session_id : 0,
++            .load_generation=session_id && load_generation ? load_generation : 0};
+         atomic_store_explicit(&publication,2,memory_order_release);
+         /* 发布不等待任何播放/创建锁；此锁仅由睡眠中的通知线程短持有。 */
+         pthread_mutex_lock(&notification_lock);
+@@ -83,3 +87,7 @@
+     /* 未再触碰平台、释放父级或调用宿主。外部接管器拥有退出权限。 */
+     for(;;) pause_poll();
+ }
++
++void mp_ohcodec_terminal_enter(int error,int stage,uintptr_t owner_tag) {
++    mp_ohcodec_terminal_enter_context(error,stage,owner_tag,0,0);
++}
+diff --git a/video/out/hwdec/ohcodec_terminal.h b/video/out/hwdec/ohcodec_terminal.h
+--- a/video/out/hwdec/ohcodec_terminal.h
++++ b/video/out/hwdec/ohcodec_terminal.h
+@@ -5,6 +5,7 @@
+ #include <stdint.h>
+ enum mp_ohcodec_terminal_stage { MP_OHCODEC_TERMINAL_DRAIN=1, MP_OHCODEC_TERMINAL_RETAINED=2, MP_OHCODEC_TERMINAL_LATE=3 };
+ struct mp_ohcodec_terminal_record {
++    uint64_t session_id, load_generation;
+     int platform_error;
+     int stage;
+     uintptr_t owner_tag; /* 仅数值身份，不允许接收者解引用。 */
+@@ -20,4 +21,5 @@
+ bool mp_ohcodec_terminal_snapshot(struct mp_ohcodec_terminal_record *out);
+ /* 受保护平台资源必须先通过 can_start；此终局只等待宿主有限退出。 */
+ void mp_ohcodec_terminal_enter(int error,int stage,uintptr_t owner_tag);
++void mp_ohcodec_terminal_enter_context(int error, int stage, uintptr_t owner_tag, uint64_t session_id, uint64_t load_generation);
+ #endif
+diff --git a/video/out/hwdec/ohcodec_terminal_api.c b/video/out/hwdec/ohcodec_terminal_api.c
+--- a/video/out/hwdec/ohcodec_terminal_api.c
++++ b/video/out/hwdec/ohcodec_terminal_api.c
+@@ -1,6 +1,7 @@
+ /* Public extension wrapper; no ownership of mpv/client/VO/log objects. */
+ #include <mpv/ohcodec_terminal.h>
+ #include "ohcodec_terminal.h"
++#include "common/host_recovery_api.h"
+ #include <stdatomic.h>
+ #include <errno.h>
+ #include <string.h>
+@@ -47,3 +48,13 @@
+     if(!mp_ohcodec_terminal_snapshot(&in))return 0;
+     convert(out,&in);return 1;
+ }
++
++int mpv_host_fault_snapshot(mpv_host_fault_record *out)
++{
++    if (!out || out->size != sizeof(*out)) return MPV_ERROR_INVALID_PARAMETER;
++    struct mp_ohcodec_terminal_record in;
++    if (!mp_ohcodec_terminal_snapshot(&in)) return 0;
++    out->session_id = in.session_id;
++    out->load_generation = in.load_generation;
++    return 1;
++}
+diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
+--- a/video/out/vo_gpu_next.c
++++ b/video/out/vo_gpu_next.c
+@@ -2256,8 +2256,7 @@
+         struct ra_hwdec *owner = p->hwdec_ctx.hwdecs[i];
+         if (owner && owner->driver->device_type == AV_HWDEVICE_TYPE_OHCODEC &&
+             owner->resource_retained)
+-            mp_ohcodec_terminal_enter(-1, MP_OHCODEC_TERMINAL_LATE,
+-                                      (uintptr_t)owner);
++            ohcodec_owner_fault(owner, -1, MP_OHCODEC_TERMINAL_LATE);
+     }
+     if (!ohcodec_slot_can_drain(&p->hwdec) &&
+         !ohcodec_slot_can_drain(&p->el_hwdec))
+diff --git a/video/out/vo_libmpv.c b/video/out/vo_libmpv.c
+--- a/video/out/vo_libmpv.c
++++ b/video/out/vo_libmpv.c
+@@ -54,6 +54,7 @@
+  */
+ 
+ struct vo_priv {
++    struct vo_driver driver;
+     struct mpv_render_context *ctx; // immutable after init
+ };
+ 
+@@ -729,6 +730,12 @@
+         return -1;
+     }
+ 
++    // Only advertise transforms performed by this render backend.
++    // The output chain applies the others before frames reach the renderer.
++    p->driver = *vo->driver;
++    p->driver.caps = ctx->renderer->driver_caps;
++    vo->driver = &p->driver;
++
+     mp_mutex_lock(&ctx->lock);
+     ctx->vo = vo;
+     ctx->need_resize = true;
+@@ -744,7 +751,6 @@
+ const struct vo_driver video_out_libmpv = {
+     .description = "render API for libmpv",
+     .name = "libmpv",
+-    .caps = VO_CAP_ROTATE90 | VO_CAP_VFLIP,
+     .preinit = preinit,
+     .query_format = query_format,
+     .reconfig = reconfig,

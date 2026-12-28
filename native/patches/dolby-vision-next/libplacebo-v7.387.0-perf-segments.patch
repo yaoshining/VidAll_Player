@@ -1,0 +1,368 @@
+diff --git a/src/include/libplacebo/renderer.h b/src/include/libplacebo/renderer.h
+--- a/src/include/libplacebo/renderer.h
++++ b/src/include/libplacebo/renderer.h
+@@ -34,6 +34,27 @@
+ 
+ PL_API_BEGIN
+ 
++/* VidAll candidate-only bounded diagnostic scope. Caller owns the zeroed
++ * counters and restores the previous thread-local scope before returning.
++ * No timing is enabled outside the explicit scope. CPU intervals can overlap
++ * nested stages; samples are fresh GPU timer queries, not display latency. */
++struct pl_vidall_perf_time {
++    uint64_t calls, total_ns, max_ns;
++};
++struct pl_vidall_perf_scope {
++    uint64_t swapchain_observations, maintenance_feature_observations, fenced_frames, recreate_attempts;
++    uint32_t last_image_count, last_configured_depth, last_configured_present_mode;
++    uint64_t peak_delayed_skips, peak_forced_reads, peak_reads_ok;
++    uint64_t dispatch_runs, dispatch_cache_hits, dispatch_cache_misses, pass_create_failures;
++    uint64_t spirv_cache_hits, spirv_cache_misses, spirv_cache_disabled;
++    uint64_t pipeline_cache_hits, pipeline_cache_misses, pipeline_cache_disabled;
++    struct pl_vidall_perf_time acquire, present_fence, peak_readback, pass_create;
++    struct pl_vidall_perf_time spirv_compile, pipeline_create;
++    struct pl_vidall_perf_time gpu_samples, gpu_reshape, gpu_fel, gpu_peak;
++};
++__attribute__((visibility("hidden")))
++struct pl_vidall_perf_scope *pl_vidall_perf_swap_scope(struct pl_vidall_perf_scope *scope);
++
+ // Thread-safety: Unsafe
+ typedef struct pl_renderer_t *pl_renderer;
+ 
+diff --git a/src/renderer.c b/src/renderer.c
+--- a/src/renderer.c
++++ b/src/renderer.c
+@@ -25,7 +25,27 @@
+ #include "dispatch.h"
+ 
+ #include <libplacebo/renderer.h>
++#include "vidall_perf.h"
+ 
++/* The caller's render thread owns this scope. It is never retained by a GPU
++ * command, worker, fence callback or another playback session. */
++static _Thread_local struct pl_vidall_perf_scope *vidall_perf_scope;
++
++__attribute__((visibility("hidden")))
++struct pl_vidall_perf_scope *pl_vidall_perf_swap_scope(struct pl_vidall_perf_scope *scope)
++{
++    struct pl_vidall_perf_scope *previous = vidall_perf_scope;
++    vidall_perf_scope = scope;
++    return previous;
++}
++
++__attribute__((visibility("hidden")))
++struct pl_vidall_perf_scope *pl_vidall_perf_current(void)
++{
++    return vidall_perf_scope;
++}
++
++
+ struct cached_frame {
+     uint64_t signature;
+     uint64_t params_hash; // for detecting `pl_render_params` changes
+diff --git a/src/vidall_perf.h b/src/vidall_perf.h
+new file mode 100644
+--- /dev/null
++++ b/src/vidall_perf.h
+@@ -0,0 +1,27 @@
++/* Candidate-only aggregate timing helpers. No clock calls or writes if the
++ * caller has not enabled a thread-local diagnostic scope. */
++#pragma once
++#include <stdint.h>
++#include <libplacebo/renderer.h>
++#include "pl_clock.h"
++
++__attribute__((visibility("hidden")))
++struct pl_vidall_perf_scope *pl_vidall_perf_current(void);
++
++static inline void pl_vidall_perf_add(struct pl_vidall_perf_time *o, uint64_t ns)
++{
++    o->calls++;
++    if (UINT64_MAX - o->total_ns < ns)
++        o->total_ns = UINT64_MAX;
++    else
++        o->total_ns += ns;
++    if (ns > o->max_ns) o->max_ns = ns;
++}
++
++static inline void pl_vidall_perf_elapsed(struct pl_vidall_perf_time *o,
++                                           pl_clock_t start, pl_clock_t end)
++{
++    double seconds = pl_clock_diff(end, start);
++    if (seconds >= 0.0 && seconds < (double) UINT64_MAX / 1e9)
++        pl_vidall_perf_add(o, (uint64_t) (seconds * 1e9));
++}
+diff --git a/src/vulkan/swapchain.c b/src/vulkan/swapchain.c
+--- a/src/vulkan/swapchain.c
++++ b/src/vulkan/swapchain.c
+@@ -22,6 +22,7 @@
+ #include "gpu.h"
+ #include "swapchain.h"
+ #include "pl_thread.h"
++#include "vidall_perf.h"
+ 
+ struct vk_swapchain {
+     VkSwapchainKHR swapchain;
+@@ -871,6 +872,7 @@
+ static bool vk_sw_start_frame(pl_swapchain sw,
+                               struct pl_swapchain_frame *out_frame)
+ {
++    struct pl_vidall_perf_scope *perf = pl_vidall_perf_current();
+     struct priv *p = PL_PRIV(sw);
+     struct vk_ctx *vk = p->vk;
+     pl_mutex_lock(&p->lock);
+@@ -879,6 +881,7 @@
+     if (p->suboptimal && !p->params.allow_suboptimal)
+         recreate = true;
+ 
++    if (perf && recreate) perf->recreate_attempts++;
+     if (recreate && !vk_sw_recreate(sw, 0, 0)) {
+         pl_mutex_unlock(&p->lock);
+         return false;
+@@ -890,8 +893,10 @@
+         PL_TRACE(vk, "vkAcquireNextImageKHR signals 0x%"PRIx64, (uint64_t) sem_in);
+ 
+         uint32_t imgidx = 0;
++        pl_clock_t perf_start = perf ? pl_clock_now() : 0;
+         VkResult res = vk->AcquireNextImageKHR(vk->dev, p->current->swapchain, UINT64_MAX,
+                                                sem_in, VK_NULL_HANDLE, &imgidx);
++        if (perf) pl_vidall_perf_elapsed(&perf->acquire, perf_start, pl_clock_now());
+ 
+         switch (res) {
+         case VK_SUBOPTIMAL_KHR:
+@@ -899,9 +904,21 @@
+             // fall through
+         case VK_SUCCESS:
+             p->current->last_imgidx = imgidx;
++            if (perf) {
++                perf->swapchain_observations++;
++                perf->maintenance_feature_observations += p->has_swapchain_maintenance1;
++                perf->last_image_count = p->current->vkimages.num;
++                perf->last_configured_depth = p->swapchain_depth;
++                perf->last_configured_present_mode = p->protoInfo.presentMode;
++            }
+             if (p->current->fences_out.num > 0) {
+                 VkFence *pfence = &p->current->fences_out.elem[imgidx];
++                if (perf) {
++                    perf->fenced_frames++;
++                    perf_start = pl_clock_now();
++                }
+                 vk->WaitForFences(vk->dev, 1, pfence, VK_TRUE, UINT64_MAX);
++                if (perf) pl_vidall_perf_elapsed(&perf->present_fence, perf_start, pl_clock_now());
+                 vk->ResetFences(vk->dev, 1, pfence);
+             }
+             if (!vk_sw_image_init(sw, imgidx))
+@@ -923,6 +940,7 @@
+ 
+         case VK_ERROR_OUT_OF_DATE_KHR: {
+             // In these cases try recreating the swapchain
++            if (perf) perf->recreate_attempts++;
+             if (!vk_sw_recreate(sw, 0, 0)) {
+                 pl_mutex_unlock(&p->lock);
+                 return false;
+diff --git a/src/shaders/colorspace.c b/src/shaders/colorspace.c
+--- a/src/shaders/colorspace.c
++++ b/src/shaders/colorspace.c
+@@ -20,6 +20,7 @@
+ #include "cache.h"
+ #include "colorspace.h"
+ #include "shaders.h"
++#include "vidall_perf.h"
+ 
+ #include <libplacebo/shaders/colorspace.h>
+ 
+@@ -1234,9 +1235,14 @@
+     if (!obj->peak.buf)
+         return;
+ 
+-    if (!force && params->allow_delayed && pl_buf_poll(gpu, obj->peak.buf, 0))
++    struct pl_vidall_perf_scope *perf = pl_vidall_perf_current();
++    if (!force && params->allow_delayed && pl_buf_poll(gpu, obj->peak.buf, 0)) {
++        if (perf) perf->peak_delayed_skips++;
+         return; // buffer not ready yet
++    }
+ 
++    if (perf && force) perf->peak_forced_reads++;
++    pl_clock_t perf_start = perf ? pl_clock_now() : 0;
+     bool ok;
+     struct peak_buf_data data = {0};
+     if (obj->peak.readback) {
+@@ -1245,6 +1251,10 @@
+     } else {
+         ok = pl_buf_read(gpu, obj->peak.buf, 0, &data, sizeof(data));
+     }
++    if (perf) {
++        pl_vidall_perf_elapsed(&perf->peak_readback, perf_start, pl_clock_now());
++        if (ok) perf->peak_reads_ok++;
++    }
+     if (ok && data.frame_wg_count[0] > 0) {
+         // Peak detection completed successfully
+         pl_buf_destroy(gpu, &obj->peak.buf);
+diff --git a/src/dispatch.c b/src/dispatch.c
+--- a/src/dispatch.c
++++ b/src/dispatch.c
+@@ -21,6 +21,7 @@
+ #include "dispatch.h"
+ #include "gpu.h"
+ #include "pl_thread.h"
++#include "vidall_perf.h"
+ 
+ // Maximum number of passes to keep around at once. If full, passes older than
+ // MIN_AGE are evicted to make room. (Failing that, the passes array doubles)
+@@ -908,6 +909,7 @@
+     }
+ 
+     // Finalize the shader and look it up in the pass cache
++    struct pl_vidall_perf_scope *perf = pl_vidall_perf_current();
+     pl_str_builder vert_builder = NULL, glsl_builder = NULL;
+     generate_shaders(dp, &gen_params, &vert_builder, &glsl_builder);
+     for (int i = 0; i < dp->passes.num; i++) {
+@@ -916,6 +918,7 @@
+             continue;
+ 
+         // Found existing shader, re-use directly
++        if (perf) perf->dispatch_cache_hits++;
+         if (p->ubo)
+             sh->descs.elem[p->ubo_index].binding.object = p->ubo;
+         pl_free(p->run_params.constant_data);
+@@ -926,6 +929,7 @@
+     }
+ 
+     // Need to compile new shader, execute templates now
++    if (perf) perf->dispatch_cache_misses++;
+     if (vert_builder) {
+         pl_str vert = pl_str_builder_exec(vert_builder);
+         params.vertex_shader = (char *) vert.buf;
+@@ -945,7 +949,12 @@
+         FIX_IDENT(params.vertex_attribs[i].name);
+ #undef FIX_IDENT
+ 
++    pl_clock_t perf_start = perf ? pl_clock_now() : 0;
+     pass->pass = pl_pass_create(dp->gpu, &params);
++    if (perf) {
++        pl_vidall_perf_elapsed(&perf->pass_create, perf_start, pl_clock_now());
++        if (!pass->pass) perf->pass_create_failures++;
++    }
+     if (!pass->pass) {
+         PL_ERR(dp, "Failed creating render pass for dispatch");
+         // Add it anyway
+@@ -1168,9 +1177,29 @@
+ static void run_pass(pl_dispatch dp, pl_shader sh, struct pass *pass)
+ {
+     pl_shader_info shader = &sh->info->info;
++    struct pl_vidall_perf_scope *perf = pl_vidall_perf_current();
++    bool reshape = false, fel = false, peak = false;
++    if (perf) {
++        perf->dispatch_runs++;
++        for (int i = 0; i < shader->num_steps; i++) {
++            const char *step = shader->steps[i];
++            if (!step) continue;
++            reshape |= !strcmp(step, "vidall-dovi-reshape");
++            fel |= !strcmp(step, "vidall-dovi-fel-nlq");
++            peak |= !strcmp(step, "peak detection");
++        }
++    }
+     pl_pass_run(dp->gpu, &pass->run_params);
+ 
+     for (uint64_t ts; (ts = pl_timer_query(dp->gpu, pass->timer));) {
++        // Count each actual timer query result once, not the retained last sample.
++        // Categories can overlap for fused passes, samples may belong to prior frames.
++        if (perf) {
++            pl_vidall_perf_add(&perf->gpu_samples, ts);
++            if (reshape) pl_vidall_perf_add(&perf->gpu_reshape, ts);
++            if (fel) pl_vidall_perf_add(&perf->gpu_fel, ts);
++            if (peak) pl_vidall_perf_add(&perf->gpu_peak, ts);
++        }
+         PL_TRACE(dp, "Spent %.3f ms on shader: %s", ts / 1e6, shader->description);
+ 
+         uint64_t old = pass->samples[pass->ts_idx];
+diff --git a/src/vulkan/gpu_pass.c b/src/vulkan/gpu_pass.c
+--- a/src/vulkan/gpu_pass.c
++++ b/src/vulkan/gpu_pass.c
+@@ -18,6 +18,7 @@
+ #include "gpu.h"
+ #include "cache.h"
+ #include "glsl/spirv.h"
++#include "vidall_perf.h"
+ 
+ // For pl_pass.priv
+ struct pl_pass_vk {
+@@ -97,20 +98,27 @@
+ {
+     struct pl_vk *p = PL_PRIV(gpu);
+     pl_cache cache = pl_gpu_cache(gpu);
++    struct pl_vidall_perf_scope *perf = pl_vidall_perf_current();
+     uint64_t key = CACHE_KEY_SPIRV;
+     if (cache) { // skip computing key if `cache
+         pl_hash_merge(&key, p->spirv->signature);
+         pl_hash_merge(&key, pl_str0_hash(shader));
+         out_spirv->key = key;
+         if (pl_cache_get(cache, out_spirv)) {
++            if (perf) perf->spirv_cache_hits++;
+             PL_DEBUG(gpu, "Re-using cached SPIR-V object 0x%"PRIx64, key);
+             return VK_SUCCESS;
+         }
++        if (perf) perf->spirv_cache_misses++;
++    } else if (perf) {
++        perf->spirv_cache_disabled++;
+     }
+ 
+     pl_clock_t start = pl_clock_now();
+     pl_str spirv = pl_spirv_compile_glsl(p->spirv, alloc, gpu->glsl, stage, shader);
+-    pl_log_cpu_time(gpu->log, start, pl_clock_now(), "translating SPIR-V");
++    pl_clock_t end = pl_clock_now();
++    if (perf) pl_vidall_perf_elapsed(&perf->spirv_compile, start, end);
++    pl_log_cpu_time(gpu->log, start, end, "translating SPIR-V");
+     out_spirv->data = spirv.buf;
+     out_spirv->size = spirv.len;
+     out_spirv->free = pl_free;
+@@ -255,8 +263,12 @@
+             .basePipelineIndex = -1,
+         };
+ 
+-        return vk->CreateGraphicsPipelines(vk->dev, pass_vk->cache, 1, &cinfo,
++        struct pl_vidall_perf_scope *perf = pl_vidall_perf_current();
++        pl_clock_t perf_start = perf ? pl_clock_now() : 0;
++        VkResult result = vk->CreateGraphicsPipelines(vk->dev, pass_vk->cache, 1, &cinfo,
+                                            PL_VK_ALLOC, out_pipe);
++        if (perf) pl_vidall_perf_elapsed(&perf->pipeline_create, perf_start, pl_clock_now());
++        return result;
+     }
+ 
+     case PL_PASS_COMPUTE: {
+@@ -275,8 +287,12 @@
+             .basePipelineIndex = -1,
+         };
+ 
+-        return vk->CreateComputePipelines(vk->dev, pass_vk->cache, 1, &cinfo,
++        struct pl_vidall_perf_scope *perf = pl_vidall_perf_current();
++        pl_clock_t perf_start = perf ? pl_clock_now() : 0;
++        VkResult result = vk->CreateComputePipelines(vk->dev, pass_vk->cache, 1, &cinfo,
+                                           PL_VK_ALLOC, out_pipe);
++        if (perf) pl_vidall_perf_elapsed(&perf->pipeline_create, perf_start, pl_clock_now());
++        return result;
+     }
+ 
+     case PL_PASS_INVALID:
+@@ -496,13 +512,20 @@
+     // Use hash of generated SPIR-V as key for pipeline cache
+     const pl_cache cache = pl_gpu_cache(gpu);
+     pl_cache_obj pipecache = {0};
++    struct pl_vidall_perf_scope *perf = pl_vidall_perf_current();
+     if (cache) {
+         pipecache.key = CACHE_KEY_VK_PIPE;
+         pl_hash_merge(&pipecache.key, pl_var_hash(vk->props.pipelineCacheUUID));
+         pl_hash_merge(&pipecache.key, pl_mem_hash(vert.data, vert.size));
+         pl_hash_merge(&pipecache.key, pl_mem_hash(frag.data, frag.size));
+         pl_hash_merge(&pipecache.key, pl_mem_hash(comp.data, comp.size));
+-        pl_cache_get(cache, &pipecache);
++        bool found = pl_cache_get(cache, &pipecache);
++        if (perf) {
++            if (found) perf->pipeline_cache_hits++;
++            else perf->pipeline_cache_misses++;
++        }
++    } else if (perf) {
++        perf->pipeline_cache_disabled++;
+     }
+ 
+     if (cache || has_spec) {

@@ -46,6 +46,8 @@ const char* SessionAdmissionError(std::uint64_t born,bool compatible){if(termina
 void ParkIfTerminal(bool recovery=false){if(terminal&&!(preserve&&recoveryReady&&recovery)){puts("FAIL terminal reached destructor");std::abort();}}}
 bool scopedTest=false, slowClose=false;
 std::string receivedMode;
+bool receivedPerfObservation=false;
+std::string receivedPeakTiming;
 std::atomic<bool> resumeOld{false}, oldReturned{false};
 std::atomic<int> closedCallbacks{0};
 std::atomic<bool> blockDestructor{false}, destructionDone{false},blockInitialize{false},initializeEntered{false};
@@ -61,7 +63,7 @@ std::atomic<bool> eventDeliveryFailed{false};mutable std::atomic<unsigned> opera
 const char* RuntimeAdmissionError()const{return vidall::runtime::SessionAdmissionError(born,compatible);}
 const char* OperationAdmissionError()const{const char* error=RuntimeAdmissionError();if(!error&&eventDeliveryFailed)error="PLAYER_EVENT_QUEUE_FULL";operationChecks++;return error;}
 bool IsRecoverySession()const{return born>1&&compatible;}
-std::shared_ptr<vidall::runtime::SessionBudget> budget;void SetBudget(std::shared_ptr<vidall::runtime::SessionBudget> b){budget=std::move(b);}std::shared_ptr<vidall::runtime::SessionIsolation> isolation;std::shared_ptr<vidall::runtime::SessionIsolation> executor;auto Isolation(){return isolation;}auto Executor(){return isolation?isolation:executor;}void SetExecutor(std::shared_ptr<vidall::runtime::SessionIsolation> value){executor=std::move(value);}void CloseIsolatedCallbacks(){closedCallbacks++;} bool closed=false;NativeSession(){creates++;if(createRace)terminal=true;}~NativeSession(){while(blockDestructor.load())std::this_thread::yield();destructs++;vidall::runtime::ParkIfTerminal(IsRecoverySession());Release();vidall::runtime::ParkIfTerminal(IsRecoverySession());destructionDone=true;}bool Initialize(const std::string&,const std::string&,const std::string&,const std::string&,const std::string& mode){receivedMode=mode;compatible=mode=="compatible";initializes++;initializeEntered=true;while(blockInitialize)std::this_thread::yield();if(scopedTest){if(mode=="compatible"){if(!executor)executor=vidall::runtime::SessionIsolation::Acquire(vidall::runtime::SessionIsolation::Pool::Compatible);}else isolation=vidall::runtime::SessionIsolation::Acquire();}return true;}void Release(){if(closed)return;closed=true;releases++;if(releaseRace)terminal=true;
+std::shared_ptr<vidall::runtime::SessionBudget> budget;void SetBudget(std::shared_ptr<vidall::runtime::SessionBudget> b){budget=std::move(b);}std::shared_ptr<vidall::runtime::SessionIsolation> isolation;std::shared_ptr<vidall::runtime::SessionIsolation> executor;auto Isolation(){return isolation;}auto Executor(){return isolation?isolation:executor;}void SetExecutor(std::shared_ptr<vidall::runtime::SessionIsolation> value){executor=std::move(value);}void CloseIsolatedCallbacks(){closedCallbacks++;} bool closed=false;NativeSession(){creates++;if(createRace)terminal=true;}~NativeSession(){while(blockDestructor.load())std::this_thread::yield();destructs++;vidall::runtime::ParkIfTerminal(IsRecoverySession());Release();vidall::runtime::ParkIfTerminal(IsRecoverySession());destructionDone=true;}bool Initialize(const std::string&,const std::string&,const std::string&,const std::string&,const std::string& mode,bool perfObservation=false,const std::string& peakTiming="same-frame"){receivedMode=mode;receivedPerfObservation=perfObservation;receivedPeakTiming=peakTiming;compatible=mode=="compatible";initializes++;initializeEntered=true;while(blockInitialize)std::this_thread::yield();if(scopedTest){if(mode=="compatible"){if(!executor)executor=vidall::runtime::SessionIsolation::Acquire(vidall::runtime::SessionIsolation::Pool::Compatible);}else isolation=vidall::runtime::SessionIsolation::Acquire();}return true;}void Release(){if(closed)return;closed=true;releases++;if(releaseRace)terminal=true;
  if(scopedTest&&Executor()){if(!slowClose)Executor()->Quarantine();while(!resumeOld.load())std::this_thread::sleep_for(std::chrono::milliseconds(1));Executor()->FinishedRelease();oldReturned=true;}}};
 std::mutex gSessionsMutex;std::unordered_map<std::uint64_t,std::shared_ptr<NativeSession>>gSessions;std::uint64_t gNextSessionId=1;
 std::vector<std::string> arguments;
@@ -69,6 +71,8 @@ int napi_get_cb_info(napi_env,napi_callback_info,size_t*argc,napi_value*args,voi
  *argc=std::min(*argc,arguments.size());for(size_t i=0;i<*argc;i++)args[i]=&arguments[i];return napi_ok;
 }
 int napi_get_value_int64(napi_env,napi_value value,int64_t*out){*out=std::stoll(*static_cast<std::string*>(value));return napi_ok;}
+// Platform double: only the two fixture bool tokens represent a NAPI bool.
+int napi_get_value_bool(napi_env,napi_value value,bool*out){auto token=*static_cast<std::string*>(value);if(token!="true"&&token!="false")return 1;*out=token=="true";return napi_ok;}
 bool ReadString(napi_env,napi_value value,std::string& out){if(!value)return false;out=*static_cast<std::string*>(value);return true;}
 bool GetArguments(napi_env env,napi_callback_info info,size_t count,napi_value*out,size_t&argc){if(count==1){argc=1;return true;}argc=count;return napi_get_cb_info(env,info,&argc,out,nullptr,nullptr)==napi_ok;}
 std::uint64_t selectedHandle=1;
@@ -279,7 +283,29 @@ else if(mode=="create-compatible" || mode=="create-invalid-mode" || mode=="creat
  if(mode=="create-invalid-mode"){
    if(last.ok||creates||std::string(last.code)!="INVALID_PLAYBACK_MODE")return 1;
  }else{
-   if(!last.ok||receivedMode!=(mode=="create-compatible"?"compatible":"standard"))return 1;
+   if(!last.ok||receivedMode!=(mode=="create-compatible"?"compatible":"standard")||receivedPerfObservation||receivedPeakTiming!="same-frame")return 1;
+   gSessions.clear();waitDestruction();
+ }
+}
+else if(mode=="create-perf-true" || mode=="create-perf-false" || mode=="create-perf-invalid"){
+ configured=true;arguments={"","auto","","","standard","1",
+     mode=="create-perf-true"?"true":mode=="create-perf-false"?"false":"invalid"};
+ auto result=CreateSession(nullptr,nullptr);
+ if(mode=="create-perf-invalid"){if(result||creates||!jobs.empty())return 1;}
+ else{
+   if(!result||creates)return 1;run();
+   if(!last.ok||receivedPerfObservation!=(mode=="create-perf-true"))return 1;
+   gSessions.clear();waitDestruction();
+ }
+}
+else if(mode=="create-peak-delayed" || mode=="create-peak-same" || mode=="create-peak-invalid"){
+ configured=true;arguments={"","auto","","","standard","1","true",
+     mode=="create-peak-delayed"?"delayed":mode=="create-peak-same"?"same-frame":"invalid"};
+ auto result=CreateSession(nullptr,nullptr);
+ if(mode=="create-peak-invalid"){if(result||creates||!jobs.empty())return 1;}
+ else{
+   if(!result||creates)return 1;run();
+   if(!last.ok||!receivedPerfObservation||receivedPeakTiming!=arguments[7])return 1;
    gSessions.clear();waitDestruction();
  }
 }
@@ -323,7 +349,7 @@ if '--mutant-delete' in sys.argv:
 (out/'harness.cpp').write_text(prefix+functions+main)
 subprocess.run(['clang++','-std=c++17','-pthread','-I'+str(root/'native/runtime'),str(out/'harness.cpp'),'-o',str(out/'test')],check=True)
 rows=[]
-cases=['queued-event-overflow','event-overflow-release','configure-timeout','occupied-compatible-pool','create-boundary-generation','create-cancelled-result','create-generation-race','create-timeout','environment-creating','environment-scope','recovery-reserve','recovery-generation','work-budget','compatible-slow-release','session-budget','create-compatible','create-invalid-mode','create-legacy','create-unconfigured','create-ui','cleanup-isolated','cleanup-plain-blocked','cleanup-plain-retained','cleanup-plain-terminal','isolated-release','slow-release','release-terminal','cleanup-terminal','create-terminal-race','release-terminal-race','normal-release']
+cases=['queued-event-overflow','event-overflow-release','configure-timeout','occupied-compatible-pool','create-boundary-generation','create-cancelled-result','create-generation-race','create-timeout','environment-creating','environment-scope','recovery-reserve','recovery-generation','work-budget','compatible-slow-release','session-budget','create-compatible','create-invalid-mode','create-legacy','create-perf-true','create-perf-false','create-perf-invalid','create-peak-delayed','create-peak-same','create-peak-invalid','create-unconfigured','create-ui','cleanup-isolated','cleanup-plain-blocked','cleanup-plain-retained','cleanup-plain-terminal','isolated-release','slow-release','release-terminal','cleanup-terminal','create-terminal-race','release-terminal-race','normal-release']
 for c in ([c for c in sys.argv[2:] if c in cases] or cases):
  p=subprocess.run([str(out/'test'),c],capture_output=True,text=True,timeout=10 if c in ['configure-timeout','create-timeout','slow-release','compatible-slow-release'] else 3);rows.append({'case':c,'exit':p.returncode,'stdout':p.stdout,'stderr':p.stderr});print(c,p.returncode,p.stdout.strip())
 (out/'results.json').write_text(json.dumps({'sourceSHA256':hashlib.sha256(src.read_bytes()).hexdigest(),'method':'actual-entry-slices-platform-and-session-stubs','results':rows},indent=2)+'\n')

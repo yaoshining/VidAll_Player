@@ -1,0 +1,37 @@
+diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
+--- a/video/out/vo_gpu_next.c
++++ b/video/out/vo_gpu_next.c
+@@ -997,6 +997,24 @@
+     return true;
+ }
+ 
++static bool map_enhancement_layer_for_render(const struct mp_image *mpi,
++                                            const struct pl_frame *frame)
++{
++    if (!mpi->enhancement_layer)
++        return false;
++
++    // Only skip a known software EL whose effective BL metadata explicitly has
++    // no residual. libplacebo pass_init/sample_el use the same DV/NLQ predicate.
++    // Keep the original attached mp_image, RPU, and queue ownership unchanged.
++    const struct mp_imgfmt_desc desc =
++        mp_imgfmt_get_desc(mpi->enhancement_layer->imgfmt);
++    const struct pl_color_repr *repr = &frame->repr;
++    const bool known_sw = desc.num_planes > 0 &&
++        (desc.flags & MP_IMGFLAG_HAS_COMPS) && !(desc.flags & MP_IMGFLAG_HWACCEL);
++    return !(known_sw && repr->sys == PL_COLOR_SYSTEM_DOLBYVISION &&
++             repr->dovi && !repr->dovi->nlq_active);
++}
++
+ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src,
+                       struct pl_frame *frame)
+ {
+@@ -1073,7 +1091,7 @@
+     // Update chroma location, must be done after initializing planes
+     pl_frame_set_chroma_location(frame, par.chroma_location);
+ 
+-    if (mpi->enhancement_layer) {
++    if (map_enhancement_layer_for_render(mpi, frame)) {
+         struct mp_image *el = mpi->enhancement_layer;
+         fp->el_hwdec = ra_hwdec_get(&p->hwdec_ctx, el->imgfmt);
+ 

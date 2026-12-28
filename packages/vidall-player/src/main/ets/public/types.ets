@@ -12,6 +12,10 @@ export interface PlayerSurface {
 }
 
 export interface PlayerOptions {
+  // 仅诊断测试显式开启；默认 false，不修改渲染/同步策略或逐帧记录。
+  perfObservation?: boolean;
+  // 默认同帧；显式 delayed 可滞后一个已处理帧，切场可能闪烁。
+  hdrPeakTiming?: 'same-frame' | 'delayed';
   // compatible 同时使用软件解码与软件渲染，优先于 hardwareDecoding。
   // standard 保持现有零拷贝选择；该选项不代表进程终局恢复已获准。
   playbackMode?: 'standard' | 'compatible';
@@ -68,6 +72,8 @@ export interface ExternalSubtitle {
 
 export interface PlayerTrack {
   id: number;
+  // FFmpeg 源内 stream index（0 合法）；仅元数据，不能替代 id 选择轨道，未知省略。
+  streamIndex?: number;
   kind: PlayerTrackKind;
   language?: string;
   title?: string;
@@ -99,13 +105,28 @@ export interface PlayerError {
   context: Record<string, string | number | boolean>;
 }
 
+// 仅描述当前媒体、当前 Surface 已观察到的 DV 事实；缺失字段表示未知。
+export interface DolbyVisionObservation {
+  profile?: number;
+  baseLayerCompatibilityId?: number;
+  rpuApplied?: boolean;
+  enhancementLayerPresent?: boolean;
+  enhancementLayerType?: 'MEL' | 'FEL';
+  enhancementLayerApplied?: boolean;
+  // SDR/HDR10/HLG 表示实际输出范围，不是源 transfer 或 sig-peak。原生 DV 输出单独验证。
+  outputDynamicRange?: 'SDR' | 'HDR10' | 'HLG' | 'DOLBY_VISION' | 'unknown';
+}
+
 export interface VideoParams {
+  dolbyVision?: DolbyVisionObservation;
   width: number;
   height: number;
   pixelFormat?: string;
   rotation?: number;
   pixelAspectRatio?: string;
   decoder?: string;
+  // active/fallback 仅当前媒体与 Surface 已实际提交硬件/软件帧；未证实则省略。
+  // unavailable 表示明确的禁用策略，而非未观察到输出。
   hardwareDecoding?: 'active' | 'fallback' | 'unavailable';
   // 扩展视频参数元数据（来自 mpv video-params/*）
   bitDepth?: number;

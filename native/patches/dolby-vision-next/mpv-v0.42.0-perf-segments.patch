@@ -1,0 +1,240 @@
+diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
+--- a/video/out/vo_gpu_next.c
++++ b/video/out/vo_gpu_next.c
+@@ -130,6 +130,12 @@
+     pl_tex tex[4];            // plane textures of the current mapping
+ };
+ 
++struct mp_vidall_perf_segments {
++    struct mp_vidall_perf_time options, queue_push, hint, swap_start, target_osd;
++    struct mp_vidall_perf_time queue_update, source_overlays, metadata, metadata_get, flush;
++    struct pl_vidall_perf_scope lp;
++};
++
+ struct priv {
+     struct mp_log *log;
+     struct mp_dv_draw_observation dv_observation;
+@@ -137,6 +143,7 @@
+     double perf_pending_pts;
+     struct mp_vidall_perf_frames perf_submit;
+     struct mp_vidall_perf_time perf_map, perf_render, perf_swap_submit, perf_reshape_gpu;
++    struct mp_vidall_perf_segments perf_segments;
+     struct mpv_global *global;
+     struct stats_ctx *stats;
+     struct ra_ctx *ra_ctx;
+@@ -1414,9 +1421,17 @@
+         p->perf_pending_valid = false;
+         p->perf_pending_pts = frame->current ? frame->current->pts : MP_NOPTS_VALUE;
+     }
++    struct pl_vidall_perf_scope *perf_previous = NULL;
++    int64_t segment_start = 0;
++    if (p->perf_observation) {
++        perf_previous = pl_vidall_perf_swap_scope(&p->perf_segments.lp);
++        segment_start = mp_time_ns();
++    }
+     pl_options pars = p->pars;
+     pl_gpu gpu = p->gpu;
+     update_options(vo);
++    if (p->perf_observation)
++        mp_vidall_perf_duration(&p->perf_segments.options, segment_start, mp_time_ns());
+ 
+     struct pl_render_params params = pars->params;
+     const struct gl_video_opts *opts = p->opts_cache->opts;
+@@ -1469,6 +1484,7 @@
+     }
+ 
+     // Push all incoming frames into the frame queue
++    if (p->perf_observation) segment_start = mp_time_ns();
+     for (int n = 0; n < frame->num_frames; n++) {
+         int id = frame->frame_id + n;
+ 
+@@ -1504,6 +1520,10 @@
+ 
+         p->last_id = id;
+     }
++    if (p->perf_observation) {
++        mp_vidall_perf_duration(&p->perf_segments.queue_push, segment_start, mp_time_ns());
++        segment_start = mp_time_ns();
++    }
+ 
+     struct ra_swapchain *sw = p->ra_ctx->swapchain;
+ 
+@@ -1645,9 +1665,18 @@
+         external_params = set_colorspace_hint(p, NULL);
+     }
+ 
++    if (p->perf_observation) {
++        mp_vidall_perf_duration(&p->perf_segments.hint, segment_start, mp_time_ns());
++        segment_start = mp_time_ns();
++    }
+     struct pl_swapchain_frame swframe;
+     bool should_draw = sw->fns->start_frame(sw, NULL); // for wayland logic
+-    if (!should_draw || !pl_swapchain_start_frame(p->sw, &swframe)) {
++    bool swap_started = should_draw && pl_swapchain_start_frame(p->sw, &swframe);
++    if (p->perf_observation) {
++        mp_vidall_perf_duration(&p->perf_segments.swap_start, segment_start, mp_time_ns());
++        segment_start = mp_time_ns();
++    }
++    if (!swap_started) {
+         if (frame->current) {
+             // Advance the queue state to the current PTS to discard unused frames
+             struct pl_queue_params qparams = *pl_queue_params(
+@@ -1656,8 +1685,12 @@
+                 .vsync_duration = can_interpolate ? frame->ideal_frame_vsync_duration : 0,
+                 .drift_compensation = 0,
+             );
++            if (p->perf_observation) segment_start = mp_time_ns();
+             pl_queue_update(p->queue, NULL, &qparams);
++            if (p->perf_observation)
++                mp_vidall_perf_duration(&p->perf_segments.queue_update, segment_start, mp_time_ns());
+         }
++        if (p->perf_observation) pl_vidall_perf_swap_scope(perf_previous);
+         return VO_FALSE;
+     }
+ 
+@@ -1726,6 +1759,8 @@
+     stats_time_end(p->stats, "osd-update");
+     apply_crop(&target, p->dst, swframe.fbo->params.w, swframe.fbo->params.h);
+     update_tm_viz(&pars->color_map_params, &target);
++    if (p->perf_observation)
++        mp_vidall_perf_duration(&p->perf_segments.target_osd, segment_start, mp_time_ns());
+ 
+     struct pl_frame_mix mix = {0};
+     if (frame->current) {
+@@ -1751,7 +1786,11 @@
+         }
+         p->last_pts = qparams.pts;
+ 
+-        switch (pl_queue_update(p->queue, &mix, &qparams)) {
++        if (p->perf_observation) segment_start = mp_time_ns();
++        enum pl_queue_status queue_status = pl_queue_update(p->queue, &mix, &qparams);
++        if (p->perf_observation)
++            mp_vidall_perf_duration(&p->perf_segments.queue_update, segment_start, mp_time_ns());
++        switch (queue_status) {
+         case PL_QUEUE_ERR:
+             MP_ERR(vo, "Failed updating frames!\n");
+             goto done;
+@@ -1767,6 +1806,7 @@
+             break;
+         }
+ 
++        if (p->perf_observation) segment_start = mp_time_ns();
+         // Update source crop and overlays on all existing frames. We
+         // technically own the `pl_frame` struct so this is kosher. This could
+         // be partially avoided by instead flushing the queue on resizes, but
+@@ -1821,6 +1861,8 @@
+         // Update dynamic hook parameters
+         for (int i = 0; i < pars->params.num_hooks; i++)
+             update_hook_opts_dynamic(p, p->hooks[i], frame->current);
++        if (p->perf_observation)
++            mp_vidall_perf_duration(&p->perf_segments.source_overlays, segment_start, mp_time_ns());
+     }
+ 
+     // Render frame
+@@ -1834,6 +1876,7 @@
+         goto done;
+     }
+ 
++    if (p->perf_observation) segment_start = mp_time_ns();
+     struct pl_frame ref_frame;
+     pl_frames_infer_mix(p->rr, &mix, &target, &ref_frame);
+ 
+@@ -1851,9 +1894,14 @@
+ 
+     if (vo->params) {
+         // Augment metadata with the peak detection results
++        int64_t getter_start = p->perf_observation ? mp_time_ns() : 0;
+         vo->has_peak_detect_values = pl_renderer_get_hdr_metadata(p->rr, &vo->params->color.hdr);
++        if (p->perf_observation)
++            mp_vidall_perf_duration(&p->perf_segments.metadata_get, getter_start, mp_time_ns());
+     }
+     mp_mutex_unlock(&vo->params_mutex);
++    if (p->perf_observation)
++        mp_vidall_perf_duration(&p->perf_segments.metadata, segment_start, mp_time_ns());
+ 
+     p->is_interpolated = pts_offset != 0 && mix.num_frames > 1;
+     valid = true;
+@@ -1863,7 +1911,12 @@
+     if (!valid) // clear with purple to indicate error
+         pl_tex_clear(gpu, swframe.fbo, (float[4]){ 0.5, 0.0, 1.0, 1.0 });
+ 
++    if (p->perf_observation) segment_start = mp_time_ns();
+     pl_gpu_flush(gpu);
++    if (p->perf_observation) {
++        mp_vidall_perf_duration(&p->perf_segments.flush, segment_start, mp_time_ns());
++        pl_vidall_perf_swap_scope(perf_previous);
++    }
+     mp_dv_draw_complete(&p->dv_observation, valid);
+     if (p->perf_observation) p->perf_pending_valid = valid;
+     p->frame_pending = true;
+@@ -1884,9 +1937,62 @@
+             p->dv_observation.fel_submits, transfer);
+ }
+ 
++/* All intervals are actual CPU calls except newly returned GPU timer query
++ * samples. LP acquire/fence/peak/cache counters are nested inside MPV segments;
++ * they must not be added to the enclosing wall time. No display timestamp. */
++#define VIDALL_TIME_FMT(k) " " k "_calls=%"PRIu64" " k "_total_ns=%"PRIu64" " k "_max_ns=%"PRIu64
++#define VIDALL_LP_TIME_ARGS(o) (o).calls, (o).total_ns, (o).max_ns
++
++static void gpu_perf_segments_summary(struct vo *vo, const char *reason)
++{
++    struct priv *p = vo->priv;
++    struct mp_vidall_perf_segments *s = &p->perf_segments;
++    struct pl_vidall_perf_scope *lp = &s->lp;
++    if (!p->perf_observation || !s->swap_start.count) return;
++    MP_INFO(vo, "VIDALL_PERF_V2 stage=vo-draw-segments reason=%s"
++            VIDALL_TIME_FMT("options") VIDALL_TIME_FMT("queue_push") VIDALL_TIME_FMT("hint")
++            VIDALL_TIME_FMT("swap_start") VIDALL_TIME_FMT("target_osd") VIDALL_TIME_FMT("queue_update")
++            VIDALL_TIME_FMT("source_overlays") VIDALL_TIME_FMT("metadata") VIDALL_TIME_FMT("metadata_get")
++            VIDALL_TIME_FMT("flush") "\n", reason,
++            MP_VIDALL_PERF_TIME_ARGS(s->options), MP_VIDALL_PERF_TIME_ARGS(s->queue_push),
++            MP_VIDALL_PERF_TIME_ARGS(s->hint), MP_VIDALL_PERF_TIME_ARGS(s->swap_start),
++            MP_VIDALL_PERF_TIME_ARGS(s->target_osd), MP_VIDALL_PERF_TIME_ARGS(s->queue_update),
++            MP_VIDALL_PERF_TIME_ARGS(s->source_overlays), MP_VIDALL_PERF_TIME_ARGS(s->metadata),
++            MP_VIDALL_PERF_TIME_ARGS(s->metadata_get), MP_VIDALL_PERF_TIME_ARGS(s->flush));
++    MP_INFO(vo, "VIDALL_PERF_V2 stage=lp-vulkan reason=%s"
++            " observed=%"PRIu64" maintenance_feature_observed=%"PRIu64" fenced_frames=%"PRIu64
++            " recreate_attempts=%"PRIu64" last_images=%"PRIu32" configured_depth=%"PRIu32
++            " configured_present_mode=%"PRIu32 VIDALL_TIME_FMT("acquire") VIDALL_TIME_FMT("present_fence") "\n",
++            reason, lp->swapchain_observations, lp->maintenance_feature_observations,
++            lp->fenced_frames, lp->recreate_attempts, lp->last_image_count,
++            lp->last_configured_depth, lp->last_configured_present_mode,
++            VIDALL_LP_TIME_ARGS(lp->acquire), VIDALL_LP_TIME_ARGS(lp->present_fence));
++    MP_INFO(vo, "VIDALL_PERF_V2 stage=lp-cache reason=%s"
++            " dispatch_runs=%"PRIu64" dispatch_hits=%"PRIu64" dispatch_misses=%"PRIu64
++            " pass_create_failures=%"PRIu64" spirv_hits=%"PRIu64" spirv_misses=%"PRIu64" spirv_disabled=%"PRIu64
++            " pipeline_hits=%"PRIu64" pipeline_misses=%"PRIu64" pipeline_disabled=%"PRIu64
++            VIDALL_TIME_FMT("pass_create") VIDALL_TIME_FMT("spirv_compile") VIDALL_TIME_FMT("pipeline_create") "\n",
++            reason, lp->dispatch_runs, lp->dispatch_cache_hits, lp->dispatch_cache_misses,
++            lp->pass_create_failures, lp->spirv_cache_hits, lp->spirv_cache_misses, lp->spirv_cache_disabled,
++            lp->pipeline_cache_hits, lp->pipeline_cache_misses, lp->pipeline_cache_disabled,
++            VIDALL_LP_TIME_ARGS(lp->pass_create), VIDALL_LP_TIME_ARGS(lp->spirv_compile),
++            VIDALL_LP_TIME_ARGS(lp->pipeline_create));
++    MP_INFO(vo, "VIDALL_PERF_V2 stage=lp-gpu-samples reason=%s"
++            " peak_delayed_skips=%"PRIu64" peak_forced_reads=%"PRIu64" peak_reads_ok=%"PRIu64
++            VIDALL_TIME_FMT("peak_readback") VIDALL_TIME_FMT("gpu_samples") VIDALL_TIME_FMT("gpu_reshape")
++            VIDALL_TIME_FMT("gpu_fel") VIDALL_TIME_FMT("gpu_peak") "\n", reason,
++            lp->peak_delayed_skips, lp->peak_forced_reads, lp->peak_reads_ok,
++            VIDALL_LP_TIME_ARGS(lp->peak_readback), VIDALL_LP_TIME_ARGS(lp->gpu_samples),
++            VIDALL_LP_TIME_ARGS(lp->gpu_reshape), VIDALL_LP_TIME_ARGS(lp->gpu_fel),
++            VIDALL_LP_TIME_ARGS(lp->gpu_peak));
++}
++#undef VIDALL_TIME_FMT
++#undef VIDALL_LP_TIME_ARGS
++
+ static void gpu_perf_summary(struct vo *vo, const char *reason)
+ {
+     struct priv *p = vo->priv;
++    gpu_perf_segments_summary(vo, reason);
+     if (!p->perf_observation || !p->perf_submit.count) return;
+     MP_INFO(vo, "VIDALL_PERF_V1 stage=gpu-valid-submit reason=%s " MP_VIDALL_PERF_FRAMES_FMT
+             " map_calls=%"PRIu64" map_total_ns=%"PRIu64" map_max_ns=%"PRIu64
+@@ -1905,6 +2011,7 @@
+     p->perf_pending_valid = false;
+     p->perf_submit = (struct mp_vidall_perf_frames){0};
+     p->perf_map = p->perf_render = p->perf_swap_submit = p->perf_reshape_gpu = (struct mp_vidall_perf_time){0};
++    p->perf_segments = (struct mp_vidall_perf_segments){0};
+ }
+ 
+ static void flip_page(struct vo *vo)

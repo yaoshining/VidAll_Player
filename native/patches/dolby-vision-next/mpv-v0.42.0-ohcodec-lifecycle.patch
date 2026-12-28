@@ -1,0 +1,1748 @@
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -514,7 +514,9 @@
+                      cc.find_library('native_window')]
+     sources += files('audio/out/ao_ohaudio.c',
+                      'video/out/ohos_common.c',
++                     'video/out/hwdec/hwdec_ohcodec.c',
++                     'video/out/hwdec/ohcodec_terminal.c',
++                     'video/out/hwdec/ohcodec_terminal_api.c')
+-                     'video/out/hwdec/hwdec_ohcodec.c')
+ endif
+ 
+ uwp_opt = get_option('uwp').require(
+@@ -1885,6 +1887,9 @@
+     headers = ['include/mpv/client.h', 'include/mpv/render.h',
+                'include/mpv/render_d3d11.h', 'include/mpv/render_gl.h',
+                'include/mpv/stream_cb.h']
++    if features['ohos']
++        headers += ['include/mpv/ohcodec_terminal.h']
++    endif
+     install_headers(headers, subdir: 'mpv')
+ 
+     # Allow projects to build with libmpv by cloning into ./subprojects/mpv
+diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
+--- a/video/decode/vd_lavc.c
++++ b/video/decode/vd_lavc.c
+@@ -29,11 +29,13 @@
+ #include <libavutil/intreadwrite.h>
+ #include <libavutil/pixdesc.h>
+ 
++#include "config.h"
+ #include "mpv_talloc.h"
+ #include "common/msg.h"
+ #include "options/m_config.h"
+ #include "options/options.h"
+ #include "osdep/threads.h"
++#include "osdep/timer.h"
+ #include "misc/bstr.h"
+ #include "common/av_common.h"
+ #include "common/codecs.h"
+@@ -212,6 +214,14 @@
+     AVRational codec_timebase;
+     enum AVDiscard skip_frame;
+     bool flushing;
++    /* Phase28 OHCodec lifecycle state. */
++    bool eof_deferred;
++    bool lifecycle_unsafe;
++    bool lifecycle_release_error;
++    /* Terminal for this decoder filter and for a new filter on the same
++     * Surface. A failed release/Stop/Destroy must not silently start a new
++     * producer; safe Close remains allowed. */
++    bool lifecycle_failed;
+     struct lavc_state state;
+     const char *decoder;
+     bool hwdec_failed;
+@@ -258,6 +268,8 @@
+     struct mp_decoder public;
+ } vd_ffmpeg_ctx;
+ 
++static bool ohcodec_lifecycle_refuse_init(vd_ffmpeg_ctx *ctx);
++
+ enum {
+     HWDEC_FLAG_AUTO         = (1 << 0), // prioritize in autoprobe order
+     HWDEC_FLAG_WHITELIST    = (1 << 1), // whitelist for auto
+@@ -685,6 +697,12 @@
+ {
+     vd_ffmpeg_ctx *ctx = vd->priv;
+ 
++    if (ctx->lifecycle_failed) {
++        MP_ERR(vd, "Refusing fallback after terminal OHCodec lifecycle "
++                   "failure\n");
++        return;
++    }
++
+     uninit_avctx(vd);
+     int lev = ctx->hwdec_notified ? MSGL_WARN : MSGL_V;
+     mp_msg(vd->log, lev, "Attempting next decoding method after failure of %.*s.\n",
+@@ -713,10 +731,10 @@
+ 
+     bool use_hwdec = ctx->use_hwdec;
+     init_avctx(vd);
++    if (!ctx->avctx && use_hwdec && !ctx->lifecycle_failed) {
+-    if (!ctx->avctx && use_hwdec) {
+         do {
+             force_fallback(vd);
++        } while (!ctx->avctx && !ctx->lifecycle_failed);
+-        } while (!ctx->avctx);
+     }
+ 
+     // Wait for the first keyframe after reinit to ensure the decoder state is
+@@ -731,6 +749,13 @@
+     struct vd_lavc_params *lavc_param = ctx->opts;
+     struct mp_codec_params *c = ctx->codec;
+ 
++    if (ohcodec_lifecycle_refuse_init(ctx)) {
++        MP_ERR(vd, "OHCodec Surface is terminal after a release/Stop/Destroy "
++                   "failure; refusing to create a new producer\n");
++        ctx->force_eof = true;
++        return;
++    }
++
+     m_config_cache_update(ctx->opts_cache);
+ 
+     mp_assert(!ctx->avctx);
+@@ -899,20 +924,124 @@
+     uninit_avctx(vd);
+ }
+ 
++static bool ohcodec_surface_query_enabled(vd_ffmpeg_ctx *ctx);
++
++static bool ohcodec_lifecycle_enabled(vd_ffmpeg_ctx *ctx)
++{
++    return ohcodec_surface_query_enabled(ctx) && ctx->avctx;
++}
++
++static bool ohcodec_surface_query_enabled(vd_ffmpeg_ctx *ctx)
++{
++#if HAVE_OHOS
++    return ctx->use_hwdec && ctx->vo &&
++           ctx->hwdec.lavc_device == AV_HWDEVICE_TYPE_OHCODEC;
++#else
++    return false;
++#endif
++}
++
++static bool ohcodec_surface_invalid(vd_ffmpeg_ctx *ctx)
++{
++    if (!ohcodec_surface_query_enabled(ctx))
++        return false;
++    struct vo_ohcodec_surface_req req = {0};
++    int r = vo_control(ctx->vo, VOCTRL_OHCODEC_SURFACE, &req);
++    if (r < 0)
++        return false;
++    return req.invalid != 0;
++}
++
++static void ohcodec_mark_surface_invalid(vd_ffmpeg_ctx *ctx)
++{
++    if (!ohcodec_surface_query_enabled(ctx))
++        return;
++    struct vo_ohcodec_surface_req req = { .mark_invalid = 1 };
++    vo_control(ctx->vo, VOCTRL_OHCODEC_SURFACE, &req);
++}
++
++static bool ohcodec_lifecycle_refuse_init(vd_ffmpeg_ctx *ctx)
++{
++    if (ctx->lifecycle_failed)
++        return true;
++    if (!ohcodec_surface_invalid(ctx))
++        return false;
++    ctx->lifecycle_failed = true;
++    ctx->force_eof = true;
++    MP_ERR(ctx, "OHCodec Surface is already terminal; refusing new producer\n");
++    return true;
++}
++
++static bool ohcodec_lifecycle_preflight(struct mp_filter *vd, int reason)
++{
++    vd_ffmpeg_ctx *ctx = vd->priv;
++    if (!ohcodec_lifecycle_enabled(ctx))
++        return true;
++
++    struct vo_ohcodec_drain_req req = {
++        .result = VO_OHCODEC_DRAIN_NOT_APPLICABLE,
++        .platform_error = 0,
++        .reason = reason,
++    };
++    MP_INFO(vd, "P28_PREFLIGHT t=%"PRId64" op=begin reason=%d\n",
++            mp_time_ns() / 1000, reason);
++    int r = vo_control(ctx->vo, VOCTRL_OHCODEC_DRAIN, &req);
++    MP_INFO(vd, "P28_PREFLIGHT t=%"PRId64" op=end ret=%d result=%d platform=%d\n",
++            mp_time_ns() / 1000, r, req.result, req.platform_error);
++    if (r < 0 && req.result == VO_OHCODEC_DRAIN_NOT_APPLICABLE)
++        return true; // GL/software or a VO without an OHCodec consumer
++    if (req.result == VO_OHCODEC_DRAIN_NOT_APPLICABLE ||
++        req.result == VO_OHCODEC_DRAIN_SAFE)
++        return true;
++
++    if (req.result == VO_OHCODEC_DRAIN_SAFE_RELEASE_ERROR) {
++        MP_ERR(vd, "OHCodec lifecycle: GPU completed but returning the "
++                   "consumer buffer failed (%d); ending playback without "
++                   "reusing this Surface.\n", req.platform_error);
++        ctx->lifecycle_release_error = true;
++        ctx->lifecycle_failed = true;
++        ctx->force_eof = true;
++        ohcodec_mark_surface_invalid(ctx);
++        return true;
++    }
++
++    MP_ERR(vd, "OHCodec lifecycle: GPU completion is unknown (%d); refusing "
++               "normal FFmpeg free/restart for this context.\n",
++           req.platform_error);
++    ctx->lifecycle_unsafe = true;
++    ctx->lifecycle_failed = true;
++    ctx->force_eof = true;
++#ifdef MP_OHCODEC_LIFECYCLE_EXPERIMENT
++    /* Diagnostic experiment only. The external watchdog owns bounded
++     * termination; this is not a product recovery strategy. */
++    abort();
++#else
++    return false;
++#endif
++}
++
++static void reset_avctx_reason(struct mp_filter *vd, int reason)
+-static void reset_avctx(struct mp_filter *vd)
+ {
+     vd_ffmpeg_ctx *ctx = vd->priv;
+ 
++    if (!ohcodec_lifecycle_preflight(vd, reason))
++        return;
++
+     if (ctx->avctx && avcodec_is_open(ctx->avctx))
+         avcodec_flush_buffers(ctx->avctx);
+     ctx->flushing = false;
+     ctx->hwdec_request_reinit = false;
++    ctx->eof_deferred = false;
++    // Preserve v0.42 keyframe gating after seek/reset.
+-    // Wait for the first keyframe after reset to ensure the decoder state is
+-    // valid. Seeking should already jump to a keyframe, so this is safe.
+     ctx->wait_for_keyframe = ctx->use_hwdec ? HWDEC_WAIT_KEYFRAME_COUNT : 0;
+ }
+ 
++static void reset_avctx(struct mp_filter *vd)
++{
++    reset_avctx_reason(vd, VO_OHCODEC_DRAIN_REASON_SEEK);
++}
++
++static void flush_all_reason(struct mp_filter *vd, int reason)
+-static void flush_all(struct mp_filter *vd)
+ {
+     vd_ffmpeg_ctx *ctx = vd->priv;
+ 
+@@ -928,14 +1057,40 @@
+         talloc_free(ctx->requeue_packets[n]);
+     ctx->num_requeue_packets = 0;
+ 
++    reset_avctx_reason(vd, reason);
++}
++
++static void flush_all(struct mp_filter *vd)
++{
++    flush_all_reason(vd, VO_OHCODEC_DRAIN_REASON_SEEK);
+-    reset_avctx(vd);
+ }
+ 
+ static void uninit_avctx(struct mp_filter *vd)
+ {
+     vd_ffmpeg_ctx *ctx = vd->priv;
+ 
++    flush_all_reason(vd, VO_OHCODEC_DRAIN_REASON_CLOSE);
++    if (ctx->lifecycle_unsafe) {
++        /* Completion is unknown. Do not call avcodec_free_context(), which
++         * would run oh_decode_close and free platform state. Keep the context
++         * as an explicit process-lifetime quarantine and stop playback. This
++         * is a failure outcome, not a safe recovery. */
++        MP_ERR(vd, "OHCodec lifecycle unsafe: quarantining AVCodecContext "
++                   "instead of freeing it\n");
++        av_frame_free(&ctx->pic);
++        mp_free_av_packet(&ctx->avpkt);
++        av_buffer_unref(&ctx->cached_hw_frames_ctx);
++        ctx->avctx = NULL; // deliberate leak
++        av_buffer_unref(&ctx->hwdec_dev);
++        ctx->hwdec_failed = false;
++        ctx->hwdec_fail_count = 0;
++        ctx->max_delay_queue = 0;
++        ctx->hw_probing = false;
++        ctx->hwdec = (struct hwdec_info){0};
++        ctx->use_hwdec = false;
++        return;
++    }
++
+-    flush_all(vd);
+     av_frame_free(&ctx->pic);
+     mp_free_av_packet(&ctx->avpkt);
+     av_buffer_unref(&ctx->cached_hw_frames_ctx);
+@@ -950,6 +1105,8 @@
+     ctx->hw_probing = false;
+     ctx->hwdec = (struct hwdec_info){0};
+     ctx->use_hwdec = false;
++    ctx->eof_deferred = false;
++    ctx->lifecycle_release_error = false;
+ }
+ 
+ // Number of extra surfaces to allocate on top of what libavcodec computed
+@@ -1230,9 +1387,17 @@
+     if (ctx->hwdec_failed)
+         return AVERROR(EAGAIN);
+ 
++    if (!ctx->avctx || ctx->lifecycle_failed)
+-    if (!ctx->avctx)
+         return AVERROR_EOF;
+ 
++    // A real packet consumes deferred OHCodec EOF reset exactly once.
++    if (pkt && ctx->eof_deferred) {
++        ctx->eof_deferred = false;
++        reset_avctx_reason(vd, VO_OHCODEC_DRAIN_REASON_RESUME);
++        if (ctx->lifecycle_failed)
++            return AVERROR_EOF;
++    }
++
+     prepare_decoding(vd);
+ 
+     if (ctx->wait_for_keyframe > 0 && pkt) {
+@@ -1299,8 +1464,15 @@
+             // start over in case we get new packets at some point in the future.
+             // This must take the delay queue into account, so avctx returns EOF
+             // until the delay queue has been drained.
++            if (!ctx->num_delay_queue) {
++                if (ohcodec_lifecycle_enabled(ctx)) {
++                    /* Preserve the final OHCodec Surface image. Reset is
++                     * deferred until a real new packet, seek or Close. */
++                    ctx->eof_deferred = true;
++                } else {
++                    reset_avctx(vd);
++                }
++            }
+-            if (!ctx->num_delay_queue)
+-                reset_avctx(vd);
+         } else if (ret == AVERROR(EAGAIN)) {
+             // just retry after caller writes a packet
+         } else {
+@@ -1365,7 +1537,11 @@
+          */
+         do {
+             force_fallback(vd);
++        } while (!ctx->avctx && !ctx->lifecycle_failed);
++        if (ctx->lifecycle_failed) {
++            ctx->force_eof = true;
++            return AVERROR_EOF;
++        }
+-        } while (!ctx->avctx);
+ 
+         ctx->requeue_packets = pkts;
+         ctx->num_requeue_packets = num_pkts;
+diff --git a/video/out/gpu/hwdec.c b/video/out/gpu/hwdec.c
+--- a/video/out/gpu/hwdec.c
++++ b/video/out/gpu/hwdec.c
+@@ -115,8 +115,19 @@
+ 
+ void ra_hwdec_uninit(struct ra_hwdec *hwdec)
+ {
++    if (!hwdec)
++        return;
++    if (hwdec->resource_retained) {
++        MP_ERR(hwdec, "OHCodec owner retained after UNSAFE completion; "
++                      "skipping driver uninit and free\n");
++        return;
++    }
++    hwdec->driver->uninit(hwdec);
++    if (hwdec->resource_retained) {
++        MP_ERR(hwdec, "OHCodec owner retained by driver uninit; "
++                      "skipping owner free\n");
++        return;
++    }
+-    if (hwdec)
+-        hwdec->driver->uninit(hwdec);
+     talloc_free(hwdec);
+ }
+ 
+@@ -153,8 +164,20 @@
+ {
+     struct ra_hwdec_mapper *p = *mapper;
+     if (p) {
++        if (p->resource_retained) {
++            MP_ERR(p, "OHCodec mapper retained after UNSAFE completion; "
++                      "skipping unmap/uninit/free\n");
++            *mapper = NULL;
++            return;
++        }
+         ra_hwdec_mapper_unmap(p);
+         p->driver->uninit(p);
++        if (p->resource_retained) {
++            MP_ERR(p, "OHCodec mapper retained by driver uninit; "
++                      "skipping mapper free\n");
++            *mapper = NULL;
++            return;
++        }
+         talloc_free(p);
+     }
+     *mapper = NULL;
+diff --git a/video/out/hwdec/hwdec_ohcodec.c b/video/out/hwdec/hwdec_ohcodec.c
+--- a/video/out/hwdec/hwdec_ohcodec.c
++++ b/video/out/hwdec/hwdec_ohcodec.c
+@@ -1,15 +1,50 @@
+ /* HarmonyOS decoder Surface -> GPU zero-copy bridge. */
+ 
+ #include <errno.h>
++#include <stdatomic.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <time.h>
++#include <unistd.h>
+ #include <libavutil/hwcontext.h>
+ #include <libavutil/hwcontext_oh.h>
+ #include <native_window/graphic_error_code.h>
+ 
+ #include "config.h"
+ #include "hwdec_ohcodec.h"
++#include "ohcodec_terminal.h"
+ #include "osdep/timer.h"
+ #include "video/out/gpu/hwdec.h"
+ 
++#ifdef MP_OHCODEC_DIAGNOSTIC
++static atomic_bool terminal_barrier_entered;
++
++void ohcodec_terminal_barrier(struct mp_log *log, const char *site)
++{
++    if (!atomic_exchange(&terminal_barrier_entered, true)) {
++        if (log) {
++            mp_msg(log, MSGL_ERR, "P28_TERMINAL t=%lld op=barrier site=%s pid=%d "
++                                  "state=retained external-termination-required\n",
++                   (long long)(mp_time_ns() / 1000), site, (int)getpid());
++        } else {
++            fprintf(stderr, "P28_TERMINAL t=%lld op=barrier site=%s pid=%d "
++                            "state=retained external-termination-required\n",
++                    (long long)(mp_time_ns() / 1000), site, (int)getpid());
++        }
++        fflush(NULL);
++    }
++#ifdef MP_OHCODEC_LIFECYCLE_EXPERIMENT
++    /* Diagnostic experiment only; not a product recovery strategy. */
++    abort();
++#else
++    for (;;) {
++        struct timespec delay = { .tv_sec = 1 };
++        nanosleep(&delay, NULL);
++    }
++#endif
++}
++#endif
++
+ static const ohcodec_interop_init interop_inits[] = {
+ #if HAVE_VULKAN
+     ohcodec_interop_pl_init,
+@@ -153,6 +188,14 @@
+ static int mapper_init(struct ra_hwdec_mapper *mapper)
+ {
+     struct ohcodec_priv *owner = mapper->owner->priv;
++    if (owner->interop && owner->interop->drain && !mp_ohcodec_terminal_can_start()) {
++        MP_ERR(mapper, "OHCodec terminal admission closed; refusing mapper\n");
++        return -1;
++    }
++    if (owner->surface_invalid) {
++        MP_ERR(mapper, "Refusing new OHCodec mapper on a terminal Surface\n");
++        return -1;
++    }
+     return owner->interop->mapper_init(mapper) ? 0 : -1;
+ }
+ 
+@@ -160,16 +203,152 @@
+ {
+     struct ohcodec_mapper_priv *p = mapper->priv;
+     struct ohcodec_priv *owner = mapper->owner->priv;
++    if ((p->last_token || p->last_src) && owner->interop->drain) {
++        int platform_error = 0;
++        int result = ohcodec_mapper_drain(mapper, OHCODEC_DRAIN_REASON_CLOSE,
++                                           &platform_error);
++        if (result == OHCODEC_DRAIN_SAFE_RELEASE_ERROR ||
++            result == OHCODEC_DRAIN_UNSAFE) {
++            /* A generic mapper teardown is another drain entry point. Latch
++             * the owner/Surface terminal state here as well; cleanup may
++             * finish, but rebuilding a consumer on this Surface is refused. */
++            ohcodec_mapper_mark_surface_invalid(mapper);
++        }
++        if (result == OHCODEC_DRAIN_UNSAFE) {
++            /* Completion is unknown. The void unmapper callback cannot cancel
++             * the outer ra_hwdec_mapper_free(); mark the whole mapper/owner
++             * tree retained so that outer free and owner teardown skip it. */
++            mapper->resource_retained = true;
++            if (mapper->owner)
++                mapper->owner->resource_retained = true;
++            MP_ERR(mapper, "OHCodec mapper teardown UNSAFE (platform error %d); "
++                           "retaining mapper/owner tree\n", platform_error);
++#ifdef MP_OHCODEC_LIFECYCLE_EXPERIMENT
++            abort();
++#else
++            return;
++#endif
++        }
++    } else if (p->last_token && owner->interop->release) {
+-    if (p->last_token && owner->interop->release)
+         owner->interop->release(mapper);
++    }
+     mp_image_unrefp(&p->last_src);
+     p->last_token = NULL;
+     owner->interop->mapper_uninit(mapper);
+ }
+ 
++bool ohcodec_mapper_surface_invalid(struct ra_hwdec_mapper *mapper)
++{
++    if (!mapper || !mapper->owner)
++        return false;
++    struct ohcodec_priv *owner = mapper->owner->priv;
++    return owner && owner->surface_invalid;
++}
++
++bool ohcodec_hwdec_surface_invalid(struct ra_hwdec *hw)
++{
++    if (!hw || !hw->driver ||
++        hw->driver->device_type != AV_HWDEVICE_TYPE_OHCODEC)
++        return false;
++    struct ohcodec_priv *owner = hw->priv;
++    return owner && owner->surface_invalid;
++}
++
++void ohcodec_hwdec_mark_surface_invalid(struct ra_hwdec *hw)
++{
++    if (!hw || !hw->driver ||
++        hw->driver->device_type != AV_HWDEVICE_TYPE_OHCODEC)
++        return;
++    struct ohcodec_priv *owner = hw->priv;
++    if (!owner)
++        return;
++    if (!owner->surface_invalid)
++        MP_ERR(hw, "OHCodec owner Surface marked terminal after release "
++                   "failure; no new producer is allowed\n");
++    owner->surface_invalid = true;
++}
++
++struct ra_hwdec *ohcodec_hwdec_find(struct ra_hwdec **hwdecs, int num)
++{
++    for (int i = 0; i < num; i++) {
++        struct ra_hwdec *hw = hwdecs ? hwdecs[i] : NULL;
++        if (hw && hw->driver &&
++            hw->driver->device_type == AV_HWDEVICE_TYPE_OHCODEC)
++            return hw;
++    }
++    return NULL;
++}
++
++void ohcodec_mapper_mark_surface_invalid(struct ra_hwdec_mapper *mapper)
++{
++    if (!mapper || !mapper->owner)
++        return;
++    struct ohcodec_priv *owner = mapper->owner->priv;
++    if (!owner)
++        return;
++    if (!owner->surface_invalid)
++        MP_ERR(mapper, "OHCodec owner Surface marked terminal after release "
++                       "failure; no new producer is allowed\n");
++    owner->surface_invalid = true;
++}
++
++bool ohcodec_mapper_can_drain(struct ra_hwdec_mapper *mapper)
++{
++    if (!mapper || !mapper->owner)
++        return false;
++    struct ohcodec_priv *owner = mapper->owner->priv;
++    return owner && owner->interop && owner->interop->drain;
++}
++
++int ohcodec_mapper_drain(struct ra_hwdec_mapper *mapper, int reason,
++                         int *platform_error)
++{
++    if (!mapper || !mapper->owner)
++        return OHCODEC_DRAIN_NOT_APPLICABLE;
++    struct ohcodec_priv *owner = mapper->owner->priv;
++    if (!owner || !owner->interop || !owner->interop->drain)
++        return OHCODEC_DRAIN_NOT_APPLICABLE;
++    struct ohcodec_mapper_priv *p = mapper->priv;
++    if (mapper->resource_retained) {
++        if (platform_error)
++            *platform_error = p->terminal_drain_error;
++        MP_ERR(mapper, "OHCodec drain remains UNSAFE; no platform retry\n");
++#ifdef MP_OHCODEC_DIAGNOSTIC
++        ohcodec_terminal_barrier(mapper->log, "drain-retained");
++#endif
++        mp_ohcodec_terminal_enter(p->terminal_drain_error, MP_OHCODEC_TERMINAL_RETAINED, (uintptr_t)mapper->owner);
++        return OHCODEC_DRAIN_UNSAFE;
++    }
++    int error = 0;
++    int result = owner->interop->drain(mapper, reason, &error);
++    if (result == OHCODEC_DRAIN_UNSAFE) {
++        p->terminal_drain_error = error;
++        mapper->resource_retained = true;
++        mapper->owner->resource_retained = true;
++        ohcodec_mapper_mark_surface_invalid(mapper);
++        MP_ERR(mapper, "OHCodec drain latched UNSAFE; mapper/owner retained "
++                       "(platform error %d)\n", error);
++    } else if (result == OHCODEC_DRAIN_SAFE_RELEASE_ERROR) {
++        ohcodec_mapper_mark_surface_invalid(mapper);
++    }
++    if (platform_error)
++        *platform_error = error;
++#ifdef MP_OHCODEC_DIAGNOSTIC
++    if (result == OHCODEC_DRAIN_UNSAFE)
++        ohcodec_terminal_barrier(mapper->log, "drain-unsafe");
++#endif
++    if (result == OHCODEC_DRAIN_UNSAFE)
++        mp_ohcodec_terminal_enter(error, MP_OHCODEC_TERMINAL_DRAIN, (uintptr_t)mapper->owner);
++    return result;
++}
++
+ static int mapper_map(struct ra_hwdec_mapper *mapper)
+ {
+     struct ohcodec_priv *owner = mapper->owner->priv;
++    if (owner->surface_invalid) {
++        MP_ERR(mapper, "Refusing to map OHCodec frame on a terminal Surface\n");
++        return -1;
++    }
+     AVOHCodecBuffer *token = mapper->src && mapper->src->imgfmt == IMGFMT_OHCODEC
+                            ? (AVOHCodecBuffer *)mapper->src->planes[3] : NULL;
+     struct ohcodec_mapper_priv *p = mapper->priv;
+diff --git a/video/out/hwdec/hwdec_ohcodec_pl.c b/video/out/hwdec/hwdec_ohcodec_pl.c
+--- a/video/out/hwdec/hwdec_ohcodec_pl.c
++++ b/video/out/hwdec/hwdec_ohcodec_pl.c
+@@ -1,9 +1,17 @@
++#include "ohcodec_terminal.h"
++#include <stdatomic.h>
++#include <stdlib.h>
+ /* HarmonyOS ConsumerSurface + Vulkan NativeBuffer zero-copy interop. */
+ 
+ #include <inttypes.h>
+ #include <string.h>
+ #include <unistd.h>
++#include <time.h>
++#ifdef MP_OHCODEC_HANDOFF_TRACE
++#include <pthread.h>
++#endif
+ 
++
+ #include <vulkan/vulkan.h>
+ #include <vulkan/vulkan_ohos.h>
+ 
+@@ -61,6 +69,7 @@
+     PFN_vkGetNativeBufferPropertiesOHOS get_props;
+     PFN_vkAcquireImageOHOS acquire_image;
+     PFN_vkQueueSignalReleaseImageOHOS signal_release;
++    PFN_vkQueueWaitIdle wait_idle;
+     VkQueue queue;
+     uint32_t qf;
+     pl_fmt rgba8;
+@@ -69,8 +78,76 @@
+     int num_imports;
+     struct vk_import *current;
+     OHNativeWindowBuffer *window_buffer;
++    const char *release_reason;
++    /* A successful signal_release is an external queue operation that may
++     * still be in flight after mapper_release cleared current. */
++    bool external_release_inflight;
++#ifdef MP_OHCODEC_HANDOFF_TRACE
++    uint64_t trace_map_count;
++#endif
+ };
+ 
++static int64_t p27_monotonic_us(void)
++{
++    struct timespec ts;
++    if (clock_gettime(CLOCK_MONOTONIC, &ts)) return -1;
++    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
++}
++
++#ifdef MP_OHCODEC_HANDOFF_TRACE
++static atomic_uint_fast64_t p30_owner_serial, p30_event_serial;
++#define P30_OWNER(hw, op_, rc_) do { \
++    struct ohcodec_priv *p30p = (hw)->priv; \
++    MP_INFO(hw, "P30_OWNER seq=%"PRIu64" t=%"PRId64" pid=%ld tid=%ld op=%s owner=%"PRIu64" generation=1 consumer=%"PRIu64" rc=%d\n", \
++        (uint64_t)atomic_fetch_add(&p30_event_serial, 1)+1, p27_monotonic_us(), \
++        (long)getpid(), (long)pthread_gettid_np(pthread_self()), op_, p30p->trace_owner, p30p->trace_consumer, (int)(rc_)); \
++} while (0)
++#else
++#define P30_OWNER(hw, op_, rc_) ((void)0)
++#endif
++
++/* Only this explicit diagnostic build can replace a successful platform
++ * return. The original platform error/reference handling always runs first. */
++static int diagnostic_result(struct ra_hwdec_mapper *mapper, const char *stage,
++                             int reason, int real_rc)
++{
++#ifdef MP_OHCODEC_DIAGNOSTIC
++    static atomic_bool fired;
++    const char *mode = getenv("MP_OHCODEC_DIAGNOSTIC_MODE");
++    if (!mode || reason != OHCODEC_DRAIN_REASON_CLOSE)
++        return real_rc;
++    bool match = (!strcmp(stage, "release") && !strcmp(mode, "release-error")) ||
++                 (!strcmp(stage, "wait") && (!strcmp(mode, "wait-error") ||
++                                            !strcmp(mode, "wait-hang")));
++    if (!match)
++        return real_rc;
++    if (real_rc != 0) {
++        MP_ERR(mapper, "P28D_INJECT pid=%d stage=%s kind=preserve-real-error "
++                       "real_called=1 real_rc=%d effective_rc=%d trigger=0\n",
++                       (int)getpid(), stage, real_rc, real_rc);
++        return real_rc;
++    }
++    if (atomic_exchange(&fired, true))
++        return real_rc;
++    if (!strcmp(mode, "wait-hang")) {
++        MP_ERR(mapper, "P28D_INJECT pid=%d stage=wait kind=post-call-boundary-hang "
++                       "real_called=1 real_rc=0 effective_rc=pending trigger=1\n",
++                       (int)getpid());
++        for (;;) {
++            struct timespec delay = { .tv_sec = 1 };
++            nanosleep(&delay, NULL); /* Diagnostic process only; no queue lock. */
++        }
++    }
++    int effective_rc = !strcmp(stage, "release") ? -1234 : -4;
++    MP_ERR(mapper, "P28D_INJECT pid=%d stage=%s kind=return-replacement "
++                   "real_called=1 real_rc=%d effective_rc=%d trigger=1\n",
++                   (int)getpid(), stage, real_rc, effective_rc);
++    return effective_rc;
++#else
++    return real_rc;
++#endif
++}
++
+ static bool has_extension(pl_vulkan vk, const char *name)
+ {
+     for (int i = 0; i < vk->num_extensions; i++) {
+@@ -112,7 +189,10 @@
+ 
+     if (mapper->tex[0] == entry->ratex)
+         mapper->tex[0] = NULL;
++    if (entry->ratex)
++        ra_tex_free(mapper->ra, &entry->ratex);
++    else
++        pl_tex_destroy(v->gpu, &entry->pltex);
+-    ra_tex_free(mapper->ra, &entry->ratex);
+     entry->pltex = NULL;
+     vkDestroySemaphore(dev, entry->release_sem, NULL);
+     vkDestroySemaphore(dev, entry->acquire_sem, NULL);
+@@ -396,29 +476,42 @@
+     return true;
+ }
+ 
++static int release_acquired_buffer(struct ra_hwdec_mapper *mapper,
++                                   OHNativeWindowBuffer *buffer, int fence_fd, const char *reason)
+-static void release_acquired_buffer(struct ra_hwdec_mapper *mapper,
+-                                    OHNativeWindowBuffer *buffer, int fence_fd)
+ {
+     struct ohcodec_priv *owner = mapper->owner->priv;
+     if (!buffer)
++        return NATIVE_ERROR_OK;
+-        return;
+ 
++    OH_NativeBuffer *native = NULL;
++    uint32_t seq = 0;
++    int seq_rc = OH_NativeBuffer_FromNativeWindowBuffer(buffer, &native);
++    if (seq_rc == NATIVE_ERROR_OK && native) seq = OH_NativeBuffer_GetSeqNum(native);
++    MP_INFO(mapper, "P27_VK t=%"PRId64" op=release-begin mapper=%p image=%p buffer=%p seq=%u seqrc=%d fence=%d reason=%s\n", p27_monotonic_us(), mapper, owner->surface->image, buffer, seq, seq_rc, fence_fd, reason);
+-    OH_NativeWindow_NativeObjectUnreference(buffer);
+     int ret = OH_NativeImage_ReleaseNativeWindowBuffer(owner->surface->image,
+                                                         buffer, fence_fd);
++    MP_INFO(mapper, "P27_VK t=%"PRId64" op=release-end mapper=%p image=%p buffer=%p seq=%u rc=%d\n", p27_monotonic_us(), mapper, owner->surface->image, buffer, seq, ret);
+     if (ret != NATIVE_ERROR_OK) {
++        // A failed queue return retains the wrapper reference created by
++        // AcquireNativeWindowBuffer (e.g. decoder stop removed the buffer from
++        // the queue cache). Release that reference ourselves. The platform
++        // consumes fence_fd on queue return, including this failure path.
++        OH_NativeWindow_NativeObjectUnreference(buffer);
+-        if (fence_fd >= 0)
+-            close(fence_fd);
+         MP_ERR(mapper, "ReleaseNativeWindowBuffer failed: %d\n", ret);
+     }
++    // Drop our additional reference only after returning the acquired one.
++    OH_NativeWindow_NativeObjectUnreference(buffer);
++    return ret;
+ }
+ 
++static int release_window_buffer(struct ra_hwdec_mapper *mapper, int fence_fd)
+-static void release_window_buffer(struct ra_hwdec_mapper *mapper, int fence_fd)
+ {
+     struct ohcodec_mapper_priv *p = mapper->priv;
+     struct vk_mapper *v = p->priv;
++    int ret = release_acquired_buffer(mapper, v->window_buffer, fence_fd,
++                                      v->release_reason ? v->release_reason : "interop-release");
+-    release_acquired_buffer(mapper, v->window_buffer, fence_fd);
+     v->window_buffer = NULL;
++    return ret;
+ }
+ 
+ static void mapper_release(struct ra_hwdec_mapper *mapper);
+@@ -443,7 +536,10 @@
+         vkGetDeviceProcAddr(v->vk->device, "vkAcquireImageOHOS");
+     v->signal_release = (PFN_vkQueueSignalReleaseImageOHOS)
+         vkGetDeviceProcAddr(v->vk->device, "vkQueueSignalReleaseImageOHOS");
++    v->wait_idle = (PFN_vkQueueWaitIdle)
++        vkGetDeviceProcAddr(v->vk->device, "vkQueueWaitIdle");
++    if (!v->get_props || !v->acquire_image || !v->signal_release ||
++        !v->wait_idle)
+-    if (!v->get_props || !v->acquire_image || !v->signal_release)
+         return false;
+ 
+     v->qf = v->vk->queue_graphics.index;
+@@ -475,6 +571,8 @@
+     if (!v)
+         return;
+ 
++    v->release_reason = "mapper-uninit";
++    MP_INFO(mapper, "P27_VK t=%"PRId64" op=mapper-uninit mapper=%p\n", p27_monotonic_us(), mapper);
+     if (v->current)
+         mapper_release(mapper);
+     else if (v->window_buffer)
+@@ -509,16 +607,17 @@
+     if (OH_NativeWindow_NativeObjectReference(wb) != NATIVE_ERROR_OK) {
+         int release = OH_NativeImage_ReleaseNativeWindowBuffer(
+             owner->surface->image, wb, fence_fd);
++        if (release != NATIVE_ERROR_OK)
++            OH_NativeWindow_NativeObjectUnreference(wb);
+-        if (release != NATIVE_ERROR_OK && fence_fd >= 0)
+-            close(fence_fd);
+         return NATIVE_ERROR_UNKNOWN;
+     }
+     if (OH_NativeBuffer_FromNativeWindowBuffer(wb, &buffer) != NATIVE_ERROR_OK ||
+         !buffer) {
++        release_acquired_buffer(mapper, wb, fence_fd, "acquire-error");
+-        release_acquired_buffer(mapper, wb, fence_fd);
+         return NATIVE_ERROR_UNKNOWN;
+     }
+     uint32_t seq = OH_NativeBuffer_GetSeqNum(buffer);
++    MP_INFO(mapper, "P27_VK t=%"PRId64" op=acquire mapper=%p image=%p window=%p buffer=%p seq=%u fence=%d pts=%.9f token=%p\n", p27_monotonic_us(), mapper, owner->surface->image, owner->surface->window, wb, seq, fence_fd, mapper->src->pts, mapper->src->planes[3]);
+     struct vk_import *e = find_import(v, seq);
+     if (!e) {
+         if ((v->num_imports >= MAX_CACHED_IMPORTS &&
+@@ -526,7 +625,7 @@
+             !create_import(mapper, buffer, &e))
+         {
+             MP_ERR(mapper, "OHCodec Vulkan import cache exhausted\n");
++            release_acquired_buffer(mapper, wb, fence_fd, "acquire-error");
+-            release_acquired_buffer(mapper, wb, fence_fd);
+             return NATIVE_ERROR_UNKNOWN;
+         }
+     }
+@@ -537,7 +636,7 @@
+         if (fence_fd >= 0)
+             close(fence_fd);
+         MP_ERR(mapper, "vkAcquireImageOHOS failed: %d\n", vkres);
++        release_acquired_buffer(mapper, wb, -1, "vk-acquire-error");
+-        release_acquired_buffer(mapper, wb, -1);
+         return NATIVE_ERROR_UNKNOWN;
+     }
+ 
+@@ -550,6 +649,7 @@
+ 
+     // Match the official consumer pipeline: acquire the replacement first,
+     // then return the previously displayed buffer to the Surface queue.
++    v->release_reason = "replacement";
+     if (v->current)
+         mapper_release(mapper);
+ 
+@@ -557,6 +657,13 @@
+     v->current = e;
+     v->window_buffer = wb;
+     mapper->tex[0] = e->ratex;
++#ifdef MP_OHCODEC_HANDOFF_TRACE
++    if ((v->trace_map_count++ % 16) == 0) {
++        MP_INFO(mapper, "P30_FRAME seq=%"PRIu64" t=%"PRId64" pid=%ld tid=%ld owner=%"PRIu64" consumer=%"PRIu64" image=%p map_index=%"PRIu64" pts=%.9f\n",
++            (uint64_t)atomic_fetch_add(&p30_event_serial, 1)+1, p27_monotonic_us(), (long)getpid(), (long)pthread_gettid_np(pthread_self()),
++            owner->trace_owner, owner->trace_consumer, owner->surface->image, v->trace_map_count, mapper->src->pts);
++    }
++#endif
+     return NATIVE_ERROR_OK;
+ }
+ 
+@@ -602,28 +709,172 @@
+         VkResult res = v->signal_release(v->queue, 1, &e->release_sem,
+                                          e->image, &fence_fd);
+         v->vk->unlock_queue(v->vk, v->qf, 0);
++        MP_INFO(mapper, "P28_DRAIN t=%"PRId64" op=signal-release rc=%d fence=%d\n",
++                p27_monotonic_us(), res, fence_fd);
+         if (res != VK_SUCCESS) {
+             MP_ERR(mapper, "vkQueueSignalReleaseImageOHOS failed: %d\n", res);
+             fence_fd = -1;
+             pl_gpu_finish(v->gpu);
++        } else {
++            v->external_release_inflight = true;
+         }
+     } else {
+         MP_ERR(mapper, "Failed to hold OHCodec external image for release\n");
+         pl_gpu_finish(v->gpu);
+     }
+ 
++    MP_INFO(mapper, "P27_VK t=%"PRId64" op=hold mapper=%p seq=%u held=%d fence=%d\n", p27_monotonic_us(), mapper, e->seq, held, fence_fd);
+     release_window_buffer(mapper, fence_fd);
+     mapper->tex[0] = NULL;
+     v->current->busy = false;
+     v->current = NULL;
+ }
+ 
++static int ohcodec_drain(struct ra_hwdec_mapper *mapper, int reason,
++                 int *platform_error)
++{
++    struct ohcodec_mapper_priv *p = mapper->priv;
++    struct vk_mapper *v = p->priv;
++    int result = OHCODEC_DRAIN_SAFE;
++
++    (void)reason;
++    if (platform_error)
++        *platform_error = 0;
++    if (!v || !v->gpu)
++        return OHCODEC_DRAIN_NOT_APPLICABLE;
++
++#ifdef MP_OHCODEC_DIAGNOSTIC
++    struct ohcodec_priv *identity = mapper->owner->priv;
++    MP_INFO(mapper, "P28D_DRAIN t=%"PRId64" owner=%"PRIu64" generation=1 consumer=%"PRIu64" reason=%d\n",
++            p27_monotonic_us(), identity->diagnostic_owner, identity->diagnostic_consumer, reason);
++#endif
++    MP_INFO(mapper, "P28_DRAIN t=%"PRId64" op=begin reason=%d current=%p window=%p\n",
++            p27_monotonic_us(), reason, (void *)v->current, (void *)v->window_buffer);
++    /* 1. Complete libplacebo-tracked work for every queued/current image. */
++    pl_gpu_finish(v->gpu);
++    MP_INFO(mapper, "P28_DRAIN t=%"PRId64" op=gpu-finish-done\n",
++            p27_monotonic_us());
++
++    /* 2. Return the acquired consumer buffer only after the external release
++     * submitted directly to the graphics queue has completed. Release() alone
++     * returns ownership to the Surface but does not prove GPU completion. */
++    if (v->current) {
++        struct vk_import *e = v->current;
++        int fence_fd = -1;
++        v->release_reason = "drain";
++        bool held = pl_vulkan_hold_ex(v->gpu, pl_vulkan_hold_params(
++            .tex = e->pltex,
++            .layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
++            .qf = VK_QUEUE_FAMILY_EXTERNAL,
++            .semaphore = { .sem = e->release_sem },
++        ));
++        if (!held) {
++            MP_ERR(mapper, "OHCodec drain: failed to hold external image\n");
++            if (platform_error)
++                *platform_error = -1;
++            return OHCODEC_DRAIN_UNSAFE;
++        }
++        v->vk->lock_queue(v->vk, v->qf, 0);
++        VkResult res = v->signal_release(v->queue, 1, &e->release_sem,
++                                         e->image, &fence_fd);
++        v->vk->unlock_queue(v->vk, v->qf, 0);
++        MP_INFO(mapper, "P28_DRAIN t=%"PRId64" op=signal-release rc=%d fence=%d\n",
++                p27_monotonic_us(), res, fence_fd);
++        if (res != VK_SUCCESS) {
++            if (fence_fd >= 0)
++                close(fence_fd);
++            MP_ERR(mapper, "OHCodec drain: queue signal release failed: %d\n",
++                   res);
++            if (platform_error)
++                *platform_error = res;
++            return OHCODEC_DRAIN_UNSAFE;
++        }
++        v->vk->lock_queue(v->vk, v->qf, 0);
++        VkResult wait = v->wait_idle(v->queue);
++        v->vk->unlock_queue(v->vk, v->qf, 0);
++        wait = diagnostic_result(mapper, "wait", reason, wait);
++        MP_INFO(mapper, "P28_DRAIN t=%"PRId64" op=queue-wait-idle rc=%d\n",
++                p27_monotonic_us(), wait);
++        if (wait != VK_SUCCESS) {
++            MP_ERR(mapper, "OHCodec drain: queue wait idle failed: %d\n", wait);
++            if (platform_error)
++                *platform_error = wait;
++            return OHCODEC_DRAIN_UNSAFE;
++        }
++        v->external_release_inflight = false;
++        int release_ret = release_window_buffer(mapper, fence_fd);
++        release_ret = diagnostic_result(mapper, "release", reason, release_ret);
++        if (release_ret != NATIVE_ERROR_OK) {
++            if (platform_error)
++                *platform_error = release_ret;
++            result = OHCODEC_DRAIN_SAFE_RELEASE_ERROR;
++        }
++        mapper->tex[0] = NULL;
++        e->busy = false;
++        v->current = NULL;
++    } else if (v->window_buffer) {
++        int release_ret = release_window_buffer(mapper, -1);
++        release_ret = diagnostic_result(mapper, "release", reason, release_ret);
++        if (release_ret != NATIVE_ERROR_OK) {
++            if (platform_error)
++                *platform_error = release_ret;
++            result = OHCODEC_DRAIN_SAFE_RELEASE_ERROR;
++        }
++    }
++
++    /* 2b. mapper_release may have submitted an external release and then
++     * cleared current. The graphics queue is the only completion proof we
++     * have for that historical operation; wait it before destroying imports. */
++    if (!v->current && v->external_release_inflight) {
++        v->vk->lock_queue(v->vk, v->qf, 0);
++        VkResult wait = v->wait_idle(v->queue);
++        v->vk->unlock_queue(v->vk, v->qf, 0);
++        wait = diagnostic_result(mapper, "wait", reason, wait);
++        MP_INFO(mapper, "P28_DRAIN t=%"PRId64" op=history-wait-idle rc=%d\n",
++                p27_monotonic_us(), wait);
++        if (wait != VK_SUCCESS) {
++            if (platform_error)
++                *platform_error = wait;
++            return OHCODEC_DRAIN_UNSAFE;
++        }
++        v->external_release_inflight = false;
++    }
++
++    /* 3. Retired frames must not be re-mapped into the next producer. */
++    mp_image_unrefp(&p->last_src);
++    p->last_token = NULL;
++
++    /* 4. The queue is idle and all buffers were returned; cached imports can
++     * now be destroyed before the next decoder attaches to the Surface. */
++    while (v->imports) {
++        struct vk_import *e = v->imports;
++        v->imports = e->next;
++        destroy_import(mapper, e);
++        v->num_imports--;
++    }
++    MP_INFO(mapper, "P28_DRAIN t=%"PRId64" op=end result=%d platform=%d\n",
++            p27_monotonic_us(), result, platform_error ? *platform_error : 0);
++#ifdef MP_OHCODEC_HANDOFF_TRACE
++    struct ohcodec_priv *trace_owner = mapper->owner->priv;
++    MP_INFO(mapper, "P30_DRAIN seq=%"PRIu64" t=%"PRId64" pid=%ld tid=%ld owner=%"PRIu64" consumer=%"PRIu64" reason=%d result=%d platform=%d\n",
++        (uint64_t)atomic_fetch_add(&p30_event_serial, 1)+1, p27_monotonic_us(), (long)getpid(), (long)pthread_gettid_np(pthread_self()),
++        trace_owner->trace_owner, trace_owner->trace_consumer, reason, result, platform_error ? *platform_error : 0);
++#endif
++    return result;
++}
++
+ static void owner_uninit(struct ra_hwdec *hw)
+ {
+     struct ohcodec_priv *p = hw->priv;
+     struct vk_owner *v = p->interop_owner_priv;
+     if (!v)
+         return;
++    MP_INFO(hw, "P27_VK t=%"PRId64" op=owner-uninit owner=%p image=%p window=%p\n", p27_monotonic_us(), hw, v->surface.image, v->surface.window);
++#ifdef MP_OHCODEC_DIAGNOSTIC
++    MP_INFO(hw, "P28D_OWNER t=%"PRId64" op=destroy instance=%"PRIu64" generation=1 consumer=%"PRIu64" image=%p\n",
++            p27_monotonic_us(), p->diagnostic_owner, p->diagnostic_consumer, v->surface.image);
++#endif
++    P30_OWNER(hw, "destroy", 0);
+     ohcodec_surface_destroy(&v->surface);
+     OH_NativeImage_Destroy(&v->surface.image);
+     while (v->ycbcr) {
+@@ -646,6 +897,7 @@
+     .reuse = mapper_reuse,
+     .unmap = mapper_unmap,
+     .release = mapper_release,
++    .drain = ohcodec_drain,
+ };
+ 
+ bool ohcodec_interop_pl_init(struct ra_hwdec *hw)
+@@ -657,6 +909,11 @@
+         !has_extension(vk, VK_OHOS_NATIVE_BUFFER_EXTENSION_NAME))
+         return false;
+ 
++    if (!mp_ohcodec_terminal_begin_creation()) {
++        MP_ERR(hw, "OHCodec/Vulkan requires registered enabled terminal receiver\n");
++        return false;
++    }
++
+     struct vk_owner *v = talloc_zero(hw, struct vk_owner);
+     if (v)
+         v->vk = vk;
+@@ -666,15 +923,49 @@
+             NATIVE_ERROR_OK ||
+         !ohcodec_surface_init(&v->surface, image))
+     {
++        if (!mp_ohcodec_terminal_end_creation())
++            mp_ohcodec_terminal_enter(-1, MP_OHCODEC_TERMINAL_LATE, (uintptr_t)hw);
+         if (image)
+             OH_NativeImage_Destroy(&image);
+         talloc_free(v);
+         return false;
+     }
+ 
++#ifdef MP_OHCODEC_DIAGNOSTIC
++    static atomic_uint_fast64_t owner_serial;
++    uint64_t image_id = 0, window_id = 0;
++    int image_rc = OH_NativeImage_GetSurfaceId(image, &image_id);
++    int window_rc = OH_NativeWindow_GetSurfaceId(v->surface.window, &window_id);
++    if (image_rc || window_rc || !image_id || image_id != window_id) {
++        MP_ERR(hw, "P28D_OWNER identity-error image_rc=%d window_rc=%d\n", image_rc, window_rc);
++        if (!mp_ohcodec_terminal_end_creation())
++            mp_ohcodec_terminal_enter(-1, MP_OHCODEC_TERMINAL_LATE, (uintptr_t)hw);
++        ohcodec_surface_destroy(&v->surface);
++        OH_NativeImage_Destroy(&v->surface.image);
++        talloc_free(v);
++        return false;
++    }
++    p->diagnostic_owner = atomic_fetch_add(&owner_serial, 1) + 1;
++    p->diagnostic_consumer = image_id;
++    MP_INFO(hw, "P28D_OWNER t=%"PRId64" op=create instance=%"PRIu64" generation=1 consumer=%"PRIu64" image=%p window=%p\n",
++            p27_monotonic_us(), p->diagnostic_owner, image_id, image, v->surface.window);
++#endif
++#ifdef MP_OHCODEC_HANDOFF_TRACE
++    uint64_t trace_image_id = 0, trace_window_id = 0;
++    int trace_image_rc = OH_NativeImage_GetSurfaceId(image, &trace_image_id);
++    int trace_window_rc = OH_NativeWindow_GetSurfaceId(v->surface.window, &trace_window_id);
++    p->trace_owner = atomic_fetch_add(&p30_owner_serial, 1) + 1;
++    p->trace_consumer = trace_image_id;
++    P30_OWNER(hw, "create", trace_image_rc || trace_window_rc || !trace_image_id || trace_image_id != trace_window_id);
++    MP_INFO(hw, "P30_ID pid=%ld owner=%"PRIu64" image=%p window=%p consumer=%"PRIu64" window_consumer=%"PRIu64" image_rc=%d window_rc=%d\n",
++        (long)getpid(), p->trace_owner, image, v->surface.window, trace_image_id, trace_window_id, trace_image_rc, trace_window_rc);
++#endif
++    if (!mp_ohcodec_terminal_end_creation())
++        mp_ohcodec_terminal_enter(-1, MP_OHCODEC_TERMINAL_LATE, (uintptr_t)hw);
+     p->surface = &v->surface;
+     p->interop_owner_priv = v;
+     p->interop = &interop;
++    MP_INFO(hw, "P27_VK t=%"PRId64" op=owner-init owner=%p image=%p window=%p\n", p27_monotonic_us(), hw, v->surface.image, v->surface.window);
+     MP_VERBOSE(hw, "OHCodec is using ConsumerSurface Vulkan raw-YUV zero-copy\n");
+     return true;
+ }
+diff --git a/video/out/vo.c b/video/out/vo.c
+--- a/video/out/vo.c
++++ b/video/out/vo.c
+@@ -654,6 +654,27 @@
+     return ret;
+ }
+ 
++void vo_ohcodec_retire_frames(struct vo *vo)
++{
++    struct vo_internal *in = vo->in;
++    mp_mutex_lock(&in->lock);
++    /* Lifecycle boundary: the old decoder's frames must not be re-mapped or
++     * redrawn after its Stop/Destroy. Drop both the queued and the retained
++     * last frame so nothing can re-enter the OHCodec mapper. */
++    talloc_free(in->frame_queued);
++    in->frame_queued = NULL;
++    talloc_free(in->current_frame);
++    in->current_frame = NULL;
++    in->hasframe = false;
++    in->hasframe_rendered = false;
++    in->request_redraw = false;
++    in->want_redraw = false;
++    vo->want_redraw = false;
++    in->send_reset = false;
++    in->current_frame_id += VO_MAX_REQ_FRAMES + 1;
++    mp_mutex_unlock(&in->lock);
++}
++
+ static void run_control(void *p)
+ {
+     void **pp = p;
+diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
+--- a/video/out/vo_gpu_next.c
++++ b/video/out/vo_gpu_next.c
+@@ -45,6 +45,16 @@
+ #include "placebo/utils.h"
+ #include "gpu/context.h"
+ #include "gpu/hwdec.h"
++#if HAVE_OHOS
++#include "hwdec/hwdec_ohcodec.h"
++#include "hwdec/ohcodec_terminal.h"
++#include "hwdec/ohcodec_drain_pair.h"
++#include "vo.h"
++_Static_assert(VO_OHCODEC_DRAIN_NOT_APPLICABLE == 0 &&
++               VO_OHCODEC_DRAIN_SAFE == 1 &&
++               VO_OHCODEC_DRAIN_SAFE_RELEASE_ERROR == 2 &&
++               VO_OHCODEC_DRAIN_UNSAFE == 3, "OHCodec drain result contract");
++#endif
+ #include "gpu/utils.h"
+ #include "gpu/video.h"
+ #include "gpu/video_shaders.h"
+@@ -1082,6 +1092,17 @@
+ 
+         struct mp_image_params el_par = el->params;
+         bool el_ok = true;
++#if HAVE_OHOS
++        // Defensive fence: one OHCodec owner exposes a single NativeImage.
++        // The EL decoder is forced to software in enhancement_pair, so the
++        // same owner cannot safely represent two hardware producer streams.
++        if (fp->el_hwdec && fp->el_hwdec == fp->hwdec &&
++            fp->el_hwdec->driver->device_type == AV_HWDEVICE_TYPE_OHCODEC) {
++            MP_WARN(vo, "OHCodec BL/EL share one Surface; omitting EL.\n");
++            fp->el_hwdec = NULL;
++            el_ok = false;
++        }
++#endif
+         if (fp->el_hwdec) {
+             if (slot_reconfig(p, &p->el_hwdec, fp->el_hwdec, &el->params)) {
+                 el_par = p->el_hwdec.mapper->dst_params;
+@@ -2192,6 +2213,69 @@
+                             border_alpha;
+ }
+ 
++#if HAVE_OHOS
++static bool ohcodec_slot_can_drain(struct hwdec_slot *s)
++{
++    return s->mapper && s->mapper->owner &&
++        s->mapper->owner->driver->device_type == AV_HWDEVICE_TYPE_OHCODEC &&
++        ohcodec_mapper_can_drain(s->mapper);
++}
++
++static int ohcodec_slot_drain(void *opaque, int reason, int *error)
++{
++    struct hwdec_slot *s = opaque;
++    if (!ohcodec_slot_can_drain(s))
++        return VO_OHCODEC_DRAIN_NOT_APPLICABLE;
++    int result = ohcodec_mapper_drain(s->mapper, reason, error);
++    if (result == VO_OHCODEC_DRAIN_SAFE_RELEASE_ERROR)
++        ohcodec_mapper_mark_surface_invalid(s->mapper);
++    return result;
++}
++
++static void ohcodec_surface_status(struct priv *p,
++                                   struct vo_ohcodec_surface_req *req)
++{
++    req->invalid = 0;
++    for (int i = 0; i < p->hwdec_ctx.num_hwdecs; i++) {
++        struct ra_hwdec *owner = p->hwdec_ctx.hwdecs[i];
++        if (!owner || owner->driver->device_type != AV_HWDEVICE_TYPE_OHCODEC)
++            continue;
++        if (req->mark_invalid)
++            ohcodec_hwdec_mark_surface_invalid(owner);
++        req->invalid |= ohcodec_hwdec_surface_invalid(owner);
++    }
++}
++
++static int ohcodec_drain_slots(struct vo *vo, int reason, int *error)
++{
++    struct priv *p = vo->priv;
++    *error = 0;
++    // A known-UNSAFE parent must never reach GPU, queue or slot cleanup,
++    // including on a later teardown that no longer has a live mapper.
++    for (int i = 0; i < p->hwdec_ctx.num_hwdecs; i++) {
++        struct ra_hwdec *owner = p->hwdec_ctx.hwdecs[i];
++        if (owner && owner->driver->device_type == AV_HWDEVICE_TYPE_OHCODEC &&
++            owner->resource_retained)
++            mp_ohcodec_terminal_enter(-1, MP_OHCODEC_TERMINAL_LATE,
++                                      (uintptr_t)owner);
++    }
++    if (!ohcodec_slot_can_drain(&p->hwdec) &&
++        !ohcodec_slot_can_drain(&p->el_hwdec))
++        return VO_OHCODEC_DRAIN_NOT_APPLICABLE;
++    // Finish tracked GPU work before queue callbacks unmap slot textures.
++    // OHCodec's mapper_unmap keeps the NativeBuffer until explicit drain.
++    vo_ohcodec_retire_frames(vo);
++    pl_gpu_finish(p->gpu);
++    pl_queue_reset(p->queue);
++    p->want_reset = false;
++    int result = mp_ohcodec_drain_pair(&p->hwdec, &p->el_hwdec,
++                                      ohcodec_slot_drain, reason, error);
++    if (result == VO_OHCODEC_DRAIN_UNSAFE)
++        mp_ohcodec_terminal_enter(*error, MP_OHCODEC_TERMINAL_LATE, 0);
++    return result;
++}
++#endif
++
+ static int control(struct vo *vo, uint32_t request, void *data)
+ {
+     struct priv *p = vo->priv;
+@@ -2232,6 +2316,25 @@
+         return VO_TRUE;
+     }
+ 
++#if HAVE_OHOS
++    case VOCTRL_OHCODEC_SURFACE: {
++        struct vo_ohcodec_surface_req *req = data;
++        if (!req)
++            return VO_FALSE;
++        ohcodec_surface_status(p, req);
++        return VO_TRUE;
++    }
++    case VOCTRL_OHCODEC_DRAIN: {
++        struct vo_ohcodec_drain_req *req = data;
++        if (!req)
++            return VO_FALSE;
++        req->result = ohcodec_drain_slots(vo, req->reason, &req->platform_error);
++        MP_INFO(p, "P28_DRAIN t=%"PRId64" op=vo-end result=%d platform=%d\n",
++                mp_time_ns() / 1000, req->result, req->platform_error);
++        return VO_TRUE;
++    }
++#endif
++
+     case VOCTRL_RESET:
+         // Defer until the first new frame (unique ID) actually arrives
+         p->want_seek_reset = true;
+@@ -2483,6 +2586,15 @@
+ {
+     struct priv *p = vo->priv;
+ 
++#if HAVE_OHOS
++    int platform_error = 0;
++    int result = ohcodec_drain_slots(vo, VO_OHCODEC_DRAIN_REASON_CLOSE,
++                                     &platform_error);
++    if (result == VO_OHCODEC_DRAIN_SAFE_RELEASE_ERROR)
++        MP_ERR(p, "OHCodec late drain: Surface is terminal (%d)\n",
++               platform_error);
++#endif
++
+     // Drain any in-flight uploads.
+     if (p->gpu)
+         pl_gpu_finish(p->gpu);
+diff --git a/video/out/gpu/hwdec.h b/video/out/gpu/hwdec.h
+--- a/video/out/gpu/hwdec.h
++++ b/video/out/gpu/hwdec.h
+@@ -45,6 +45,8 @@
+     void *priv;
+     // For working around the vdpau vs. vaapi mess.
+     bool probing;
++    /* UNSAFE completion: retain the mapper/owner tree instead of freeing it. */
++    bool resource_retained;
+     // Used in overlay mode only.
+     float overlay_colorkey[4];
+ };
+@@ -55,6 +57,8 @@
+     struct ra *ra;
+     void *priv;
+     struct ra_hwdec *owner;
++    /* Set before outer free when GPU completion is unknown. */
++    bool resource_retained;
+     // Input frame parameters. (Set before init(), immutable.)
+     struct mp_image_params src_params;
+     // Output frame parameters (represents the format the textures return). Must
+diff --git a/video/out/vo.h b/video/out/vo.h
+--- a/video/out/vo.h
++++ b/video/out/vo.h
+@@ -54,9 +54,46 @@
+                      VO_EVENT_FOCUS | VO_EVENT_AMBIENT_LIGHTING_CHANGED,
+ };
+ 
++struct vo;
++
++/* Phase28 OHCodec Vulkan lifecycle drain. The request is dispatched
++ * synchronously on the VO thread; result is one of the enum below. */
++enum {
++    VO_OHCODEC_DRAIN_NOT_APPLICABLE = 0,
++    VO_OHCODEC_DRAIN_SAFE = 1,
++    VO_OHCODEC_DRAIN_SAFE_RELEASE_ERROR = 2,
++    VO_OHCODEC_DRAIN_UNSAFE = 3,
++};
++enum {
++    VO_OHCODEC_DRAIN_REASON_SEEK = 1,
++    VO_OHCODEC_DRAIN_REASON_CLOSE = 2,
++    VO_OHCODEC_DRAIN_REASON_REINIT = 3,
++    VO_OHCODEC_DRAIN_REASON_RESUME = 4,
++};
++struct vo_ohcodec_drain_req {
++    int result;
++    int platform_error;
++    int reason;
++};
++struct vo_ohcodec_surface_req {
++    int invalid;
++    int mark_invalid;
++};
++/* VO-thread only: drop queued/retained frames so a retired OHCodec epoch
++ * cannot be mapped or redrawn again. Call only after the active interop has
++ * confirmed a real Vulkan drain capability. */
++void vo_ohcodec_retire_frames(struct vo *vo);
++
+ enum mp_voctrl {
+     /* signal a device reset seek */
+     VOCTRL_RESET = 1,
++    /* Phase28: synchronously retire OHCodec Vulkan frames and return their
++     * consumer buffers before Flush/Stop/Destroy. data is
++     * struct vo_ohcodec_drain_req*. */
++    VOCTRL_OHCODEC_DRAIN,
++    /* Phase28: query/mark the OHCodec owner Surface as terminal after a
++     * SAFE_RELEASE_ERROR. data is struct vo_ohcodec_surface_req*. */
++    VOCTRL_OHCODEC_SURFACE,
+     /* Handle input and redraw events, called by vo_check_events() */
+     VOCTRL_CHECK_EVENTS,
+     /* signal a device pause */
+diff --git a/video/out/hwdec/hwdec_ohcodec.h b/video/out/hwdec/hwdec_ohcodec.h
+--- a/video/out/hwdec/hwdec_ohcodec.h
++++ b/video/out/hwdec/hwdec_ohcodec.h
+@@ -18,6 +18,20 @@
+     bool initialized;
+ };
+ 
++enum {
++    OHCODEC_DRAIN_NOT_APPLICABLE = 0,
++    OHCODEC_DRAIN_SAFE = 1,
++    OHCODEC_DRAIN_SAFE_RELEASE_ERROR = 2,
++    OHCODEC_DRAIN_UNSAFE = 3,
++};
++
++enum {
++    OHCODEC_DRAIN_REASON_SEEK = 1,
++    OHCODEC_DRAIN_REASON_CLOSE = 2,
++    OHCODEC_DRAIN_REASON_REINIT = 3,
++    OHCODEC_DRAIN_REASON_RESUME = 4,
++};
++
+ struct ohcodec_interop {
+     void (*owner_uninit)(struct ra_hwdec *hw);
+     bool (*mapper_init)(struct ra_hwdec_mapper *mapper);
+@@ -26,6 +40,10 @@
+     int (*reuse)(struct ra_hwdec_mapper *mapper);
+     void (*unmap)(struct ra_hwdec_mapper *mapper);
+     void (*release)(struct ra_hwdec_mapper *mapper);
++    /* Phase28: synchronously finish GPU work for this mapper, return the
++     * acquired consumer buffer, and release retained frame references. */
++    int (*drain)(struct ra_hwdec_mapper *mapper, int reason,
++                 int *platform_error);
+ };
+ 
+ struct ohcodec_priv {
+@@ -33,16 +51,37 @@
+     struct ohcodec_surface *surface;
+     void *interop_owner_priv;
+     const struct ohcodec_interop *interop;
++    /* Surface/owner-scoped terminal state: a release failure forbids a new
++     * OHCodec producer on this Surface even after the decoder is recreated. */
++    bool surface_invalid;
++#ifdef MP_OHCODEC_HANDOFF_TRACE
++    uint64_t trace_owner, trace_consumer;
++#endif
++#ifdef MP_OHCODEC_DIAGNOSTIC
++    uint64_t diagnostic_owner;
++    uint64_t diagnostic_consumer;
++#endif
+ };
+ 
+ struct ohcodec_mapper_priv {
+     void *priv;
+     AVOHCodecBuffer *last_token;
++    int terminal_drain_error; /* First UNSAFE cause; cannot be cleared by retry. */
+     struct mp_image *last_src;
+ };
+ 
+ typedef bool (*ohcodec_interop_init)(struct ra_hwdec *hw);
+ 
++#ifdef MP_OHCODEC_DIAGNOSTIC
++/*
++ * Diagnostic-only terminal barrier.  After the first known UNSAFE completion
++ * the VO thread must not return to the core/parent teardown.  This function
++ * logs the retained state and blocks until an external bounded process stop;
++ * the experiment build aborts at the same point instead.  It never returns.
++ */
++void ohcodec_terminal_barrier(struct mp_log *log, const char *site);
++#endif
++
+ bool ohcodec_surface_init(struct ohcodec_surface *surface,
+                           OH_NativeImage *image);
+ void ohcodec_surface_destroy(struct ohcodec_surface *surface);
+@@ -51,3 +90,14 @@
+ 
+ bool ohcodec_interop_gl_init(struct ra_hwdec *hw);
+ bool ohcodec_interop_pl_init(struct ra_hwdec *hw);
++
++/* Returns an OHCODEC_DRAIN_* result. NOT_APPLICABLE means the active interop
++ * has no Vulkan consumer buffers (GL/software) and must not modify state. */
++int ohcodec_mapper_drain(struct ra_hwdec_mapper *mapper, int reason,
++                         int *platform_error);
++bool ohcodec_mapper_can_drain(struct ra_hwdec_mapper *mapper);
++bool ohcodec_mapper_surface_invalid(struct ra_hwdec_mapper *mapper);
++void ohcodec_mapper_mark_surface_invalid(struct ra_hwdec_mapper *mapper);
++bool ohcodec_hwdec_surface_invalid(struct ra_hwdec *hw);
++void ohcodec_hwdec_mark_surface_invalid(struct ra_hwdec *hw);
++struct ra_hwdec *ohcodec_hwdec_find(struct ra_hwdec **hwdecs, int num);
+diff --git a/include/mpv/ohcodec_terminal.h b/include/mpv/ohcodec_terminal.h
+new file mode 100644
+--- /dev/null
++++ b/include/mpv/ohcodec_terminal.h
+@@ -0,0 +1,54 @@
++/* VidAll isolated mpv extension: fatal OHCodec completion-unknown handling. */
++#ifndef MPV_OHCODEC_TERMINAL_H_
++#define MPV_OHCODEC_TERMINAL_H_
++#include <stdint.h>
++#include <mpv/client.h>
++#ifdef __cplusplus
++extern "C" {
++#endif
++#define MPV_OHCODEC_TERMINAL_ABI_VERSION 0x00010000u
++enum mpv_ohcodec_terminal_stage {
++    MPV_OHCODEC_TERMINAL_DRAIN = 1, /* first drain reports completion unknown */
++    MPV_OHCODEC_TERMINAL_RETAINED = 2, /* owner/mapper already retained */
++    MPV_OHCODEC_TERMINAL_LATE = 3 /* late teardown or creation completion */
++};
++/* This process-lifetime extension protects OHCodec/Vulkan owner creation.
++ * It does not isolate a process or automatically gate all decoder/tasks.
++ * Do not unload this library after registration. Application must reject a
++ * failed registration/enable before playback and must not software-fallback.
++ * size must cover v1. Future larger objects are accepted; unknown tail untouched.
++ * abi_version must equal the supported version. All reserved fields must be 0.
++ * owner_tag is opaque numeric identity, never dereference it. */
++typedef struct mpv_ohcodec_terminal_record {
++    uint32_t size;
++    uint32_t abi_version;
++    int32_t platform_error;
++    uint32_t stage;
++    uint64_t owner_tag;
++    uint64_t reserved[4];
++} mpv_ohcodec_terminal_record;
++typedef void (*mpv_ohcodec_terminal_handler)(const mpv_ohcodec_terminal_record *, void *);
++typedef struct mpv_ohcodec_terminal_config {
++    uint32_t size;
++    uint32_t abi_version;
++    mpv_ohcodec_terminal_handler handler;
++    void *opaque;
++    uint64_t reserved[4];
++} mpv_ohcodec_terminal_config;
++/* Independent extension version; does not change MPV_CLIENT_API_VERSION. */
++MPV_EXPORT uint32_t mpv_ohcodec_terminal_api_version(void);
++/* Return 0 or negative mpv error. Copies config; code/opaque must live until
++ * process exit. One registration, no unregister/reset. Never calls handler
++ * synchronously. Handler runs once on an independent thread after terminal.
++ * Do not query/stop/release mpv from handler. Use cached progress only.
++ * A separate application deadline must supervise snapshot independently. */
++MPV_EXPORT int mpv_ohcodec_terminal_register(const mpv_ohcodec_terminal_config *config);
++MPV_EXPORT int mpv_ohcodec_terminal_enable(void);
++/* Returns 0 healthy, 1 terminal, negative invalid input. Bounded copy of v1,
++ * no mpv/core/VO locks. Initialize size/version and zero reserved first.
++ * On success size reports v1 bytes written; unknown caller tail is untouched. */
++MPV_EXPORT int mpv_ohcodec_terminal_snapshot(mpv_ohcodec_terminal_record *record);
++#ifdef __cplusplus
++}
++#endif
++#endif
+diff --git a/video/out/hwdec/ohcodec_terminal.c b/video/out/hwdec/ohcodec_terminal.c
+new file mode 100644
+--- /dev/null
++++ b/video/out/hwdec/ohcodec_terminal.c
+@@ -0,0 +1,85 @@
++/* 进程寿命终局管理：不借用 mpv/VO/log 对象，不自行终止宿主。 */
++#define _POSIX_C_SOURCE 200809L
++#include "ohcodec_terminal.h"
++#include <pthread.h>
++#include <stdatomic.h>
++#include <errno.h>
++#include <time.h>
++#include <limits.h>
++/* 0未注册，1注册中，2注册成功。无运行期注销，避免回调壳提前释放。 */
++static atomic_int registration;
++static atomic_bool enabled;
++#define CLOSED (1u << (sizeof(unsigned)*CHAR_BIT-1))
++static atomic_uint admission;
++static pthread_mutex_t notification_lock=PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t notification_cond=PTHREAD_COND_INITIALIZER;
++/* 0健康，1首次写者持有，2不可变record发布完成。 */
++static atomic_int publication;
++static struct mp_ohcodec_terminal_record record;
++static mp_ohcodec_terminal_handler callback;
++static void *callback_opaque;
++static void pause_poll(void) { struct timespec t={0,1000000};nanosleep(&t,NULL); }
++static void *notify_thread(void *unused) {
++    (void)unused;
++    pthread_mutex_lock(&notification_lock);
++    while (atomic_load_explicit(&publication,memory_order_acquire)!=2)
++        pthread_cond_wait(&notification_cond,&notification_lock);
++    pthread_mutex_unlock(&notification_lock);
++    callback(&record,callback_opaque);
++    return NULL;
++}
++int mp_ohcodec_terminal_register(mp_ohcodec_terminal_handler handler,void *opaque) {
++    if (!handler) return EINVAL;
++    int expected=0;
++    if (!atomic_compare_exchange_strong_explicit(&registration,&expected,1,memory_order_acq_rel,memory_order_acquire)) return EALREADY;
++    callback=handler;callback_opaque=opaque;
++    pthread_t thread;
++    int rc=pthread_create(&thread,NULL,notify_thread,NULL);
++    if(rc) {
++        callback=NULL;callback_opaque=NULL;
++        atomic_store_explicit(&registration,0,memory_order_release);
++        return rc;
++    }
++    pthread_detach(thread);
++    atomic_store_explicit(&registration,2,memory_order_release);
++    return 0;
++}
++bool mp_ohcodec_terminal_enable(void) {
++    if(atomic_load_explicit(&registration,memory_order_acquire)!=2 || atomic_load_explicit(&publication,memory_order_acquire)!=0) return false;
++    atomic_store_explicit(&enabled,true,memory_order_release);
++    return true;
++}
++bool mp_ohcodec_terminal_can_start(void) {
++    return atomic_load_explicit(&enabled,memory_order_acquire) && atomic_load_explicit(&registration,memory_order_acquire)==2 && !(atomic_load_explicit(&admission,memory_order_acquire)&CLOSED);
++}
++bool mp_ohcodec_terminal_begin_creation(void) {
++    if (!atomic_load_explicit(&enabled,memory_order_acquire) || atomic_load_explicit(&registration,memory_order_acquire)!=2) return false;
++    unsigned v=atomic_load_explicit(&admission,memory_order_acquire);
++    for (;;) {
++        if ((v&CLOSED) || (v&~CLOSED)==CLOSED-1) return false;
++        if (atomic_compare_exchange_weak_explicit(&admission,&v,v+1,memory_order_acq_rel,memory_order_acquire)) return true;
++    }
++}
++bool mp_ohcodec_terminal_end_creation(void) {
++    unsigned before=atomic_fetch_sub_explicit(&admission,1,memory_order_acq_rel);
++    return !(before&CLOSED);
++}
++bool mp_ohcodec_terminal_snapshot(struct mp_ohcodec_terminal_record *out) {
++    if(!out || atomic_load_explicit(&publication,memory_order_acquire)!=2) return false;
++    *out=record;
++    return true;
++}
++void mp_ohcodec_terminal_enter(int error,int stage,uintptr_t owner_tag) {
++    atomic_fetch_or_explicit(&admission,CLOSED,memory_order_acq_rel);
++    int expected=0;
++    if(atomic_compare_exchange_strong_explicit(&publication,&expected,1,memory_order_acq_rel,memory_order_acquire)) {
++        record=(struct mp_ohcodec_terminal_record){.platform_error=error,.stage=stage,.owner_tag=owner_tag};
++        atomic_store_explicit(&publication,2,memory_order_release);
++        /* 发布不等待任何播放/创建锁；此锁仅由睡眠中的通知线程短持有。 */
++        pthread_mutex_lock(&notification_lock);
++        pthread_cond_signal(&notification_cond);
++        pthread_mutex_unlock(&notification_lock);
++    }
++    /* 未再触碰平台、释放父级或调用宿主。外部接管器拥有退出权限。 */
++    for(;;) pause_poll();
++}
+diff --git a/video/out/hwdec/ohcodec_terminal.h b/video/out/hwdec/ohcodec_terminal.h
+new file mode 100644
+--- /dev/null
++++ b/video/out/hwdec/ohcodec_terminal.h
+@@ -0,0 +1,23 @@
++/* 独立 normal 产品原型；宿主必须先注册进程寿命接管器。 */
++#ifndef MP_OHCODEC_TERMINAL_H
++#define MP_OHCODEC_TERMINAL_H
++#include <stdbool.h>
++#include <stdint.h>
++enum mp_ohcodec_terminal_stage { MP_OHCODEC_TERMINAL_DRAIN=1, MP_OHCODEC_TERMINAL_RETAINED=2, MP_OHCODEC_TERMINAL_LATE=3 };
++struct mp_ohcodec_terminal_record {
++    int platform_error;
++    int stage;
++    uintptr_t owner_tag; /* 仅数值身份，不允许接收者解引用。 */
++};
++typedef void (*mp_ohcodec_terminal_handler)(const struct mp_ohcodec_terminal_record *,void *);
++/* 一次注册；成功后不得卸载代码/释放 opaque，直至进程结束。无注销API。 */
++int mp_ohcodec_terminal_register(mp_ohcodec_terminal_handler handler,void *opaque);
++bool mp_ohcodec_terminal_enable(void);
++bool mp_ohcodec_terminal_can_start(void);
++/* permit线性化发放；终局不等待旧permit；完成时false表示不得发布会话。 */
++bool mp_ohcodec_terminal_begin_creation(void);
++bool mp_ohcodec_terminal_end_creation(void);
++bool mp_ohcodec_terminal_snapshot(struct mp_ohcodec_terminal_record *out);
++/* 受保护平台资源必须先通过 can_start；此终局只等待宿主有限退出。 */
++void mp_ohcodec_terminal_enter(int error,int stage,uintptr_t owner_tag);
++#endif
+diff --git a/video/out/hwdec/ohcodec_terminal_api.c b/video/out/hwdec/ohcodec_terminal_api.c
+new file mode 100644
+--- /dev/null
++++ b/video/out/hwdec/ohcodec_terminal_api.c
+@@ -0,0 +1,49 @@
++/* Public extension wrapper; no ownership of mpv/client/VO/log objects. */
++#include <mpv/ohcodec_terminal.h>
++#include "ohcodec_terminal.h"
++#include <stdatomic.h>
++#include <errno.h>
++#include <string.h>
++static atomic_int public_registration;
++static mpv_ohcodec_terminal_handler handler;
++static void *opaque;
++static mpv_ohcodec_terminal_record published;
++static void convert(mpv_ohcodec_terminal_record *out,const struct mp_ohcodec_terminal_record *in)
++{
++    *out=(mpv_ohcodec_terminal_record){.size=sizeof(*out),.abi_version=MPV_OHCODEC_TERMINAL_ABI_VERSION,
++        .platform_error=in->platform_error,.stage=in->stage,.owner_tag=in->owner_tag};
++}
++static void receive(const struct mp_ohcodec_terminal_record *in,void *unused)
++{
++    (void)unused;
++    convert(&published,in);
++    handler(&published,opaque);
++}
++uint32_t mpv_ohcodec_terminal_api_version(void) {return MPV_OHCODEC_TERMINAL_ABI_VERSION;}
++int mpv_ohcodec_terminal_register(const mpv_ohcodec_terminal_config *c)
++{
++    if(!c || c->size<sizeof(*c) || c->abi_version!=MPV_OHCODEC_TERMINAL_ABI_VERSION || !c->handler)
++        return MPV_ERROR_INVALID_PARAMETER;
++    for(unsigned i=0;i<4;i++)if(c->reserved[i])return MPV_ERROR_INVALID_PARAMETER;
++    int expected=0;
++    if(!atomic_compare_exchange_strong_explicit(&public_registration,&expected,1,memory_order_acq_rel,memory_order_acquire))
++        return MPV_ERROR_INVALID_PARAMETER;
++    handler=c->handler;opaque=c->opaque;
++    int rc=mp_ohcodec_terminal_register(receive,NULL);
++    if(rc){handler=NULL;opaque=NULL;atomic_store_explicit(&public_registration,0,memory_order_release);return MPV_ERROR_GENERIC;}
++    atomic_store_explicit(&public_registration,2,memory_order_release);
++    return 0;
++}
++int mpv_ohcodec_terminal_enable(void)
++{
++    if(atomic_load_explicit(&public_registration,memory_order_acquire)!=2)return MPV_ERROR_UNINITIALIZED;
++    return mp_ohcodec_terminal_enable()?0:MPV_ERROR_GENERIC;
++}
++int mpv_ohcodec_terminal_snapshot(mpv_ohcodec_terminal_record *out)
++{
++    if(!out || out->size<sizeof(*out) || out->abi_version!=MPV_OHCODEC_TERMINAL_ABI_VERSION)return MPV_ERROR_INVALID_PARAMETER;
++    for(unsigned i=0;i<4;i++)if(out->reserved[i])return MPV_ERROR_INVALID_PARAMETER;
++    struct mp_ohcodec_terminal_record in;
++    if(!mp_ohcodec_terminal_snapshot(&in))return 0;
++    convert(out,&in);return 1;
++}
+diff --git a/filters/f_enhancement_pair.c b/filters/f_enhancement_pair.c
+--- a/filters/f_enhancement_pair.c
++++ b/filters/f_enhancement_pair.c
+@@ -17,6 +17,7 @@
+ 
+ #include <libavutil/buffer.h>
+ 
++#include "config.h"
+ #include "common/common.h"
+ #include "common/msg.h"
+ #include "demux/stheader.h"
+@@ -225,6 +226,14 @@
+     mp_filter_add_pin(f, MP_PIN_OUT, "out");
+ 
+     struct priv *p = f->priv;
++#if HAVE_OHOS
++    // OHCodec zero-copy owns one consumer Surface per hwdec registry owner.
++    // Preserve BL hardware decode and use software EL until the producer
++    // proves separate OHCodec NativeImages for independent streams.
++    struct mp_stream_info *el_info = talloc_zero(f, struct mp_stream_info);
++    el_info->force_swdec = true;
++    f->stream_info = el_info;
++#endif
+     p->el_dec = mp_decoder_wrapper_create(f, el_sh);
+     if (p->el_dec)
+         mp_decoder_wrapper_set_extra_hw_frames(p->el_dec, QUEUE_MAX);
+diff --git a/filters/f_decoder_wrapper.c b/filters/f_decoder_wrapper.c
+--- a/filters/f_decoder_wrapper.c
++++ b/filters/f_decoder_wrapper.c
+@@ -1426,6 +1426,7 @@
+             p->stream_info = (struct mp_stream_info){
+                 .dr_vo = sinfo->dr_vo,
+                 .hwdec_devs = sinfo->hwdec_devs,
++                .force_swdec = sinfo->force_swdec,
+             };
+         }
+ 
+diff --git a/video/out/hwdec/ohcodec_drain_pair.h b/video/out/hwdec/ohcodec_drain_pair.h
+new file mode 100644
+--- /dev/null
++++ b/video/out/hwdec/ohcodec_drain_pair.h
+@@ -0,0 +1,36 @@
++/* OHCodec BL/EL candidate drain ordering; no platform SDK dependency. */
++#pragma once
++#include <stdbool.h>
++#include <stddef.h>
++
++// Results are the matching VO_OHCODEC_DRAIN_* enum contract (0 to 3).
++typedef int (*mp_ohcodec_drain_fn)(void *slot, int reason, int *error);
++static inline int mp_ohcodec_drain_pair(void *bl, void *el,
++                                       mp_ohcodec_drain_fn drain,
++                                       int reason, int *error)
++{
++    int result = 0;
++    *error = 0;
++    void *slots[] = {bl, el};
++    for (size_t i = 0; i < 2; i++) {
++        if (!slots[i])
++            continue;
++        int current_error = 0;
++        int current = drain(slots[i], reason, &current_error);
++        // On unknown completion the caller enters a terminal barrier.
++        // Never touch the second slot after the first UNSAFE result.
++        if (current < 0 || current > 3) {
++            *error = current_error ? current_error : -1;
++            return 3;
++        }
++        if (current == 3) {
++            *error = current_error;
++            return current;
++        }
++        if (current > result) {
++            result = current;
++            *error = current_error;
++        }
++    }
++    return result;
++}

@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "status": "candidate-only-awaiting-producer",
+  "formalArtifactAllowed": false,
+  "baselinePlayerCommit": "10506921b5712e873eb1adb7f91b366be363afff",
+  "previousOHOSMpvCommit": "6edeee00a07b9b76f197aa71eee3d029fb090de4",
+  "sources": {
+    "ffmpeg": {
+      "repository": "https://github.com/FFmpeg/FFmpeg.git",
+      "tag": "n9.1",
+      "commit": "74e4393595cf2b5857f0da925c4e0dd74ea306e5",
+      "version": "9.1"
+    },
+    "mpv": {
+      "repository": "https://github.com/mpv-player/mpv.git",
+      "tag": "v0.42.0",
+      "commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3",
+      "felMergeCommit": "99b4c12cccb4d8d3f72b41944cb6c640e2156650"
+    },
+    "libplacebo": {
+      "repository": "https://github.com/haasn/libplacebo.git",
+      "tag": "v7.387.0",
+      "commit": "275f7dea27924cdd34ab2e6c20e448b6bc4fab65",
+      "requiredMesonOptions": [
+        "-Ddovi=enabled",
+        "-Dlibdovi=enabled"
+      ]
+    },
+    "libdovi": {
+      "repository": "https://github.com/quietvoid/dovi_tool.git",
+      "tag": "2.3.1",
+      "version": "3.3.2",
+      "commit": "b25558062e4a56973482ec70133bd7b891320e48",
+      "note": "Phase18 producer provenance lock, dolby_vision/Cargo.toml version 3.3.2; not the distinct libdovi-3.3.2 tag"
+    },
+    "ohosMpvFork": {
+      "repository": "https://github.com/ErBWs/mpv.git",
+      "commit": "6edeee00a07b9b76f197aa71eee3d029fb090de4",
+      "parent": "41f6a645068483470267271e1d09966ca3b9f413"
+    },
+    "ohosLibplaceboPatch": {
+      "repository": "https://github.com/ErBWs/libmpv-ohos-build.git",
+      "commit": "375719bfed00648800fefe1f7cf94284b8650b8e",
+      "path": "patches/libplacebo/support-external-yuv-zero-copy.patch",
+      "gitBlob": "f00344a3ad8fa0bd937493f823b45b4218d8bf29",
+      "note": "候选原始补丁来源；须与实际旧 producer 封存补丁审查对账"
+    },
+    "vulkanHeaders": {
+      "repository": "https://github.com/KhronosGroup/Vulkan-Headers.git",
+      "commit": "74d8a6cb930c68ef617b202c3ff3c59d919e086b"
+    },
+    "legacyOhVulkanHeaders": {
+      "repository": "https://github.com/openharmony/third_party_vulkan-headers.git",
+      "commit": "c412f30581628826de3e6421a319af260239bd17",
+      "path": "include/vulkan/vulkan_ohos.h",
+      "legacyHandleValue": "0x00002000",
+      "canonicalKhronosHandleValue": "0x00008000"
+    }
+  },
+  "ffmpegCandidateLibraries": {
+    "libavcodec": "63",
+    "libavformat": "63",
+    "libavutil": "61",
+    "libavfilter": "12",
+    "libswscale": "10",
+    "libswresample": "7"
+  },
+  "ffmpegRequiredBsf": "dovi_split",
+  "targetAbi": "arm64-v8a",
+  "finalProducerPackageId": "004-normal-core-ffmpeg9-dovi",
+  "candidateProducerId": "ffmpeg9.1-ohcodec-no-smb",
+  "nativeDVWireVersion": "dv1",
+  "initialPorts": {
+    "mpv": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-initial.patch",
+    "libplacebo": "native/patches/dolby-vision-next/libplacebo-v7.387.0-ohos-external-yuv.patch",
+    "status": "lifecycle-context-port-awaiting-target-build",
+    "mpvLifecycle": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-lifecycle.patch",
+    "elDecodePolicy": "OHOS-software-EL-until-separate-NativeImage-producers-verified",
+    "mpvVulkanCompat": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-vulkan-headers.patch",
+    "mpvHostRecovery": "native/patches/dolby-vision-next/mpv-v0.42.0-preserve-host-recovery.patch",
+    "hostRecoveryPortBasis": "phase30 historical 0001–0015 + candidate 0016 pause guard + legacy mpv/0001 and render capability mpv/0002; 3 context adaptations; common/host_recovery sources copied unchanged; public ABI header installed",
+    "mpvDVObservation": "native/patches/dolby-vision-next/mpv-v0.42.0-dv-observation.patch",
+    "libplaceboDVObservation": "native/patches/dolby-vision-next/libplacebo-v7.387.0-dv-observation.patch",
+    "mpvOHCodecRetry": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-cooperative-retry.patch",
+    "mpvOHCodecP7Scope": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-p7-scope.patch",
+    "mpvOHCodecEofPerf": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-eof-perf.patch",
+    "libplaceboPerfSegments": "native/patches/dolby-vision-next/libplacebo-v7.387.0-perf-segments.patch",
+    "mpvPerfSegments": "native/patches/dolby-vision-next/mpv-v0.42.0-perf-segments.patch",
+    "mpvMELUnusedELUpload": "native/patches/dolby-vision-next/mpv-v0.42.0-mel-unused-el-upload.patch",
+    "mpvFELUploadObservation": "native/patches/dolby-vision-next/mpv-v0.42.0-fel-upload-observation.patch",
+    "mpvFELTextureReuse": "native/patches/dolby-vision-next/mpv-v0.42.0-fel-texture-reuse.patch",
+    "mpvHardwareOutputObservation": "native/patches/dolby-vision-next/mpv-v0.42.0-hardware-output-observation.patch"
+  }
+}

@@ -1,0 +1,469 @@
+diff --git a/filters/f_decoder_wrapper.c b/filters/f_decoder_wrapper.c
+--- a/filters/f_decoder_wrapper.c
++++ b/filters/f_decoder_wrapper.c
+@@ -49,6 +49,7 @@
+ 
+ #include "f_async_queue.h"
+ #include "f_decoder_wrapper.h"
++#include "ohcodec_lavc_retry_policy.h"
+ #include "f_demux_in.h"
+ #include "f_lavfi.h"
+ #include "filter_internal.h"
+@@ -1476,10 +1477,20 @@
+     return NULL;
+ }
+ 
+-void lavc_process(struct mp_filter *f, struct lavc_state *state,
+-                  int (*send)(struct mp_filter *f, struct demux_packet *pkt),
+-                  int (*receive)(struct mp_filter *f, struct mp_frame *res))
++static void schedule_lavc_retry(struct mp_filter *f,
++                                const struct lavc_retry_ops *retry)
+ {
++    if (!retry->schedule(f)) {
++        MP_ERR(f, "OHCodec retry scheduler unavailable\n");
++        mp_filter_internal_mark_failed(f);
++    }
++}
++
++void lavc_process_retry(struct mp_filter *f, struct lavc_state *state,
++                        int (*send)(struct mp_filter *f, struct demux_packet *pkt),
++                        int (*receive)(struct mp_filter *f, struct mp_frame *res),
++                        const struct lavc_retry_ops *retry)
++{
+     if (!mp_pin_in_needs_data(f->ppins[1]))
+         return;
+ 
+@@ -1487,13 +1498,31 @@
+     int ret_recv = receive(f, &frame);
+     if (frame.type) {
+         state->eof_returned = false;
++        state->send_retry_count = 0;
+         mp_pin_in_write(f->ppins[1], frame);
+     } else if (ret_recv == AVERROR_EOF) {
+         if (!state->eof_returned)
+             mp_pin_in_write(f->ppins[1], MP_EOF_FRAME);
+         state->eof_returned = true;
+         state->packets_sent = false;
++        state->drain_accepted = false;
++        state->send_retry_count = 0;
+     } else if (ret_recv == AVERROR(EAGAIN)) {
++        if (retry) {
++            enum mp_lavc_retry_action action = mp_lavc_retry_action(
++                state->drain_accepted, retry->hardware_pending(f));
++            if (action == MP_LAVC_RETRY_FAILED) {
++                MP_ERR(f, "OHCodec retry status unavailable\n");
++                mp_filter_internal_mark_failed(f);
++                return;
++            }
++            if (action == MP_LAVC_DELAY_RETRY) {
++                // A pending hardware receive isn't a request for a new
++                // packet. After accepted NULL there must be no second NULL.
++                schedule_lavc_retry(f, retry);
++                return;
++            }
++        }
+         // Need to feed a packet.
+         frame = mp_pin_out_read(f->ppins[0]);
+         struct demux_packet *pkt = NULL;
+@@ -1515,11 +1544,24 @@
+         int ret_send = send(f, pkt);
+         if (ret_send == AVERROR(EAGAIN)) {
+             // Should never happen, but can happen with broken decoders.
+-            MP_WARN(f, "could not consume packet\n");
+             mp_pin_out_unread(f->ppins[0], frame);
+-            mp_filter_wakeup(f);
++            if (retry) {
++                if (++state->send_retry_count >= MP_LAVC_SEND_RETRY_LIMIT) {
++                    MP_ERR(f, "OHCodec send retry limit exceeded\n");
++                    mp_filter_internal_mark_failed(f);
++                    return;
++                }
++                schedule_lavc_retry(f, retry);
++            } else {
++                MP_WARN(f, "could not consume packet\n");
++                mp_filter_wakeup(f);
++            }
+             return;
+         }
++        if (retry && ret_send >= 0)
++            state->send_retry_count = 0;
++        if (retry && frame.type == MP_FRAME_EOF && ret_send >= 0)
++            state->drain_accepted = true;
+         state->packets_sent = true;
+         demux_packet_pool_push(f->packet_pool, pkt);
+         mp_filter_internal_mark_progress(f);
+@@ -1528,3 +1570,10 @@
+         mp_filter_internal_mark_progress(f);
+     }
+ }
++
++void lavc_process(struct mp_filter *f, struct lavc_state *state,
++                  int (*send)(struct mp_filter *f, struct demux_packet *pkt),
++                  int (*receive)(struct mp_filter *f, struct mp_frame *res))
++{
++    lavc_process_retry(f, state, send, receive, NULL);
++}
+diff --git a/filters/f_decoder_wrapper.h b/filters/f_decoder_wrapper.h
+--- a/filters/f_decoder_wrapper.h
++++ b/filters/f_decoder_wrapper.h
+@@ -119,11 +119,22 @@
+ struct lavc_state {
+     bool eof_returned;
+     bool packets_sent;
++    bool drain_accepted; // only opt-in decoders; never resend accepted NULL
++    unsigned send_retry_count;
+ };
+ void lavc_process(struct mp_filter *f, struct lavc_state *state,
+                   int (*send)(struct mp_filter *f, struct demux_packet *pkt),
+                   int (*receive)(struct mp_filter *f, struct mp_frame *res));
+ 
++struct lavc_retry_ops {
++    int (*hardware_pending)(struct mp_filter *f);
++    bool (*schedule)(struct mp_filter *f);
++};
++void lavc_process_retry(struct mp_filter *f, struct lavc_state *state,
++                       int (*send)(struct mp_filter *, struct demux_packet *),
++                       int (*receive)(struct mp_filter *, struct mp_frame *),
++                       const struct lavc_retry_ops *retry);
++
+ // ad_spdif.c
+ struct mp_decoder_list *select_spdif_codec(const char *codec, const char *pref);
+ 
+diff --git a/filters/ohcodec_lavc_retry_policy.h b/filters/ohcodec_lavc_retry_policy.h
+new file mode 100644
+--- /dev/null
++++ b/filters/ohcodec_lavc_retry_policy.h
+@@ -0,0 +1,22 @@
++/* The OHCodec opt-in EAGAIN policy is shared with independent host tests. */
++#pragma once
++#include <stdbool.h>
++
++// About 5 seconds of consecutive scheduled retries, not paused wall time.
++#define MP_LAVC_SEND_RETRY_LIMIT 1000u
++
++enum mp_lavc_retry_action {
++    MP_LAVC_FEED_PACKET,
++    MP_LAVC_DELAY_RETRY,
++    MP_LAVC_RETRY_FAILED
++};
++
++static inline enum mp_lavc_retry_action mp_lavc_retry_action(
++    bool eof_accepted, int pending_hardware)
++{
++    if (pending_hardware < 0)
++        return MP_LAVC_RETRY_FAILED;
++    if (eof_accepted || pending_hardware > 0)
++        return MP_LAVC_DELAY_RETRY;
++    return MP_LAVC_FEED_PACKET;
++}
+diff --git a/filters/ohcodec_retry_timer.h b/filters/ohcodec_retry_timer.h
+new file mode 100644
+--- /dev/null
++++ b/filters/ohcodec_retry_timer.h
+@@ -0,0 +1,144 @@
++/* OHOS-only one-shot filter retry. The worker never enters a decoder or pins. */
++#pragma once
++#include <pthread.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <errno.h>
++#include <time.h>
++
++#define MP_OHCODEC_RETRY_NS 5000000L
++
++struct mp_ohcodec_retry {
++    pthread_mutex_t mutex;
++    pthread_cond_t cond;
++    pthread_t worker;
++    void (*wakeup)(void *);
++    void *opaque;
++    struct timespec deadline;
++    uint64_t epoch;
++    bool initialized, armed, stopping, failed;
++};
++
++static inline void *mp_ohcodec_retry_worker(void *opaque)
++{
++    struct mp_ohcodec_retry *r = opaque;
++    pthread_mutex_lock(&r->mutex);
++    while (!r->stopping) {
++        if (!r->armed) {
++            if (pthread_cond_wait(&r->cond, &r->mutex)) {
++                r->failed = true;
++                r->wakeup(r->opaque);
++                break;
++            }
++            continue;
++        }
++        uint64_t epoch = r->epoch;
++        struct timespec due = r->deadline;
++        int rc = pthread_cond_timedwait(&r->cond, &r->mutex, &due);
++        if (r->stopping || !r->armed || epoch != r->epoch)
++            continue;
++        if (rc == ETIMEDOUT) {
++            r->armed = false;
++            // Keep the lock until wakeup returns: cancel/destroy cannot
++            // return while a wake for the prior epoch is still being sent.
++            r->wakeup(r->opaque);
++        } else if (rc) {
++            r->armed = false;
++            r->failed = true;
++            r->wakeup(r->opaque);
++            break;
++        }
++        // Spurious/normal signals retain the original deadline.
++    }
++    pthread_mutex_unlock(&r->mutex);
++    return NULL;
++}
++
++static inline bool mp_ohcodec_retry_init(struct mp_ohcodec_retry *r,
++                                         void (*wakeup)(void *), void *opaque)
++{
++    if (!wakeup || pthread_mutex_init(&r->mutex, NULL))
++        return false;
++    pthread_condattr_t attr;
++    if (pthread_condattr_init(&attr)) {
++        pthread_mutex_destroy(&r->mutex);
++        return false;
++    }
++    int rc = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
++    if (!rc)
++        rc = pthread_cond_init(&r->cond, &attr);
++    pthread_condattr_destroy(&attr);
++    if (rc) {
++        pthread_mutex_destroy(&r->mutex);
++        return false;
++    }
++    r->wakeup = wakeup;
++    r->opaque = opaque;
++    if (pthread_create(&r->worker, NULL, mp_ohcodec_retry_worker, r)) {
++        pthread_cond_destroy(&r->cond);
++        pthread_mutex_destroy(&r->mutex);
++        return false;
++    }
++    r->initialized = true;
++    return true;
++}
++
++static inline bool mp_ohcodec_retry_schedule(struct mp_ohcodec_retry *r)
++{
++    if (!r->initialized)
++        return false;
++    pthread_mutex_lock(&r->mutex);
++    bool ok = !r->stopping && !r->failed;
++    if (ok && !r->armed) {
++        ok = !clock_gettime(CLOCK_MONOTONIC, &r->deadline);
++        if (ok) {
++            r->deadline.tv_nsec += MP_OHCODEC_RETRY_NS;
++            if (r->deadline.tv_nsec >= 1000000000L) {
++                r->deadline.tv_sec++;
++                r->deadline.tv_nsec -= 1000000000L;
++            }
++            r->epoch++;
++            r->armed = true;
++            pthread_cond_signal(&r->cond);
++        }
++    }
++    pthread_mutex_unlock(&r->mutex);
++    return ok;
++}
++
++// 1=ready, 0=only wait for timer/other graph work, -1=timer failed.
++static inline int mp_ohcodec_retry_ready(struct mp_ohcodec_retry *r)
++{
++    if (!r->initialized)
++        return -1;
++    pthread_mutex_lock(&r->mutex);
++    int ready = r->failed || r->stopping ? -1 : !r->armed;
++    pthread_mutex_unlock(&r->mutex);
++    return ready;
++}
++
++static inline void mp_ohcodec_retry_cancel(struct mp_ohcodec_retry *r)
++{
++    if (!r->initialized)
++        return;
++    pthread_mutex_lock(&r->mutex);
++    r->epoch++;
++    r->armed = false;
++    pthread_cond_signal(&r->cond);
++    pthread_mutex_unlock(&r->mutex);
++}
++
++static inline void mp_ohcodec_retry_destroy(struct mp_ohcodec_retry *r)
++{
++    if (!r->initialized)
++        return;
++    pthread_mutex_lock(&r->mutex);
++    r->stopping = true;
++    r->armed = false;
++    pthread_cond_signal(&r->cond);
++    pthread_mutex_unlock(&r->mutex);
++    pthread_join(r->worker, NULL);
++    pthread_cond_destroy(&r->cond);
++    pthread_mutex_destroy(&r->mutex);
++    *r = (struct mp_ohcodec_retry){0};
++}
+diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
+--- a/video/decode/vd_lavc.c
++++ b/video/decode/vd_lavc.c
+@@ -30,6 +30,9 @@
+ #include <libavutil/pixdesc.h>
+ 
+ #include "config.h"
++#if HAVE_OHOS
++#include "filters/ohcodec_retry_timer.h"
++#endif
+ #include "mpv_talloc.h"
+ #include "common/global.h"
+ #include "common/msg.h"
+@@ -225,6 +228,10 @@
+      * producer; safe Close remains allowed. */
+     bool lifecycle_failed;
+     struct lavc_state state;
++#if HAVE_OHOS
++    struct mp_ohcodec_retry retry_timer;
++    bool async_ohcodec;
++#endif
+     const char *decoder;
+     bool hwdec_failed;
+     bool hwdec_notified;
+@@ -745,6 +752,15 @@
+     ctx->wait_for_keyframe = ctx->use_hwdec ? HWDEC_WAIT_KEYFRAME_COUNT : 0;
+ }
+ 
++#if HAVE_OHOS
++static void wake_ohcodec_retry(void *opaque)
++{
++    // The filter destructor explicitly joins the worker before the graph
++    // removes async-pending notifications or frees this pointer.
++    mp_filter_wakeup(opaque);
++}
++#endif
++
+ static void init_avctx(struct mp_filter *vd)
+ {
+     vd_ffmpeg_ctx *ctx = vd->priv;
+@@ -903,6 +919,35 @@
+     avctx->max_pixels = 2048 * 2048;
+ #endif
+ 
++#if HAVE_OHOS
++    // An older FFmpeg/other decoder has no private async options. Never
++    // enable asynchronous return semantics without a working scheduler.
++    if (avctx->priv_data && av_opt_find(avctx->priv_data,
++                                       "ohcodec_async_receive", NULL, 0, 0)) {
++        // Also override any generic --vd-lavc-o opt-in lacking this handshake.
++        if (av_opt_set_int(avctx->priv_data, "ohcodec_async_receive", 0, 0) < 0)
++            goto error;
++        const AVOption *pending = av_opt_find(avctx->priv_data,
++                                    "ohcodec_retry_pending", NULL, 0, 0);
++        if (ctx->use_hwdec && ctx->hwdec.lavc_device == AV_HWDEVICE_TYPE_OHCODEC) {
++            if (!pending || !(pending->flags & AV_OPT_FLAG_READONLY)) {
++                MP_ERR(vd, "OHCodec async retry status contract missing\n");
++                goto error;
++            }
++            if (!ctx->retry_timer.initialized)
++                mp_ohcodec_retry_init(&ctx->retry_timer, wake_ohcodec_retry, vd);
++            if (!ctx->retry_timer.initialized ||
++                mp_ohcodec_retry_ready(&ctx->retry_timer) < 0 ||
++                av_opt_set_int(avctx->priv_data, "ohcodec_async_receive", 1, 0) < 0) {
++                MP_ERR(vd, "OHCodec asynchronous retry negotiation failed\n");
++                goto error;
++            }
++            ctx->async_ohcodec = true;
++            MP_INFO(vd, "OHCodec asynchronous retry scheduler enabled\n");
++        }
++    }
++#endif
++
+     /* open it */
+     if (avcodec_open2(avctx, lavc_codec, NULL) < 0)
+         goto error;
+@@ -1025,6 +1070,11 @@
+ static void reset_avctx_reason(struct mp_filter *vd, int reason)
+ {
+     vd_ffmpeg_ctx *ctx = vd->priv;
++#if HAVE_OHOS
++    mp_ohcodec_retry_cancel(&ctx->retry_timer);
++    ctx->state.drain_accepted = false;
++    ctx->state.send_retry_count = 0;
++#endif
+ 
+     if (!ohcodec_lifecycle_preflight(vd, reason))
+         return;
+@@ -1070,6 +1120,12 @@
+ static void uninit_avctx(struct mp_filter *vd)
+ {
+     vd_ffmpeg_ctx *ctx = vd->priv;
++#if HAVE_OHOS
++    mp_ohcodec_retry_cancel(&ctx->retry_timer);
++    ctx->async_ohcodec = false;
++    ctx->state.drain_accepted = false;
++    ctx->state.send_retry_count = 0;
++#endif
+ 
+     flush_all_reason(vd, VO_OHCODEC_DRAIN_REASON_CLOSE);
+     if (ctx->lifecycle_unsafe) {
+@@ -1642,10 +1698,48 @@
+     return CONTROL_UNKNOWN;
+ }
+ 
+-static void vd_lavc_process(struct mp_filter *vd)
++#if HAVE_OHOS
++static int ohcodec_hardware_pending(struct mp_filter *vd)
+ {
+     vd_ffmpeg_ctx *ctx = vd->priv;
++    int64_t pending = 0;
++    if (!ctx->async_ohcodec || !ctx->avctx || !ctx->avctx->priv_data ||
++        av_opt_get_int(ctx->avctx->priv_data, "ohcodec_retry_pending", 0, &pending) < 0)
++        return -1;
++    return pending != 0;
++}
+ 
++static bool schedule_ohcodec_retry(struct mp_filter *vd)
++{
++    vd_ffmpeg_ctx *ctx = vd->priv;
++    return mp_ohcodec_retry_schedule(&ctx->retry_timer);
++}
++
++static const struct lavc_retry_ops ohcodec_retry_ops = {
++    .hardware_pending = ohcodec_hardware_pending,
++    .schedule = schedule_ohcodec_retry,
++};
++#endif
++
++static void vd_lavc_process(struct mp_filter *vd)
++{
++    vd_ffmpeg_ctx *ctx = vd->priv;
++#if HAVE_OHOS
++    if (ctx->async_ohcodec) {
++        int ready = mp_ohcodec_retry_ready(&ctx->retry_timer);
++        if (ready < 0) {
++            MP_ERR(vd, "OHCodec retry timer failed\n");
++            mp_filter_internal_mark_failed(vd);
++            return;
++        }
++        // Other pin activity must not turn the deferred retry into a tight
++        // receive/send loop. The worker will wake this exact filter.
++        if (ready)
++            lavc_process_retry(vd, &ctx->state, send_packet, receive_frame,
++                               &ohcodec_retry_ops);
++        return;
++    }
++#endif
+     lavc_process(vd, &ctx->state, send_packet, receive_frame);
+ }
+ 
+@@ -1662,7 +1756,9 @@
+ static void vd_lavc_destroy(struct mp_filter *vd)
+ {
+     vd_ffmpeg_ctx *ctx = vd->priv;
+-
++#if HAVE_OHOS
++    mp_ohcodec_retry_destroy(&ctx->retry_timer);
++#endif
+     uninit_avctx(vd);
+ 
+     mp_mutex_destroy(&ctx->dr_lock);

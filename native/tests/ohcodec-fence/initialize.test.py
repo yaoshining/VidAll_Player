@@ -42,7 +42,7 @@ struct Harness {
  std::shared_ptr<int> player_=std::make_shared<int>(1);
  std::shared_ptr<vidall::runtime::SessionIsolation> isolation_,executor_;
  vidall::render::RenderBackend renderBackend_;
- std::atomic<bool> hardwareDecodingRequested_{false};
+ std::atomic<bool> hardwareDecodingRequested_{false},hwPolicyDisabled_{false};
  /* METHOD */
 };
 int main() {
@@ -54,6 +54,23 @@ int main() {
  { Harness h;options.clear();assert(h.Initialize("/fonts","no","",""));
    assert(options.at("load-console")=="no"&&options.at("sub-font-provider")=="none");
    assert(options.at("sub-fonts-dir")=="/fonts"&&!options.count("sid")); }
+ { Harness h;options.clear();assert(h.Initialize("","no","",""));assert(!options.count("vidall-perf-observation")); }
+ { Harness h;options.clear();assert(h.Initialize("","no","","","standard",false));assert(!options.count("vidall-perf-observation")); }
+ { Harness h;options.clear();assert(h.Initialize("","no","","","standard",true));assert(options.at("vidall-perf-observation")=="yes"); }
+ { Harness h;failOption="vidall-perf-observation";assert(!h.Initialize("","no","","","standard",true));failOption.clear(); }
+ { Harness h;options.clear();assert(h.Initialize("","no","","","standard",false,"same-frame"));assert(!options.count("allow-delayed-peak-detect")); }
+ { Harness h;assert(!h.Initialize("","no","","","standard",false,"invalid")); }
+ { Harness h;assert(!h.Initialize("","no","","","standard",false,"delayed")); }
+ gpu=true;options.clear();
+ { Harness h;assert(h.Initialize("","no","bt.2390","auto","standard",true,"delayed"));
+   assert(options.at("allow-delayed-peak-detect")=="yes"&&options.at("hdr-compute-peak")=="auto");
+   assert(options.at("tone-mapping")=="bt.2390"&&!options.count("framedrop")&&!options.count("video-sync")); }
+ { Harness h;options.clear();assert(h.Initialize("","no","bt.2390","auto","standard",true,"same-frame"));
+   assert(!options.count("allow-delayed-peak-detect")&&options.at("hdr-compute-peak")=="auto"); }
+ { Harness h;failOption="allow-delayed-peak-detect";assert(!h.Initialize("","no","","","standard",false,"delayed"));failOption.clear(); }
+ { Harness h;assert(!h.Initialize("","no","","no","standard",false,"delayed")); }
+ { Harness h;assert(!h.Initialize("","no","","","compatible",false,"delayed")); }
+ gpu=false;
  { Harness h;failOption="load-console";assert(!h.Initialize("","no","",""));failOption.clear(); }
  gpu=true;options.clear();
  { Harness h;assert(h.Initialize("","auto","","","compatible"));
@@ -81,6 +98,6 @@ int main() {
 '''.replace('/* METHOD */',method)
 with tempfile.TemporaryDirectory() as td:
  p=Path(td);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-pthread','-I'+str(root/'native/runtime'),'-I'+str(root/'native/render'),str(p/'test.cpp'),str(root/'native/render/render_backend_policy.cpp'),'-o',str(p/'test')],check=True)
+ subprocess.run([os.environ.get('CXX','clang++'),'-std=c++17','-pthread','-I'+str(root/'native/runtime'),'-I'+str(root/'native/render'),str(p/'test.cpp'),str(root/'native/render/render_backend_policy.cpp'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True,timeout=5)
 print('真实 Initialize 的兼容软件路径、隔离接入、两名额上限和错误分支通过')

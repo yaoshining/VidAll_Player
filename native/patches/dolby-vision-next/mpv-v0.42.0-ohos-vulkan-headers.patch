@@ -1,0 +1,83 @@
+diff --git a/video/out/vulkan/ohos_native_buffer_compat.h b/video/out/vulkan/ohos_native_buffer_compat.h
+new file mode 100644
+--- /dev/null
++++ b/video/out/vulkan/ohos_native_buffer_compat.h
+@@ -0,0 +1,38 @@
++/* Compatibility for the legacy OpenHarmony NativeBuffer acquire/release API.
++ *
++ * ABI declarations: Copyright 2015-2023 The Khronos Group Inc.
++ * SPDX-License-Identifier: Apache-2.0
++ * Source: OpenHarmony third_party_vulkan-headers
++ * c412f30581628826de3e6421a319af260239bd17,
++ * include/vulkan/vulkan_ohos.h and vulkan_core.h.
++ * The upstream Khronos 1.4 headers omit VK_OHOS_native_buffer, but retain
++ * VK_OHOS_external_memory and its native buffer structs. Do not replace
++ * those headers or conflate the two extension names.
++ */
++#pragma once
++
++#include <vulkan/vulkan.h>
++#include <vulkan/vulkan_ohos.h>
++
++#ifndef VK_OHOS_NATIVE_BUFFER_EXTENSION_NAME
++#define VK_OHOS_NATIVE_BUFFER_EXTENSION_NAME "VK_OHOS_native_buffer"
++typedef VkResult (VKAPI_PTR *PFN_vkAcquireImageOHOS)(
++    VkDevice device, VkImage image, int32_t nativeFenceFd,
++    VkSemaphore semaphore, VkFence fence);
++typedef VkResult (VKAPI_PTR *PFN_vkQueueSignalReleaseImageOHOS)(
++    VkQueue queue, uint32_t waitSemaphoreCount, const VkSemaphore* pWaitSemaphores,
++    VkImage image, int32_t* pNativeFenceFd);
++#endif
++
++/* This mapper explicitly uses the vendor native_buffer extension and its
++ * legacy acquire/release entry points. Preserve the vendor external-memory
++ * handle bit (0x2000) used by this path. Khronos's later
++ * VK_EXTERNAL_MEMORY_HANDLE_TYPE_OH_NATIVE_BUFFER_BIT_OHOS is 0x8000,
++ * not an alias. Do not silently select it merely from newer headers.
++ *
++ * A driver must advertise BOTH extensions and expose the vendor functions
++ * before this import path can run. Runtime failures retain existing checked
++ * fallback/terminal behavior; no new driver capability is inferred.
++ */
++#define MP_OHOS_LEGACY_NATIVE_BUFFER_HANDLE_TYPE \
++    ((VkExternalMemoryHandleTypeFlagBits)0x00002000u)
+diff --git a/video/out/vulkan/context.c b/video/out/vulkan/context.c
+--- a/video/out/vulkan/context.c
++++ b/video/out/vulkan/context.c
+@@ -26,7 +26,7 @@
+ #include "context.h"
+ 
+ #if HAVE_OHOS
+-#include <vulkan/vulkan_ohos.h>
++#include "ohos_native_buffer_compat.h"
+ #endif
+ 
+ struct vulkan_opts {
+diff --git a/video/out/hwdec/hwdec_ohcodec_pl.c b/video/out/hwdec/hwdec_ohcodec_pl.c
+--- a/video/out/hwdec/hwdec_ohcodec_pl.c
++++ b/video/out/hwdec/hwdec_ohcodec_pl.c
+@@ -13,8 +13,7 @@
+ #endif
+ 
+ 
+-#include <vulkan/vulkan.h>
+-#include <vulkan/vulkan_ohos.h>
++#include "video/out/vulkan/ohos_native_buffer_compat.h"
+ 
+ #include <libplacebo/vulkan.h>
+ #include <native_buffer/native_buffer.h>
+@@ -24,13 +23,7 @@
+ #include "hwdec_ohcodec.h"
+ #include "video/out/placebo/ra_pl.h"
+ 
+-#if defined(VK_EXTERNAL_MEMORY_HANDLE_TYPE_OH_NATIVE_BUFFER_BIT_OHOS)
+-#define OH_NATIVE_BUFFER_HANDLE_TYPE \
+-    VK_EXTERNAL_MEMORY_HANDLE_TYPE_OH_NATIVE_BUFFER_BIT_OHOS
+-#else
+-#define OH_NATIVE_BUFFER_HANDLE_TYPE \
+-    VK_EXTERNAL_MEMORY_HANDLE_TYPE_OHOS_NATIVE_BUFFER_BIT_OHOS
+-#endif
++#define OH_NATIVE_BUFFER_HANDLE_TYPE MP_OHOS_LEGACY_NATIVE_BUFFER_HANDLE_TYPE
+ 
+ #define MAX_CACHED_IMPORTS 16
+ 

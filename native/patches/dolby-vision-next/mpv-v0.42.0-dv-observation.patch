@@ -1,0 +1,370 @@
+diff --git a/filters/f_enhancement_pair.c b/filters/f_enhancement_pair.c
+--- a/filters/f_enhancement_pair.c
++++ b/filters/f_enhancement_pair.c
+@@ -15,7 +15,8 @@
+  * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include <inttypes.h>
+ #include <libavutil/buffer.h>
+ 
+ #include "config.h"
+ #include "common/common.h"
+@@ -22,6 +23,7 @@
+ #include "demux/stheader.h"
+ #include "f_decoder_wrapper.h"
+ #include "f_enhancement_pair.h"
++#include "f_enhancement_pair_state.h"
+ #include "filter_internal.h"
+ #include "video/mp_image.h"
+ 
+@@ -44,6 +46,10 @@
+     bool bl_eof;
+     bool el_eof;
+     bool el_seen;
++    bool logged_wait, logged_wait_after_pair, logged_wait_full, logged_eof;
++    unsigned peak_bl, peak_el;
++    uint64_t matched, attached, metadata, nlq_requested, stale;
++    uint64_t fallback_eof, fallback_newer, fallback_full;
+ };
+ 
+ static int pts_cmp(double a, double b)
+@@ -115,6 +121,27 @@
+     bl->params.color.hdr.avg_pq_y = el->params.color.hdr.avg_pq_y;
+ }
+ 
++static void pair_summary(struct mp_filter *f, const char *reason)
++{
++    struct priv *p = f->priv;
++    // Aggregate only; no paths, IDs, PTS or per-frame media content.
++    MP_INFO(f, "DV_PAIR reason=%s matched=%"PRIu64" attached=%"PRIu64
++               " metadata=%"PRIu64" nlq_requested=%"PRIu64" stale=%"PRIu64
++               " fallback_eof=%"PRIu64" fallback_newer=%"PRIu64
++               " fallback_full=%"PRIu64" bl=%d el=%d peak_bl=%u peak_el=%u"
++               " bl_eof=%d el_eof=%d el_seen=%d limit=%d\n",
++            reason, p->matched, p->attached, p->metadata, p->nlq_requested, p->stale,
++            p->fallback_eof, p->fallback_newer, p->fallback_full,
++            p->num_bl_pending, p->num_el_pending, p->peak_bl, p->peak_el,
++            p->bl_eof, p->el_eof, p->el_seen, QUEUE_MAX);
++}
++
++static bool pair_has_evidence(struct priv *p)
++{
++    return p->matched || p->stale || p->fallback_eof || p->fallback_newer ||
++           p->fallback_full || p->peak_bl || p->peak_el;
++}
++
+ static void pair_process(struct mp_filter *f)
+ {
+     struct priv *p = f->priv;
+@@ -125,12 +152,18 @@
+     drain_pin(f, p->el_in, &p->el_pending, &p->num_el_pending, &p->el_eof);
+     if (p->num_el_pending > 0)
+         p->el_seen = true;
++    p->peak_bl = MPMAX(p->peak_bl, (unsigned)p->num_bl_pending);
++    p->peak_el = MPMAX(p->peak_el, (unsigned)p->num_el_pending);
+ 
+     while (mp_pin_in_needs_data(out)) {
+         if (p->num_bl_pending == 0) {
+             if (p->bl_eof) {
+                 while (p->num_el_pending)
+                     pop_head(&p->el_pending, &p->num_el_pending);
++                if (!p->logged_eof) {
++                    pair_summary(f, "eof");
++                    p->logged_eof = true;
++                }
+                 mp_pin_in_write(out, MP_EOF_FRAME);
+             }
+             return;
+@@ -140,35 +173,59 @@
+         int cmp = p->num_el_pending > 0
+                 ? pts_cmp(p->el_pending[0]->pts, bl->pts) : 0;
+ 
++        enum mp_dv_pair_action action = mp_dv_pair_decide(
++            p->num_el_pending > 0, cmp, p->el_eof, p->el_seen,
++            p->num_bl_pending, QUEUE_MAX);
++
+         // EL older than BL: its BL partner already left or never arrived.
+-        if (p->num_el_pending > 0 && cmp < 0) {
++        if (action == MP_DV_PAIR_STALE) {
+             MP_VERBOSE(f, "dropping stale EL %.6f (oldest BL %.6f)\n",
+                        p->el_pending[0]->pts, bl->pts);
+             pop_head(&p->el_pending, &p->num_el_pending);
++            if (mp_dv_observation_checkpoint(++p->stale))
++                pair_summary(f, "stale");
+             continue;
+         }
+ 
+-        if (p->num_el_pending > 0 && cmp == 0) {
++        if (action == MP_DV_PAIR_MATCH) {
+             struct mp_image *el = take_head(&p->el_pending, &p->num_el_pending);
+             take_head(&p->bl_pending, &p->num_bl_pending);
+             inherit_dovi_from_el(bl, el);
++            if (bl->dovi)
++                p->metadata++;
+             if (bl->params.no_enhancement_layer) {
+                 talloc_free(el);
+             } else {
+                 bl->enhancement_layer = el;
++                p->attached++;
++                if (bl->params.repr.dovi && bl->params.repr.dovi->nlq_active)
++                    p->nlq_requested++;
+             }
++            if (mp_dv_observation_checkpoint(++p->matched))
++                pair_summary(f, "matched");
+             mp_pin_in_write(out, MAKE_FRAME(MP_FRAME_VIDEO, bl));
+             continue;
+         }
+ 
+         // No EL match for the oldest BL. Hold BL unless we have affirmative
+         // evidence no EL is coming.
+-        bool give_up = p->el_eof ||
+-                       (p->num_el_pending > 0 && cmp > 0) ||
+-                       (p->num_bl_pending >= QUEUE_MAX && p->el_seen);
+-        if (!give_up)
++        if (action == MP_DV_PAIR_WAIT || action == MP_DV_PAIR_WAIT_FULL) {
++            bool *logged = action == MP_DV_PAIR_WAIT_FULL ? &p->logged_wait_full :
++                           p->matched ? &p->logged_wait_after_pair : &p->logged_wait;
++            if (!*logged) {
++                pair_summary(f, action == MP_DV_PAIR_WAIT_FULL ? "wait_full" :
++                                p->matched ? "wait_after_pair" : "wait");
++                *logged = true;
++            }
+             return;
++        }
+ 
++        uint64_t *fallback = action == MP_DV_PAIR_EL_EOF ? &p->fallback_eof :
++                             action == MP_DV_PAIR_EL_NEWER ? &p->fallback_newer :
++                             &p->fallback_full;
++        if (mp_dv_observation_checkpoint(++*fallback))
++            pair_summary(f, "fallback");
++
+         MP_VERBOSE(f, "emitting BL %.6f alone (%s; bl_pending=%d el_pending=%d"
+                    " el head %.6f)\n", bl->pts,
+                    p->el_eof ? "el_eof" :
+@@ -185,10 +242,16 @@
+ static void pair_reset(struct mp_filter *f)
+ {
+     struct priv *p = f->priv;
++    if (pair_has_evidence(p))
++        pair_summary(f, "reset");
+     while (p->num_bl_pending)
+         pop_head(&p->bl_pending, &p->num_bl_pending);
+     while (p->num_el_pending)
+         pop_head(&p->el_pending, &p->num_el_pending);
++    p->matched = p->attached = p->metadata = p->nlq_requested = p->stale = 0;
++    p->fallback_eof = p->fallback_newer = p->fallback_full = 0;
++    p->peak_bl = p->peak_el = 0;
++    p->logged_wait = p->logged_wait_after_pair = p->logged_wait_full = p->logged_eof = false;
+     p->bl_eof = false;
+     p->el_eof = false;
+     p->el_seen = false;
+@@ -197,6 +260,8 @@
+ static void pair_destroy(struct mp_filter *f)
+ {
+     struct priv *p = f->priv;
++    if (pair_has_evidence(p) && !p->logged_eof)
++        pair_summary(f, "destroy");
+     while (p->num_bl_pending)
+         pop_head(&p->bl_pending, &p->num_bl_pending);
+     while (p->num_el_pending)
+diff --git a/filters/f_enhancement_pair_state.h b/filters/f_enhancement_pair_state.h
+new file mode 100644
+--- /dev/null
++++ b/filters/f_enhancement_pair_state.h
+@@ -0,0 +1,32 @@
++/* Internal, side-effect free decision shared by the live filter and host test. */
++#pragma once
++#include <stdbool.h>
++#include <stdint.h>
++
++enum mp_dv_pair_action {
++    MP_DV_PAIR_WAIT, MP_DV_PAIR_WAIT_FULL, MP_DV_PAIR_STALE,
++    MP_DV_PAIR_MATCH, MP_DV_PAIR_EL_EOF, MP_DV_PAIR_EL_NEWER,
++    MP_DV_PAIR_QUEUE_FULL
++};
++
++static inline enum mp_dv_pair_action mp_dv_pair_decide(
++    bool have_el, int cmp, bool el_eof, bool el_seen, int bl_pending, int limit)
++{
++    if (have_el && cmp < 0)
++        return MP_DV_PAIR_STALE;
++    if (have_el && cmp == 0)
++        return MP_DV_PAIR_MATCH;
++    if (el_eof)
++        return MP_DV_PAIR_EL_EOF;
++    if (have_el && cmp > 0)
++        return MP_DV_PAIR_EL_NEWER;
++    if (bl_pending >= limit)
++        return el_seen ? MP_DV_PAIR_QUEUE_FULL : MP_DV_PAIR_WAIT_FULL;
++    return MP_DV_PAIR_WAIT;
++}
++
++/* Powers of two: at most 64 summaries per playback epoch, even on long inputs. */
++static inline bool mp_dv_observation_checkpoint(uint64_t n)
++{
++    return n && !(n & (n - 1));
++}
+diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
+--- a/video/out/vo_gpu_next.c
++++ b/video/out/vo_gpu_next.c
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include <sys/stat.h>
++#include <inttypes.h>
+ #include <time.h>
+ 
+ #include <libplacebo/colorspace.h>
+@@ -41,6 +42,8 @@
+ #include "sub/draw_bmp.h"
+ #include "video/fmt-conversion.h"
+ #include "video/mp_image.h"
++#include "filters/f_enhancement_pair_state.h"
++#include "dv_draw_observation.h"
+ #include "video/out/placebo/ra_pl.h"
+ #include "placebo/utils.h"
+ #include "gpu/context.h"
+@@ -128,6 +131,7 @@
+ 
+ struct priv {
+     struct mp_log *log;
++    struct mp_dv_draw_observation dv_observation;
+     struct mpv_global *global;
+     struct stats_ctx *stats;
+     struct ra_ctx *ra_ctx;
+@@ -1183,6 +1187,13 @@
+ {
+     struct vo *vo = priv;
+     struct priv *p = vo->priv;
++    // libplacebo emits this callback only for successfully dispatched shaders.
++    // Cached/mixed frames are not individually attributable; count observed
++    // markers, never infer a negative result from an absent callback.
++    if (info->stage == PL_RENDER_STAGE_FRAME && info->pass && info->pass->shader) {
++        for (int i = 0; i < info->pass->shader->num_steps; i++)
++            mp_dv_dispatch_step(&p->dv_observation, info->pass->shader->steps[i]);
++    }
+     if (info->index >= VO_PASS_PERF_MAX)
+         return; // silently ignore clipped passes, whatever
+ 
+@@ -1383,6 +1394,7 @@
+ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
+ {
+     struct priv *p = vo->priv;
++    mp_dv_draw_begin(&p->dv_observation);
+     pl_options pars = p->pars;
+     pl_gpu gpu = p->gpu;
+     update_options(vo);
+@@ -1831,18 +1843,41 @@
+         pl_tex_clear(gpu, swframe.fbo, (float[4]){ 0.5, 0.0, 1.0, 1.0 });
+ 
+     pl_gpu_flush(gpu);
++    mp_dv_draw_complete(&p->dv_observation, valid);
+     p->frame_pending = true;
+     return VO_TRUE;
+ }
+ 
++static void dv_render_summary(struct vo *vo, const char *reason)
++{
++    struct priv *p = vo->priv;
++    // The configured render target is not proof of physical display
++    // output. Counts are submits with observed successful dispatch,
++    // not frame IDs, proof of every frame, or presentation feedback.
++    const char *transfer = p->target_params.color.transfer == PL_COLOR_TRC_PQ ? "PQ" :
++                           p->target_params.color.transfer == PL_COLOR_TRC_HLG ? "HLG" : "other";
++    MP_INFO(vo, "DV_RENDER reason=%s renderer=gpu-next reshape_dispatch_submits=%"PRIu64
++                " fel_dispatch_submits=%"PRIu64" target_transfer=%s\n",
++            reason, p->dv_observation.reshape_submits,
++            p->dv_observation.fel_submits, transfer);
++}
++
+ static void flip_page(struct vo *vo)
+ {
+     struct priv *p = vo->priv;
+     struct ra_swapchain *sw = p->ra_ctx->swapchain;
+ 
+     if (p->frame_pending) {
+-        if (!pl_swapchain_submit_frame(p->sw))
++        bool submitted = pl_swapchain_submit_frame(p->sw);
++        if (!submitted)
+             MP_ERR(vo, "Failed presenting frame!\n");
++        unsigned flags = mp_dv_draw_submit(&p->dv_observation, submitted);
++        if (((flags & MP_DV_RESHAPE) &&
++             mp_dv_observation_checkpoint(p->dv_observation.reshape_submits)) ||
++            ((flags & MP_DV_FEL) &&
++             mp_dv_observation_checkpoint(p->dv_observation.fel_submits))) {
++            dv_render_summary(vo, "checkpoint");
++        }
+         p->frame_pending = false;
+     }
+ 
+@@ -2335,6 +2370,10 @@
+ #endif
+ 
+     case VOCTRL_RESET:
++        // Discard pending evidence at reset; subsequent draws start a fresh epoch.
++        if (p->dv_observation.reshape_submits || p->dv_observation.fel_submits)
++            dv_render_summary(vo, "reset");
++        p->dv_observation = (struct mp_dv_draw_observation){0};
+         // Defer until the first new frame (unique ID) actually arrives
+         p->want_seek_reset = true;
+         return VO_TRUE;
+@@ -2584,6 +2623,8 @@
+ static void uninit(struct vo *vo)
+ {
+     struct priv *p = vo->priv;
++    if (p->dv_observation.reshape_submits || p->dv_observation.fel_submits)
++        dv_render_summary(vo, "destroy");
+ 
+ #if HAVE_OHOS
+     int platform_error = 0;
+diff --git a/video/out/dv_draw_observation.h b/video/out/dv_draw_observation.h
+new file mode 100644
+--- /dev/null
++++ b/video/out/dv_draw_observation.h
+@@ -0,0 +1,45 @@
++/* Internal aggregate evidence for completed shader dispatches. No per-frame claims. */
++#pragma once
++#include <stdbool.h>
++#include <stdint.h>
++#include <string.h>
++
++#define MP_DV_RESHAPE_STEP "vidall-dovi-reshape"
++#define MP_DV_FEL_STEP "vidall-dovi-fel-nlq"
++#define MP_DV_RESHAPE 1u
++#define MP_DV_FEL 2u
++
++struct mp_dv_draw_observation {
++    unsigned dispatched, pending;
++    uint64_t reshape_submits, fel_submits;
++};
++
++static inline void mp_dv_draw_begin(struct mp_dv_draw_observation *o)
++{
++    o->dispatched = 0;
++    o->pending = 0;
++}
++
++static inline void mp_dv_dispatch_step(struct mp_dv_draw_observation *o,
++                                       const char *step)
++{
++    if (!step) return;
++    if (!strcmp(step, MP_DV_RESHAPE_STEP))
++        o->dispatched |= MP_DV_RESHAPE;
++    if (!strcmp(step, MP_DV_FEL_STEP))
++        o->dispatched |= MP_DV_FEL;
++}
++
++static inline void mp_dv_draw_complete(struct mp_dv_draw_observation *o, bool ok)
++{
++    o->pending = ok ? o->dispatched : 0;
++}
++
++static inline unsigned mp_dv_draw_submit(struct mp_dv_draw_observation *o, bool ok)
++{
++    unsigned flags = ok ? o->pending : 0;
++    o->pending = 0;
++    if (flags & MP_DV_RESHAPE) o->reshape_submits++;
++    if (flags & MP_DV_FEL) o->fel_submits++;
++    return flags;
++}

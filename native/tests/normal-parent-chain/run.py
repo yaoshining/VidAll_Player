@@ -39,7 +39,7 @@ def main():
  if args.mutate=='deadline-immediate':runtime=runtime.replace('first&&Now()-first>=deadline.load()','first')
  (out/'runtime.cpp').write_text(runtime)
  binding['compiledRuntimeSHA256']=hashlib.sha256((out/'runtime.cpp').read_bytes()).hexdigest();(out/'source-binding.json').write_text(json.dumps(binding,ensure_ascii=False,indent=2)+'\n')
- command=['clang++','-std=c++17','-pthread','-DVIDALL_MPV_AVAILABLE=1','-I'+str(ROOT/'native/runtime'),'-I'+str(ROOT/'release/inputs/004-normal-core/include'),str(out/'actual.cpp'),str(out/'runtime.cpp'),'-o',str(out/'test')]
+ command=['clang++','-std=c++17','-pthread','-DVIDALL_MPV_AVAILABLE=1','-I'+str(ROOT/'native/runtime'),'-I'+str(ROOT/'native/mpv'),'-I'+str(ROOT/'release/inputs/004-normal-core/include'),str(out/'actual.cpp'),str(out/'runtime.cpp'),'-o',str(out/'test')]
  compiled=subprocess.run(command,text=True,capture_output=True);(out/'compile.log').write_text(compiled.stdout+compiled.stderr)
  if compiled.returncode:print(compiled.stderr);return 2
  cases=['normal-last-reference','normal-explicit-release','terminal-before-last-reference','terminal-direct-destructor','terminal-render-tail','terminal-during-render-free','terminal-callback-close','terminal-cleanup-swap','terminal-callback-delivery-blocked','terminal-logger-blocked']

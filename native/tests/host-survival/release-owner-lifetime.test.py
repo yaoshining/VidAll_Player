@@ -8,6 +8,7 @@ while depth: depth+=(s[i]=='{')-(s[i]=='}');i+=1
 method=s[start:i]
 code=r'''
 #include "session_isolation.h"
+#include "host_hw_output_api.h"
 #include <cassert>
 #include <atomic>
 #include <chrono>
@@ -31,7 +32,14 @@ struct Session {
  std::atomic<bool> released_{false},stopEvents_{false};
  std::mutex lifecycleMutex_,callbackMutex_;
  bool mpvInitialized_=true;
- uint64_t surfaceSessionHandle_=1;
+ std::atomic<uint64_t> surfaceSessionHandle_{1},eventEpoch_{2},generation_{3};
+ std::atomic<bool> hwObservationMediaActive_{true};
+ bool hwObservationEverBound_=true;
+ std::atomic<int> hwCloseCalls{0};
+ bool ControlHardwareObservation(uint32_t op,uint64_t session,uint64_t load,uint64_t surface){
+  assert(op==MPV_HOST_HW_CLOSE&&session==1&&load==2&&surface==3&&!hwObservationMediaActive_&&!released_);
+  ++hwCloseCalls;return true;
+ }
  vidall::render::RenderBackend renderBackend_=vidall::render::RenderBackend::Vulkan;
  std::shared_ptr<vidall::runtime::SessionIsolation> executor_=vidall::runtime::SessionIsolation::Acquire();
  std::shared_ptr<vidall::runtime::SessionIsolation> isolation_=executor_;
@@ -63,6 +71,7 @@ int main(int argc,char**argv){
  auto*s=new Session;s->mode=std::stoi(argv[1]);
  if(s->mode==4)s->mpvInitialized_=false;
  if(s->mode==5)s->renderBackend_=vidall::render::RenderBackend::Software;
+ if(s->mode==4)s->hwObservationEverBound_=false;
  auto result=s->executor_->Run([s]{s->Release();},20ms,true);
  if(s->mode==1||s->mode==2){
   assert(!result&&s->closeEntered&&!s->windowFreed&&!s->handleFreed);
@@ -73,10 +82,11 @@ int main(int argc,char**argv){
   else assert(s->handleFreed&&s->windowFreed);
  }else if(s->mode==3||s->mode==6){assert(s->executor_->IsQuarantined()&&!s->windowFreed&&!s->handleFreed);}
  else {assert(result&&s->handleFreed&&s->windowFreed&&s->callbackClosed);s->Release();}
+ assert(!s->hwObservationMediaActive_&&s->hwCloseCalls==(s->mode==4?0:1));
 }
 '''.replace('/* METHOD */',method)
 with tempfile.TemporaryDirectory() as td:
  p=Path(td);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-pthread','-I'+str(root/'native/runtime'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ subprocess.run(['clang++','-std=c++17','-pthread','-I'+str(root/'native/runtime'),'-I'+str(root/'native/mpv'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
  for case in range(7):subprocess.run([str(p/'test'),str(case)],check=True,timeout=5)
 print('PASS 真实 Release：关闭观察者、迟到成功、迟到 owner 故障、拒绝关闭、未初始化及软件路径')
