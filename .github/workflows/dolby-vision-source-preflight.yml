@@ -2,7 +2,7 @@ name: Dolby Vision 源码补丁候选预检
 
 on:
   pull_request:
-    branches: [main, feat/dolby-vision-next-player, feat/dolby-vision-mel-upload, feat/dolby-vision-fel-upload-observation]
+    branches: [main, feat/dolby-vision-next-player, feat/dolby-vision-mel-upload, feat/dolby-vision-fel-upload-observation, feat/dolby-vision-fel-texture-reuse]
     paths:
       - 'native/config/dolby-vision-next.lock.json'
       - 'native/patches/dolby-vision-next/**'
@@ -16,6 +16,7 @@ on:
       - 'native/tests/mel-unused-el-upload.test.c'
       - 'native/tests/fel-upload-observation.test.c'
       - 'native/tests/fel-texture-reuse.test.c'
+      - 'native/tests/fel-chroma-interleave.test.c'
       - 'native/tests/dolby-vision-vulkan-headers.test.c'
       - '.github/workflows/dolby-vision-source-preflight.yml'
   workflow_dispatch:
