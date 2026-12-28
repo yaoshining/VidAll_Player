@@ -272,7 +272,7 @@ def main():
                 raise ValueError("destroy must drain and disable recycling first")
             if not all(x in gpu_next for x in ("mp_el_pool_bind(&p->el_pool, mpi->host_session_id,",
                 "mpi->host_load_generation);", "p->el_pool.enabled = pl_vulkan_get(p->gpu) != NULL;",
-                "case VOCTRL_RESET:\\n        mp_el_pool_retire(&p->el_pool);\\n        clear_el_pool(p);")):
+                "case VOCTRL_RESET:\n        mp_el_pool_retire(&p->el_pool);\n        clear_el_pool(p);")):
                 raise ValueError("session/surface VO ownership fence missing")
             pool_stub = temp / "el_pool_stub/libplacebo"
             pool_stub.mkdir(parents=True)
