@@ -1,0 +1,168 @@
+diff --git a/demux/stheader.h b/demux/stheader.h
+--- a/demux/stheader.h
++++ b/demux/stheader.h
+@@ -191,4 +191,20 @@
+     double duration;
+ };
+ 
++// The cooperative OHCodec scheduler is only for a confirmed, live Profile 7
++// dependent video pair's base decoder, not an arbitrary DV/HDR stream.
++// Dual-track MKV may expose the profile only on the EL, so either member
++// can establish P7, but a conflicting known profile is not accepted.
++static inline bool mp_sh_stream_is_dovi_p7_pair_base(struct sh_stream *bl)
++{
++    if (!bl || bl->type != STREAM_VIDEO || !bl->codec)
++        return false;
++    struct sh_stream *el = sh_stream_dependent_sibling(bl);
++    if (!el || !el->codec || bl->group->lavfi_graph)
++        return false;
++    unsigned bp = bl->codec->dovi ? bl->codec->dv_profile : 0;
++    unsigned ep = el->codec->dovi ? el->codec->dv_profile : 0;
++    return (bp == 7 || ep == 7) && (!bp || bp == 7) && (!ep || ep == 7);
++}
++
+ #endif /* MPLAYER_STHEADER_H */
+diff --git a/filters/filter.h b/filters/filter.h
+--- a/filters/filter.h
++++ b/filters/filter.h
+@@ -408,6 +408,7 @@
+     bool vflip;
+     bool rotate90;
+     bool force_swdec;
++    bool ohcodec_cooperative_p7_bl; // actual dependent P7 base stream, set before decoder creation
+     struct vo *dr_vo; // for calling vo_get_image()
+ };
+ 
+diff --git a/filters/f_decoder_wrapper.c b/filters/f_decoder_wrapper.c
+--- a/filters/f_decoder_wrapper.c
++++ b/filters/f_decoder_wrapper.c
+@@ -26,6 +26,7 @@
+ #include <libavutil/common.h>
+ #include <libavutil/rational.h>
+ 
++#include "config.h"
+ #include "options/options.h"
+ #include "common/msg.h"
+ #include "options/m_config.h"
+@@ -1440,6 +1441,19 @@
+         goto error;
+     p->decf->priv = p;
+     p->decf->log = public_f->log = p->log;
++#if HAVE_OHOS
++    // The decoder is created below this exact node later by reinit_decoder.
++    // Do not use the post-init extra_hw_frames hint or mutate shared codec
++    // metadata. Preserve the existing parent information for both ordinary
++    // and queued decoder roots; only the confirmed P7 BL gets the scope bit.
++    if (mp_sh_stream_is_dovi_p7_pair_base(src)) {
++        struct mp_stream_info *sinfo = mp_filter_find_stream_info(p->decf);
++        if (sinfo && sinfo != &p->stream_info)
++            p->stream_info = *sinfo;
++        p->stream_info.ohcodec_cooperative_p7_bl = true;
++        p->decf->stream_info = &p->stream_info;
++    }
++#endif
+     mp_filter_add_pin(p->decf, MP_PIN_OUT, "out");
+ 
+     struct mp_filter *demux = mp_demux_in_create(p->decf, p->header);
+diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
+--- a/video/decode/vd_lavc.c
++++ b/video/decode/vd_lavc.c
+@@ -231,6 +231,7 @@
+ #if HAVE_OHOS
+     struct mp_ohcodec_retry retry_timer;
+     bool async_ohcodec;
++    bool cooperative_p7_bl;
+ #endif
+     const char *decoder;
+     bool hwdec_failed;
+@@ -761,6 +762,45 @@
+ }
+ #endif
+ 
++#if HAVE_OHOS
++static bool configure_ohcodec_retry(struct mp_filter *vd, AVCodecContext *avctx)
++{
++    vd_ffmpeg_ctx *ctx = vd->priv;
++    // Older FFmpeg has no private async option and retains its legacy path.
++    if (!avctx->priv_data || !av_opt_find(avctx->priv_data,
++                                   "ohcodec_async_receive", NULL, 0, 0))
++        return true;
++
++    // Override generic --vd-lavc-o on every decoder with this option.
++    if (av_opt_set_int(avctx->priv_data, "ohcodec_async_receive", 0, 0) < 0)
++        return false;
++    if (!ctx->use_hwdec || ctx->hwdec.lavc_device != AV_HWDEVICE_TYPE_OHCODEC)
++        return true;
++    if (!ctx->cooperative_p7_bl) {
++        MP_INFO(vd, "OHCodec cooperative retry disabled (no confirmed P7 BL/EL pair)\n");
++        return true;
++    }
++
++    const AVOption *pending = av_opt_find(avctx->priv_data,
++                                "ohcodec_retry_pending", NULL, 0, 0);
++    if (!pending || !(pending->flags & AV_OPT_FLAG_READONLY)) {
++        MP_ERR(vd, "OHCodec async retry status contract missing\n");
++        return false;
++    }
++    if (!ctx->retry_timer.initialized)
++        mp_ohcodec_retry_init(&ctx->retry_timer, wake_ohcodec_retry, vd);
++    if (!ctx->retry_timer.initialized ||
++        mp_ohcodec_retry_ready(&ctx->retry_timer) < 0 ||
++        av_opt_set_int(avctx->priv_data, "ohcodec_async_receive", 1, 0) < 0) {
++        MP_ERR(vd, "OHCodec asynchronous retry negotiation failed\n");
++        return false;
++    }
++    ctx->async_ohcodec = true;
++    MP_INFO(vd, "OHCodec asynchronous retry scheduler enabled\n");
++    return true;
++}
++#endif
++
+ static void init_avctx(struct mp_filter *vd)
+ {
+     vd_ffmpeg_ctx *ctx = vd->priv;
+@@ -920,32 +960,8 @@
+ #endif
+ 
+ #if HAVE_OHOS
+-    // An older FFmpeg/other decoder has no private async options. Never
+-    // enable asynchronous return semantics without a working scheduler.
+-    if (avctx->priv_data && av_opt_find(avctx->priv_data,
+-                                       "ohcodec_async_receive", NULL, 0, 0)) {
+-        // Also override any generic --vd-lavc-o opt-in lacking this handshake.
+-        if (av_opt_set_int(avctx->priv_data, "ohcodec_async_receive", 0, 0) < 0)
+-            goto error;
+-        const AVOption *pending = av_opt_find(avctx->priv_data,
+-                                    "ohcodec_retry_pending", NULL, 0, 0);
+-        if (ctx->use_hwdec && ctx->hwdec.lavc_device == AV_HWDEVICE_TYPE_OHCODEC) {
+-            if (!pending || !(pending->flags & AV_OPT_FLAG_READONLY)) {
+-                MP_ERR(vd, "OHCodec async retry status contract missing\n");
+-                goto error;
+-            }
+-            if (!ctx->retry_timer.initialized)
+-                mp_ohcodec_retry_init(&ctx->retry_timer, wake_ohcodec_retry, vd);
+-            if (!ctx->retry_timer.initialized ||
+-                mp_ohcodec_retry_ready(&ctx->retry_timer) < 0 ||
+-                av_opt_set_int(avctx->priv_data, "ohcodec_async_receive", 1, 0) < 0) {
+-                MP_ERR(vd, "OHCodec asynchronous retry negotiation failed\n");
+-                goto error;
+-            }
+-            ctx->async_ohcodec = true;
+-            MP_INFO(vd, "OHCodec asynchronous retry scheduler enabled\n");
+-        }
+-    }
++    if (!configure_ohcodec_retry(vd, avctx))
++        goto error;
+ #endif
+ 
+     /* open it */
+@@ -1809,6 +1825,9 @@
+         ctx->hwdec_devs = info->hwdec_devs;
+         ctx->vo = info->dr_vo;
+         ctx->force_swdec = info->force_swdec;
++#if HAVE_OHOS
++        ctx->cooperative_p7_bl = info->ohcodec_cooperative_p7_bl;
++#endif
+     }
+ 
+     reinit(vd);

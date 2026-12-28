@@ -112,6 +112,7 @@ def main():
             apply(mpv, ROOT / patches["mpvHostRecovery"])
             apply(mpv, ROOT / patches["mpvDVObservation"])
             apply(mpv, ROOT / patches["mpvOHCodecRetry"])
+            apply(mpv, ROOT / patches["mpvOHCodecP7Scope"])
             apply(libpl, libpl_patch)
             apply(libpl, ROOT / patches["libplaceboDVObservation"])
             verify_external_yuv(mpv, libpl)
@@ -131,6 +132,30 @@ def main():
             subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                 "-pthread", "-I" + str(mpv), "-I" + str(temp),
                 str(ROOT / "native/tests/ohcodec-cooperative-retry.test.c"),
+                "-o", str(binary)], check=True, timeout=60)
+            subprocess.run([str(binary)], check=True, timeout=10)
+            # Compile actual P7 scope and negotiation functions from this
+            # patched tree with explicit demux/AVOption/timer doubles.
+            sh = (mpv / "demux/stheader.h").read_text()
+            start = sh.index("static inline struct sh_stream *sh_stream_dependent_sibling")
+            sibling = sh[start:sh.index("\nstruct mp_codec_params", start)]
+            start = sh.index("static inline bool mp_sh_stream_is_dovi_p7_pair_base")
+            scope = sh[start:sh.index("\n#endif", start)]
+            (temp / "p7_scope_extract.inc").write_text(sibling + "\n" + scope)
+            vd = (mpv / "video/decode/vd_lavc.c").read_text()
+            start = vd.index("static bool configure_ohcodec_retry(")
+            (temp / "p7_negotiation_extract.inc").write_text(vd[start:vd.index("\n#endif", start)])
+            # Both queued and non-queued paths share p->decf. Its explicit
+            # scope is set before decoder creation under that parent.
+            if ("mp_sh_stream_is_dovi_p7_pair_base(src)" not in wrapper or
+                "p->decf->stream_info = &p->stream_info;" not in wrapper or
+                "driver->create(p->decf, p->codec" not in wrapper or
+                "ctx->cooperative_p7_bl = info->ohcodec_cooperative_p7_bl;" not in vd or
+                vd.index("configure_ohcodec_retry(vd, avctx)") > vd.index("avcodec_open2(avctx, lavc_codec, NULL)")):
+                raise ValueError("P7 scope must be assigned before actual decoder open")
+            binary = temp / "ohcodec-p7-scope"
+            subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                "-I" + str(temp), str(ROOT / "native/tests/ohcodec-p7-scope.test.c"),
                 "-o", str(binary)], check=True, timeout=60)
             subprocess.run([str(binary)], check=True, timeout=10)
             # Both marker labels must originate in the exact libplacebo shader source.
@@ -153,6 +178,7 @@ def main():
         "hostRecoveryAudioAndFaultSnapshotVerified": True,
         "hostPairDecisionAndDispatchSubmitEvidenceVerified": True,
         "hostCooperativeRetryWrapperAndMonotonicTimerVerified": True,
+        "hostP7DependentScopeAndActualNegotiationVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))
