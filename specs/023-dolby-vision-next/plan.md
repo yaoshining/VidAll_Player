@@ -89,3 +89,5 @@ A run 52076667078 MPV 已编到 249/258 objects；新版 Khronos 74d8a6c 不包�
 本次独立 #107 已取得基于正式 TLS master 的真实 A 候选 ed51fdc56c7301ddbf481a740c03b9a1f8f6da65 / run 52458839260 / artifact 18120061306（manifest 501d521275b9ebfcd8fdc231f4a242a9869ae1378b8e1059fc18d1223e5e52b5），ARM64 新 17 补丁、64+6+2 旧 ABI、新 DV 56B 头与唯一 export、TLS、重新下载均通过；其余七库与正式基线一致。B 固定实际候选并独立核验，真实 HAR/C 消费/实机与当次审查仍待，不额外改变 packed，不合并安装。
 
 历史候选上述 17 补丁及独立产物仅作为原始验收记录；当前同步正式 B main 596afdc1 / A master ad00eb0c，保留正式 packed 17 补丁并附加 DV 输出快照为第 18 补丁，旧 SDK 不可作为新组合的交付。需重新运行宿主源链、ARM64 发布前候选构建、B 独立 ABI 和 C HAR 消费验证；未实际完成不得标记通过。
+
+当前 18 补丁 source CI 52480532321 通过；A 实际合并基线派生候选 3968d73b / run 52480812476 / artifact 18129141519 已完成 ARM64 构建及下载后核验，libmpv a97fae4a373c03f98afc134f63a090b3b1b223ed56afb6e43f897a696f7d130b，其他七库与正式基线一致；本次绑定新 SDK 并补齐独立 DV 头/manifest 正反夹具。新 B/C 消费及目标设备验收仍待，不得宣称正式发布。

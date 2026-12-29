@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 import json
+import hashlib
 from pathlib import Path
 import tempfile
 import unittest
@@ -43,6 +44,8 @@ class CombinedPreflight(unittest.TestCase):
                 "observedCommit": self.lock["sources"]["libdovi"]["commit"]}}}}))
         self.put(sdk.RECOVERY_HEADER, (ROOT / "native/mpv/host_recovery_api.h").read_text())
         self.put(sdk.HW_OUTPUT_HEADER, (ROOT / "native/mpv/host_hw_output_api.h").read_text())
+        self.put(sdk.DV_OUTPUT_HEADER, (ROOT / "native/mpv/host_dv_output_api.h").read_text())
+        dv = (self.root / sdk.DV_OUTPUT_HEADER).read_bytes()
         self.put("evidence/empty.log", "")
         self.manifest = {
             "schemaVersion": 1, "id": self.lock["finalProducerPackageId"],
@@ -56,6 +59,10 @@ class CombinedPreflight(unittest.TestCase):
             "hardwareOutputObservation": {"abiVersion": 65536, "header": sdk.HW_OUTPUT_HEADER,
                 "headerSHA256": sdk.HW_OUTPUT_HEADER_SHA256, "headerGitBlob": sdk.HW_OUTPUT_HEADER_GIT_BLOB,
                 "recordBytes": 56, "exports": sorted(sdk.HW_OUTPUT_EXPORTS), "targetRuntimeVerified": False},
+            "dolbyVisionOutputObservation": {"abiVersion": 65536, "header": sdk.DV_OUTPUT_HEADER,
+                "headerSHA256": hashlib.sha256(dv).hexdigest(),
+                "headerGitBlob": hashlib.sha1(b"blob " + str(len(dv)).encode() + b"\0" + dv).hexdigest(),
+                "recordBytes": 56, "exports": [sdk.DV_OUTPUT_EXPORT], "targetRuntimeVerified": False},
             "targetRuntimeVerified": False, "diagnosticInjection": False,
             "historicalToolchainIdentityProven": False,
             "completeSupplyChainCertification": False, "deviceAcceptanceStatus": "pending",
@@ -85,6 +92,11 @@ class CombinedPreflight(unittest.TestCase):
 
     def test_good_metadata_only(self):
         self.assertEqual(len(self.verify()), 8)
+
+    def test_dv_header_manifest_required(self):
+        self.manifest["dolbyVisionOutputObservation"]["recordBytes"] = 55
+        with self.assertRaises(ValueError):
+            self.verify()
 
     def test_recovery_symbols_mandatory(self):
         sdk.check_recovery_exports(sdk.RECOVERY)
