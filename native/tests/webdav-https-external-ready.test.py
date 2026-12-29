@@ -27,7 +27,7 @@ function redactError(obj:unknown):unknown {return obj;}
 function validateExternalAudio(_a:ExternalAudio):void {}
 function validateExternalSubtitle(_a:ExternalSubtitle):void {}
 class Harness {
-  mediaRequest=1;loadedRequest=1;sourceWebDavTrusted=false;tracks:PlayerTrack[]=[];
+  mediaRequest=1;loadedRequest=1;failedMediaRequest=-2;sourceWebDavTrusted=false;tracks:PlayerTrack[]=[];
   released=false;calls=0;published=0;pending=0;permanent=false;cancel=false;
   state='playing';source:MediaSource|undefined={kind:'https',uri:'https://example.test/a.mkv'};
   diagnosticsRevision=0;pendingFileEnd?:unknown;firstFrameDelivered=false;lastPositionEmitAtMs=0;leaseEpoch=0;
@@ -49,7 +49,10 @@ class Harness {
   async submit():Promise<void> {this.calls++;if(this.permanent)throw new PlayerFailure('FAILED');
     if(this.pending>0){this.pending--;if(this.cancel)this.mediaRequest++;throw new PlayerFailure('WEBDAV_TLS_SOURCE_PENDING');}
     if(this.held!==undefined)await this.held;}
-  enqueue(_label:string,fn:()=>Promise<void>):Promise<void> {return Promise.resolve().then(fn);}
+  tail:Promise<void>=Promise.resolve();
+  enqueue(_label:string,fn:()=>Promise<void>):Promise<void> {
+    const job=this.tail.then(fn);this.tail=job.catch(()=>{});return job;
+  }
   requireActiveSessionState(_name:string):void {
     if(this.source===undefined||!['preparing','playing','paused','buffering'].includes(this.state))throw new PlayerFailure('INVALID_STATE');
   }
@@ -97,6 +100,16 @@ await tick();h.reportNetworkFailure(new PlayerFailure('NETWORK'));loading.releas
 assert.equal(h.calls,0);assert.equal(h.source,sourceBefore);assert.equal(h.tracks.length,0);
 h=new Harness();await h.load({kind:'https',uri:'https://example.test/next.mkv',externalAudio:[{uri:'https://example.test/a.wav'}]});
 assert.equal(h.calls,1);assert.equal(h.tracks.length,1);
+
+for(const fail of [false,true]){
+  h=new Harness();const g=hold();h.holdLoad=g.promise;
+  const first=h.load({kind:'https',uri:'https://example.test/first.mkv'});await tick();
+  const next=h.load({kind:'https',uri:'https://example.test/next.mkv',externalAudio:[{uri:'https://example.test/a.wav'}]});
+  if(fail)h.reportNetworkFailure(new PlayerFailure('NETWORK'));
+  h.holdLoad=undefined;g.release();
+  if(fail)await assert.rejects(first);else await first;
+  await next;assert.equal(h.calls,1);assert.equal(h.tracks.length,1);assert.equal(h.source?.uri,'https://example.test/next.mkv');
+}
 console.log('PASS actual external track pending-ready retry, generation cancel, network failure and no late publication');
 '''.replace('METHODS','\n'.join(extract(x) for x in ['  load(source:', '  addExternalAudio(', '  addExternalSubtitle(', '  private requireCurrentMediaRequest(', '  private async submitExternalTrack(', '  reportNetworkFailure(']))
 with tempfile.TemporaryDirectory() as td:

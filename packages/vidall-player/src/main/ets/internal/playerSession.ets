@@ -84,6 +84,8 @@ export class PlayerSession implements VidAllPlayer {
   // 串行队列执行前先撤销上一次加载的播完资格，覆盖已投递到 JS 的 EOF。
   private mediaRequest: number = 0;
   private loadedRequest: number = -1;
+  // 仅撤销真正失败的已提交媒体，不能撤销在串行队列中等待的新 load 请求。
+  private failedMediaRequest: number = -2;
   private pendingFileEnd?: NativeBridgeEvent;
   private firstFrameDelivered: boolean = false;
   private leaseEpoch: number = 0;
@@ -192,7 +194,9 @@ export class PlayerSession implements VidAllPlayer {
       const subtitles = source.externalSubtitles?.map((item: ExternalSubtitle): ExternalSubtitle => ({uri: item.uri, title: item.title, format: item.format}));
       return this.nativeBridge.load(source, loadGeneration, onIdentity).then(() => {
         if (playerTerminalError(this.runtimeGeneration, this.compatible) !== undefined) throw new Error('PLAYER_TERMINAL');
-        this.requireCurrentMediaRequest(request);
+        if (request === this.failedMediaRequest) {
+          throw lifecycleFailure('LOAD_IDENTITY_REJECTED', '媒体请求已失效。');
+        }
         this.source = source;
         this.sourceWebDavTrusted = trusted;
         this.tracks = [];
@@ -384,14 +388,14 @@ export class PlayerSession implements VidAllPlayer {
   }
 
   private requireCurrentMediaRequest(request: number): void {
-    if (request !== this.mediaRequest || request !== this.loadedRequest ||
+    if (request === this.failedMediaRequest || request !== this.mediaRequest || request !== this.loadedRequest ||
       this.stateMachine.getReleasePhase() !== 'open') {
       throw lifecycleFailure('LOAD_IDENTITY_REJECTED', '媒体请求已失效。');
     }
   }
 
   // 只对原生明确报告「新普通媒体尚待确认」的状态重试，且每次绑定当前请求；
-  // 新 load/stop/release/网络失败先同步推进 mediaRequest，等待立即失效，不阻塞原生执行器。
+  // 新 load/stop/release 推进 mediaRequest，网络失败撤销对应已提交请求，等待立即失效，不阻塞原生执行器。
   private async submitExternalTrack(kind: 'audio' | 'subtitle', uri: string, request: number, requireActive: boolean = false): Promise<void> {
     const deadline = Date.now() + 10000;
     let retries = 0;
@@ -435,13 +439,13 @@ export class PlayerSession implements VidAllPlayer {
     const event = this.pendingFileEnd;
     if (event === undefined || this.surface === undefined) return;
     this.pendingFileEnd = undefined;
-    if (this.loadedRequest !== this.mediaRequest || this.stateMachine.getReleasePhase() !== 'open') return;
+    if (this.loadedRequest === this.failedMediaRequest || this.loadedRequest !== this.mediaRequest || this.stateMachine.getReleasePhase() !== 'open') return;
     const state = this.stateMachine.getState();
     if (state !== 'preparing' && state !== 'playing' && state !== 'paused' && state !== 'buffering') return;
     if (event.message === 'completed') {
       this.stateMachine.transition('completed');
     } else {
-      this.mediaRequest++;
+      this.failedMediaRequest = this.loadedRequest;
       this.stateMachine.transition('error');
       this.stateMachine.emit({ type: 'error', sequence: 0, error: redactError({
         domain: 'native', code: 'NATIVE_PLAYBACK_FAILED', message: 'libmpv playback failed', retryable: false, context: {}
@@ -458,7 +462,7 @@ export class PlayerSession implements VidAllPlayer {
     }
     if (this.eventDeliveryFailure !== undefined) return;
     if (event.type === 'fileEnd') {
-      if (this.loadedRequest === this.mediaRequest && this.stateMachine.getReleasePhase() === 'open' &&
+      if (this.loadedRequest !== this.failedMediaRequest && this.loadedRequest === this.mediaRequest && this.stateMachine.getReleasePhase() === 'open' &&
         this.stateMachine.acceptNativeSequence(event.eventEpoch, event.sequence)) {
         this.pendingFileEnd = event;
         this.deliverPendingFileEnd();
@@ -466,7 +470,7 @@ export class PlayerSession implements VidAllPlayer {
       return;
     }
     if (event.type === 'state' && event.message === 'preparing') {
-      if (this.loadedRequest === this.mediaRequest && this.stateMachine.acceptNativeSequence(event.eventEpoch, event.sequence) &&
+      if (this.loadedRequest !== this.failedMediaRequest && this.stateMachine.acceptNativeSequence(event.eventEpoch, event.sequence) &&
         this.stateMachine.matchesNativeContext(event.eventEpoch, event.surfaceGeneration)) {
         this.stateMachine.transition('preparing');
       }
@@ -523,7 +527,7 @@ export class PlayerSession implements VidAllPlayer {
       // message 编码为原生 track-list 快照（见 napi_init.cpp 的 EncodeTrackList），
       // 上报媒体内嵌的音轨/字幕元数据；此前该属性从未被观察，导致这些轨道对
       // ArkTS 层完全不可见，音轨/字幕选择功能形同虚设。
-      if (this.loadedRequest === this.mediaRequest && this.stateMachine.acceptNativeSequence(event.eventEpoch, event.sequence) &&
+      if (this.loadedRequest !== this.failedMediaRequest && this.stateMachine.acceptNativeSequence(event.eventEpoch, event.sequence) &&
         this.stateMachine.matchesNativeContext(event.eventEpoch, event.surfaceGeneration)) {
         this.mergeNativeTracks(event.message);
       }
@@ -689,10 +693,10 @@ export class PlayerSession implements VidAllPlayer {
       }
       return;
     }
-    if (event.type === 'error' && this.loadedRequest === this.mediaRequest &&
+    if (event.type === 'error' && this.loadedRequest !== this.failedMediaRequest &&
       this.stateMachine.acceptNativeSequence(event.eventEpoch, event.sequence) &&
       this.stateMachine.matchesNativeContext(event.eventEpoch, event.surfaceGeneration)) {
-      this.mediaRequest++;
+      this.failedMediaRequest = this.loadedRequest;
       this.pendingFileEnd = undefined;
       this.stateMachine.transition('error');
       this.stateMachine.emit({ type: 'error', sequence: 0, error: redactError({
@@ -797,7 +801,7 @@ export class PlayerSession implements VidAllPlayer {
       return;
     }
     // 同步撤销正在等待的原生外挂/加载结果及旧 EOF，先于轨道清空和错误事件。
-    this.mediaRequest++;
+    this.failedMediaRequest = this.loadedRequest;
     this.pendingFileEnd = undefined;
     this.recovery.recordFailure(failure);
     if (this.tracks.length > 0) {
