@@ -145,6 +145,36 @@ def check_telemetry_markers(data):
     if missing:
         raise ValueError("DV observation markers missing from exact libmpv: " + ", ".join(missing))
 
+# 新 producer 的 GnuTLS 专属、严格 peer leaf DER 能力；标记不是设备握手验收。
+TLS_PEER_PIN = {
+    "version": 1,
+    "option": "vidall_peer_cert_sha256",
+    "editFile": "tls-peer-pin-edits.json",
+    "preFixGitBlobs": {
+        "libavformat/tls_gnutls.c": "c40c2cd7f35704d9599ddbae122db0a088e3a3f5",
+        "libavformat/http.c": "04ed992070456782dceaa01656cf650c8f1a6709",
+        "libavformat/tls.c": "3eab305f568c7f503e99c1bdefa982d256d3a9b9"
+    },
+    "backend": "GnuTLS",
+    "fingerprint": "leaf DER SHA-256 lowercase hex",
+    "verification": "strict CA and hostname plus exact leaf; client HTTPS original URL; no redirects"
+}
+TLS_PIN_MARKERS = (b"vidall_peer_cert_sha256\0", b"Invalid pinned TLS client configuration",
+                   b"Pinned TLS leaf fingerprint mismatch", b"Pinned TLS requires a supported HTTPS client",
+                   b"Pinned TLS request cannot change URL or protocol",
+                   b"Pinned TLS option must not originate in URI query")
+TLS_PRIVATE_PREFIXES = ("vidall_parse_peer_pin", "vidall_verify_peer_pin", "vidall_peer_pin",
+                        "reject_vidall_pin_query", "vidall_query_pin_present")
+
+def check_tls_peer_pin(manifest, config, data):
+    if json.dumps(manifest.get("source", {}).get("tlsPeerPin"), sort_keys=True) != json.dumps(TLS_PEER_PIN, sort_keys=True):
+        raise ValueError("exact GnuTLS leaf DER producer provenance differs")
+    for name, value in (("GNUTLS", 1), ("OPENSSL", 0), ("MBEDTLS", 0), ("LIBTLS", 0)):
+        if not re.search(r"^#define CONFIG_" + name + r" " + str(value) + r"\s*$", config, re.M):
+            raise ValueError("unexpected TLS backend compile configuration: " + name)
+    if any(marker not in data for marker in TLS_PIN_MARKERS):
+        raise ValueError("compiled GnuTLS exact leaf DER capability markers missing")
+
 VERSIONED_AV = re.compile(r"@LIB(?:AV(?:CODEC|FORMAT|FILTER|UTIL)|SW(?:SCALE|RESAMPLE))_\d+")
 PRIVATE_DEP = re.compile(r"^lib(?:smbclient|samba|krb5|talloc|tevent|gnutls|nettle|hogweed|gmp|tasn1|placebo|dovi|shaderc)")
 
@@ -297,6 +327,8 @@ def elf_and_symbols(root, libs, readelf, nm):
         exports[name] = syms("--defined-only")
         imported = syms("--undefined-only")
         check_private_perf_dynsym(imported | exports[name], name)
+        if any(sym.split("@")[0].startswith(TLS_PRIVATE_PREFIXES) for sym in imported | exports[name]):
+            raise ValueError("private TLS pin helper leaked: " + name)
         imports[name] = {sym for sym in imported if VERSIONED_AV.search(sym)}
         if any(re.search(r"(^|_)smbc_|libsmbclient", sym) for sym in imported | exports[name]):
             raise ValueError("Samba API unexpectedly present")
@@ -336,6 +368,8 @@ def main():
     lock = json.loads(LOCK.read_text())
     libs = metadata(root, manifest, lock, a.expected_producer_commit,
                     a.expected_patch_commit)
+    check_tls_peer_pin(manifest, base.unique_path(root, "evidence/config.h").read_text(),
+                       base.unique_path(root, "lib/libavformat.so.63").read_bytes())
     deps = elf_and_symbols(root, libs, a.readelf, a.nm)
     patch_rows = expected_source_patches(lock)
     blob_by_path = {row["path"]: row["gitBlob"] for row in patch_rows}
@@ -351,6 +385,8 @@ def main():
         "mpvFELUploadObservationGitBlob": blob_by_path[lock["initialPorts"]["mpvFELUploadObservation"]],
         "mpvFELTextureReuseGitBlob": blob_by_path[lock["initialPorts"]["mpvFELTextureReuse"]],
         "mpvHardwareOutputObservationGitBlob": blob_by_path[lock["initialPorts"]["mpvHardwareOutputObservation"]],
+        "tlsPeerPinStaticCapabilityVerified": True,
+        "tlsPeerPin": manifest["source"]["tlsPeerPin"],
         "hardwareOutputObservationAbiVerified": True,
         "hardwareOutputObservation": manifest["hardwareOutputObservation"],
         "telemetryMarkerPresenceVerified": [marker.decode("ascii") for marker in TELEMETRY_MARKERS],
