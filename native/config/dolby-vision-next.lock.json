@@ -89,6 +89,7 @@
     "mpvMELUnusedELUpload": "native/patches/dolby-vision-next/mpv-v0.42.0-mel-unused-el-upload.patch",
     "mpvFELUploadObservation": "native/patches/dolby-vision-next/mpv-v0.42.0-fel-upload-observation.patch",
     "mpvFELTextureReuse": "native/patches/dolby-vision-next/mpv-v0.42.0-fel-texture-reuse.patch",
-    "mpvHardwareOutputObservation": "native/patches/dolby-vision-next/mpv-v0.42.0-hardware-output-observation.patch"
+    "mpvHardwareOutputObservation": "native/patches/dolby-vision-next/mpv-v0.42.0-hardware-output-observation.patch",
+    "mpvDVOutputObservation": "native/patches/dolby-vision-next/mpv-v0.42.0-current-dv-output-snapshot.patch"
   }
 }

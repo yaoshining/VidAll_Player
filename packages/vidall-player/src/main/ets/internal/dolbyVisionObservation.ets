@@ -24,7 +24,7 @@ export function parseDolbyVisionObservation(parts: string[], backend?: string): 
   if (profile === '' && compatibility !== '') return undefined;
   if (rpu === '1' && backend !== 'vulkan') return undefined;
   if (elPresent === '1' && profile !== '' && profile !== '7') return undefined;
-  if (elType !== '' && (profile !== '7' || elPresent !== '1')) return undefined;
+  if (elType !== '' && ((profile !== '' && profile !== '7') || elPresent !== '1')) return undefined;
   // FEL 已应用必须有显式存在、FEL 类型及 RPU 应用证据；仅存在 EL 不等于合成。
   if (elApplied === '1' && (elPresent !== '1' || elType !== 'FEL' || rpu !== '1' || backend !== 'vulkan')) return undefined;
   if (profile === '' && compatibility === '' && rpu === '' && elPresent === '' &&

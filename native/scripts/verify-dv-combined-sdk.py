@@ -26,6 +26,8 @@ HISTORICAL_PUBLIC_BLOB = "4dd4e69da6c7f93535a0f5e2763185c6cfc30aee"
 HISTORICAL_PUBLIC_COUNT = 64
 HW_OUTPUT_EXPORTS = {"mpv_host_hw_output_control_v1", "mpv_host_hw_output_snapshot_v1"}
 HW_OUTPUT_HEADER = "include/mpv/host_hw_output_api.h"
+DV_OUTPUT_EXPORT = "mpv_host_dv_output_snapshot_v1"
+DV_OUTPUT_HEADER = "include/mpv/host_dv_output_api.h"
 HW_OUTPUT_HEADER_GIT_BLOB = "9d1b274a667ea043b204baa407320ab1b24a1510"
 HW_OUTPUT_HEADER_SHA256 = "be5018e2197687e65dfe160bd616045d775bd5b5633229094df8ebdb0dd2f56e"
 
@@ -68,6 +70,40 @@ def check_hw_output_exports(exports):
     actual = {name for name in names if name.startswith("mpv_host_hw_output_")}
     if actual != HW_OUTPUT_EXPORTS:
         raise ValueError("hardware output observation ABI missing or unexpected: " + repr(sorted(actual)))
+
+
+def check_dv_output_header(root, manifest):
+    header = base.unique_path(root, DV_OUTPUT_HEADER).read_bytes()
+    if header != (ROOT / "native/mpv/host_dv_output_api.h").read_bytes():
+        raise ValueError("DV output observation installed header differs")
+    blob = hashlib.sha1(b"blob " + str(len(header)).encode() + b"\0" + header).hexdigest()
+    expected = {"abiVersion": 65536, "header": DV_OUTPUT_HEADER,
+                "headerSHA256": hashlib.sha256(header).hexdigest(), "headerGitBlob": blob,
+                "recordBytes": 56, "exports": [DV_OUTPUT_EXPORT], "targetRuntimeVerified": False}
+    if manifest.get("dolbyVisionOutputObservation") != expected:
+        raise ValueError("DV output observation ABI manifest mismatch")
+    probe = r"""
+#include <stddef.h>
+#include "mpv/host_dv_output_api.h"
+_Static_assert(MPV_HOST_DV_OUTPUT_ABI_VERSION == 0x10000u, "ABI");
+_Static_assert(sizeof(mpv_host_dv_output_record)==56, "record");
+_Static_assert(offsetof(mpv_host_dv_output_record,session_id)==8, "session");
+_Static_assert(offsetof(mpv_host_dv_output_record,load_generation)==16, "load");
+_Static_assert(offsetof(mpv_host_dv_output_record,surface_generation)==24, "surface");
+_Static_assert(offsetof(mpv_host_dv_output_record,observation_epoch)==32, "epoch");
+_Static_assert(offsetof(mpv_host_dv_output_record,submit_serial)==40, "serial");
+_Static_assert(offsetof(mpv_host_dv_output_record,flags)==48, "flags");
+_Static_assert(offsetof(mpv_host_dv_output_record,output_range)==52, "range");
+_Static_assert(MPV_HOST_DV_RPU_APPLIED==1 && MPV_HOST_DV_EL_ATTACHED==2 &&
+               MPV_HOST_DV_FEL_APPLIED==4 && MPV_HOST_DV_EL_RESIDUAL_INACTIVE==8, "flags");
+_Static_assert(MPV_HOST_DV_RANGE_UNKNOWN==0 && MPV_HOST_DV_RANGE_SDR==1 &&
+               MPV_HOST_DV_RANGE_HDR10==2 && MPV_HOST_DV_RANGE_HLG==3, "range");
+typedef int (*snapshot_t)(struct mpv_handle*,mpv_host_dv_output_record*);
+_Static_assert(_Generic(&mpv_host_dv_output_snapshot_v1, snapshot_t:1, default:0), "signature");
+"""
+    subprocess.run(["cc", "-std=c11", "-Werror", "-fsyntax-only", "-x", "c",
+                    "-I" + str(root / "include"), "-"], input=probe,
+                    text=True, check=True, timeout=30)
 
 
 def check_hw_output_header(root, manifest):
@@ -201,7 +237,7 @@ def expected_source_patches(lock):
     order = ("mpv", "libplacebo", "mpvLifecycle", "mpvVulkanCompat",
              "mpvHostRecovery", "mpvDVObservation", "libplaceboDVObservation",
              "mpvOHCodecRetry", "mpvOHCodecP7Scope", "mpvOHCodecEofPerf",
-             "libplaceboPerfSegments", "mpvPerfSegments", "mpvMELUnusedELUpload", "mpvFELUploadObservation", "mpvFELTextureReuse", "mpvHardwareOutputObservation")
+             "libplaceboPerfSegments", "mpvPerfSegments", "mpvMELUnusedELUpload", "mpvFELUploadObservation", "mpvFELTextureReuse", "mpvHardwareOutputObservation", "mpvDVOutputObservation")
     rows = []
     for key in order:
         path = lock["initialPorts"][key]
@@ -337,6 +373,8 @@ def elf_and_symbols(root, libs, readelf, nm):
         raise ValueError("normal OHCodec terminal export missing")
     check_public_exports(exports["libmpv.so"])
     check_hw_output_exports(exports["libmpv.so"])
+    if {sym.split("@")[0] for sym in exports["libmpv.so"] if sym.startswith("mpv_host_dv_output_")} != {DV_OUTPUT_EXPORT}:
+        raise ValueError("DV output observation ABI missing or unexpected")
     mpv_data = base.unique_path(root, "lib/libmpv.so").read_bytes()
     codec_data = base.unique_path(root, "lib/libavcodec.so.63").read_bytes()
     check_telemetry_markers(mpv_data)
@@ -370,6 +408,7 @@ def main():
                     a.expected_patch_commit)
     check_tls_peer_pin(manifest, base.unique_path(root, "evidence/config.h").read_text(),
                        base.unique_path(root, "lib/libavformat.so.63").read_bytes())
+    check_dv_output_header(root, manifest)
     deps = elf_and_symbols(root, libs, a.readelf, a.nm)
     patch_rows = expected_source_patches(lock)
     blob_by_path = {row["path"]: row["gitBlob"] for row in patch_rows}
@@ -387,6 +426,9 @@ def main():
         "mpvHardwareOutputObservationGitBlob": blob_by_path[lock["initialPorts"]["mpvHardwareOutputObservation"]],
         "tlsPeerPinStaticCapabilityVerified": True,
         "tlsPeerPin": manifest["source"]["tlsPeerPin"],
+        "mpvDVOutputObservationGitBlob": blob_by_path[lock["initialPorts"]["mpvDVOutputObservation"]],
+        "dvOutputObservationAbiVerified": True,
+        "dolbyVisionOutputObservation": manifest["dolbyVisionOutputObservation"],
         "hardwareOutputObservationAbiVerified": True,
         "hardwareOutputObservation": manifest["hardwareOutputObservation"],
         "telemetryMarkerPresenceVerified": [marker.decode("ascii") for marker in TELEMETRY_MARKERS],

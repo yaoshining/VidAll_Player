@@ -45,6 +45,12 @@ for method in ['    NativeResult Stop(', '    void Release()']:
     body=extract(native,method)
     assert body.index('InvalidateCompletion();') < body.index('ControlHardwareObservation(')
 assert (args.mpv/'common/host_hw_output_api.h').read_bytes()==(ROOT/'native/mpv/host_hw_output_api.h').read_bytes()
+assert (args.mpv/'common/host_dv_output_api.h').read_bytes()==(ROOT/'native/mpv/host_dv_output_api.h').read_bytes()
+assert flip.index('pl_swapchain_submit_frame(') < flip.index('mp_dv_output_commit(') < flip.index('mp_hw_output_commit(')
+assert 'p->dv_observation.pending, p->dv_output_range' in flip
+assert draw.index('p->dv_output_el_attached = candidate->enhancement_layer != NULL') < draw.index('pl_render_image_mix(')
+assert draw.index('target.color.transfer == PL_COLOR_TRC_PQ') < draw.index('pl_render_image_mix(')
+assert event_loop.count('ReadPlaybackEvidence(player)') == 2
 c=r"""
 #include <assert.h>
 #include <stdatomic.h>
@@ -52,12 +58,13 @@ c=r"""
 #include <stdio.h>
 #include "common/hw-output-state.h"
 #include "common/host_hw_output_api.h"
+#include "common/dv-output-state.h"
 #define MPV_ERROR_INVALID_PARAMETER -4
 typedef pthread_mutex_t mp_mutex;
 #define mp_mutex_lock pthread_mutex_lock
 #define mp_mutex_unlock pthread_mutex_unlock
 struct mpv_global { atomic_ullong host_session_id; mp_mutex hw_output_lock;
- struct mp_hw_output_state hw_output; unsigned hw_output_suspend; uint64_t hw_output_surface_id; };
+ struct mp_hw_output_state hw_output; struct mp_dv_output_state dv_output; unsigned hw_output_suspend; uint64_t hw_output_surface_id; };
 struct MPContext {struct mpv_global*global;};
 typedef struct mpv_handle {struct MPContext*mpctx;} mpv_handle;
 struct vo_ohos_state {void* native_window;uint64_t surface_id;};
@@ -130,10 +137,40 @@ int main(void) {
   struct mp_hw_output_token after_load=mp_hw_output_admit(&q,17,2);
   assert(!mp_hw_output_queued_current(queued11,after_load,11,11,17,2));
  }
+ // Actual committed DV state: positive renderer dispatch, never source metadata.
+ struct mpv_global gd={.hw_output_lock=PTHREAD_MUTEX_INITIALIZER};struct MPContext cd={&gd};mpv_handle hd={&cd};
+ assert(mpv_host_hw_output_control_v1(&hd,MPV_HOST_HW_ATTACH,17,0,1,111)==0);
+ assert(mpv_host_hw_output_control_v1(&hd,MPV_HOST_HW_LOAD,17,1,1,0)==0);
+ mpv_host_dv_output_record dv={.size=sizeof(dv),.abi_version=MPV_HOST_DV_OUTPUT_ABI_VERSION};
+ assert(mpv_host_dv_output_snapshot_v1(&hd,&dv)==0 && !dv.submit_serial);
+ struct mp_hw_output_token dt=mp_hw_output_admit(&gd.hw_output,17,1);
+ mp_dv_output_commit(&gd.dv_output,&gd.hw_output,dt,true,true,false,MP_DV_RESHAPE|MP_DV_FEL,MPV_HOST_DV_RANGE_HDR10);
+ assert(mp_hw_output_unclassified(&gd.hw_output,dt)); // DV independent of HW confirmation
+ assert(mpv_host_dv_output_snapshot_v1(&hd,&dv)==0 && dv.flags==(MPV_HOST_DV_RPU_APPLIED|MPV_HOST_DV_EL_ATTACHED|MPV_HOST_DV_FEL_APPLIED) && dv.output_range==MPV_HOST_DV_RANGE_HDR10 && dv.load_generation==1);
+ struct mp_hw_output_token next_dv=mp_hw_output_admit(&gd.hw_output,17,1);
+ mp_dv_output_commit(&gd.dv_output,&gd.hw_output,next_dv,true,true,true,MP_DV_RESHAPE,MPV_HOST_DV_RANGE_HDR10);
+ assert(mp_hw_output_commit(&gd.hw_output,next_dv,e));
+ assert(mpv_host_dv_output_snapshot_v1(&hd,&dv)==0 && dv.flags==(MPV_HOST_DV_RPU_APPLIED|MPV_HOST_DV_EL_ATTACHED|MPV_HOST_DV_EL_RESIDUAL_INACTIVE));
+ // Same-frame cache redraw cannot replace proof and stale earlier token cannot resurrect it.
+ mp_dv_output_commit(&gd.dv_output,&gd.hw_output,dt,true,true,false,MP_DV_RESHAPE|MP_DV_FEL,MPV_HOST_DV_RANGE_HDR10);
+ assert(mpv_host_dv_output_snapshot_v1(&hd,&dv)==0 && !(dv.flags&MPV_HOST_DV_FEL_APPLIED));
+ next_dv=mp_hw_output_admit(&gd.hw_output,17,1);
+ mp_dv_output_commit(&gd.dv_output,&gd.hw_output,next_dv,false,true,false,MP_DV_RESHAPE|MP_DV_FEL,MPV_HOST_DV_RANGE_HDR10);
+ assert(mp_hw_output_unclassified(&gd.hw_output,next_dv));
+ assert(mpv_host_dv_output_snapshot_v1(&hd,&dv)==0 && !dv.flags && !dv.output_range);
+ assert(mpv_host_hw_output_control_v1(&hd,MPV_HOST_HW_SEEK,17,1,1,0)==0);
+ assert(mpv_host_dv_output_snapshot_v1(&hd,&dv)==0 && !dv.submit_serial);
+ assert(mpv_host_hw_output_control_v1(&hd,MPV_HOST_HW_DETACH,17,1,1,0)==0);
+ assert(mpv_host_hw_output_control_v1(&hd,MPV_HOST_HW_ATTACH,17,1,2,222)==0);
+ assert(mpv_host_hw_output_control_v1(&hd,MPV_HOST_HW_LOAD,17,2,2,0)==0);
+ mp_dv_output_commit(&gd.dv_output,&gd.hw_output,next_dv,true,true,false,MP_DV_RESHAPE|MP_DV_FEL,MPV_HOST_DV_RANGE_HDR10);
+ assert(mpv_host_dv_output_snapshot_v1(&hd,&dv)==0 && !dv.submit_serial);
+ dv.abi_version=0;assert(mpv_host_dv_output_snapshot_v1(&hd,&dv)<0);
+ puts("PASS actual DV submit state: flags/range, stale media and seek/surface, unknown and cache");
  puts("PASS actual producer prequeue 1/2 frame progression, current commit, stale epoch/media/surface/redraw rejection");
  puts("PASS actual producer control/snapshot and seek reset source with epoch doubles");
 }
-""".replace('API',extract(producer,'int mpv_host_hw_output_control_v1(')+'\n'+extract(producer,'int mpv_host_hw_output_snapshot_v1(')+'\n'+extract(vo,'static void vo_hw_output_invalidate(')+'\n'+extract(gpu,'static bool hw_output_current_or_confirmed(')+'\n'+extract(window,'uint64_t vo_ohos_surface_id('))
+""".replace('API',extract(producer,'int mpv_host_hw_output_control_v1(')+'\n'+extract(producer,'int mpv_host_hw_output_snapshot_v1(')+'\n'+extract(producer,'int mpv_host_dv_output_snapshot_v1(')+'\n'+extract(vo,'static void vo_hw_output_invalidate(')+'\n'+extract(gpu,'static bool hw_output_current_or_confirmed(')+'\n'+extract(window,'uint64_t vo_ohos_surface_id('))
 cpp=r"""
 #include <atomic>
 #include <cstdint>
@@ -146,14 +183,18 @@ cpp=r"""
 #include <vector>
 #include <mpv/client.h>
 #include "host_hw_output_api.h"
+#include "host_dv_output_api.h"
 struct mpv_handle{};
 namespace vidall::render { enum class RenderBackend {Vulkan,Software}; }
 mpv_host_hw_output_record record{};
+mpv_host_dv_output_record dvrecord{};
+bool dv_snapshot_ok=true;
 bool control_ok=true,snapshot_ok=true;
 int control(mpv_handle*,uint32_t,uint64_t,uint64_t,uint64_t,uint64_t){return control_ok?0:-1;}
 int snapshot(mpv_handle*,mpv_host_hw_output_record*out){if(!snapshot_ok)return -1;*out=record;return 0;}
+int dvsnapshot(mpv_handle*,mpv_host_dv_output_record*out){if(!dv_snapshot_ok)return -1;*out=dvrecord;return 0;}
 namespace vidall::runtime {
-void* ResolveMpvSymbol(const char* n){return !strcmp(n,"mpv_host_hw_output_control_v1")?reinterpret_cast<void*>(control):reinterpret_cast<void*>(snapshot);}
+void* ResolveMpvSymbol(const char* n){if(!strcmp(n,"mpv_host_hw_output_control_v1"))return reinterpret_cast<void*>(control);if(!strcmp(n,"mpv_host_dv_output_snapshot_v1"))return reinterpret_cast<void*>(dvsnapshot);return reinterpret_cast<void*>(snapshot);}
 }
 struct Harness {
  std::shared_ptr<mpv_handle> player_=std::make_shared<mpv_handle>();
@@ -179,6 +220,7 @@ struct Harness {
  }
  void end(int64_t entry){mpv_event_end_file event{};event.playlist_entry_id=entry;event.reason=MPV_END_FILE_REASON_EOF;CompleteFile(&event);}
  bool known(const char* s){return ReadHardwareEvidence(player_.get()).wire==s;}
+ std::string playback(){return ReadPlaybackEvidence(player_.get()).wire;}
  METHODS
 };
 int main(){
@@ -194,6 +236,13 @@ int main(){
  Harness h;
  record={sizeof(record),MPV_HOST_HW_OUTPUT_ABI_VERSION,9,3,4,7,1,MPV_HOST_HW_HARDWARE,0};
  assert(h.known("|hw1|hardware|3|4|7"));
+ dvrecord={sizeof(dvrecord),MPV_HOST_DV_OUTPUT_ABI_VERSION,9,3,4,7,1,MPV_HOST_DV_RPU_APPLIED|MPV_HOST_DV_EL_ATTACHED|MPV_HOST_DV_FEL_APPLIED,MPV_HOST_DV_RANGE_HDR10};
+ assert(h.playback()=="|dv1|||1|1|FEL|1|HDR10|hw1|hardware|3|4|7");
+ dvrecord.load_generation=2;assert(h.playback()=="|hw1|hardware|3|4|7");dvrecord.load_generation=3;
+ dvrecord.flags=MPV_HOST_DV_FEL_APPLIED;assert(h.playback()=="|hw1|hardware|3|4|7");
+ dvrecord.flags=MPV_HOST_DV_RPU_APPLIED|MPV_HOST_DV_EL_ATTACHED|MPV_HOST_DV_EL_RESIDUAL_INACTIVE;
+ assert(h.playback()=="|dv1|||1|1||0|HDR10|hw1|hardware|3|4|7");
+ dv_snapshot_ok=false;assert(h.playback()=="|hw1|hardware|3|4|7");dv_snapshot_ok=true;
  record.state=MPV_HOST_HW_SOFTWARE;assert(h.known("|hw1|software|3|4|7"));
  record.surface_generation=5;assert(h.known("|hw1|unknown|0|0|0"));
  record.surface_generation=4;record.load_generation=2;assert(h.known("|hw1|unknown|0|0|0"));
@@ -240,9 +289,10 @@ int main(){
  assert(h.hwEvidenceFence_->load()==re+2 && h.known("|hw1|unknown|0|0|0"));
  std::cout<<"PASS actual HAR evidence read/control source with tuple and revision doubles\n";
 }
-""".replace('REDISPATCH',redispatch).replace('METHODS','\n'.join(extract(native, marker) for marker in ['    std::uint64_t BeginCompletion(','    void InvalidateCompletion(', '    void CompletionReply(', '    void CompleteFile(', '    void RefreshHardwareObservation(', '    bool ControlHardwareObservation('])+'\n'+extract(native,'    struct HardwareEvidence')+';\n'+extract(native,'    HardwareEvidence ReadHardwareEvidence('))
+""".replace('REDISPATCH',redispatch).replace('METHODS','\n'.join(extract(native, marker) for marker in ['    std::uint64_t BeginCompletion(','    void InvalidateCompletion(', '    void CompletionReply(', '    void CompleteFile(', '    void RefreshHardwareObservation(', '    bool ControlHardwareObservation('])+'\n'+extract(native,'    struct HardwareEvidence')+';\n'+extract(native,'    HardwareEvidence ReadHardwareEvidence(')+'\n'+extract(native,'    HardwareEvidence ReadPlaybackEvidence('))
 parser=(ROOT/'packages/vidall-player/src/main/ets/internal/hardwareOutputObservation.ets').read_text()
-ts=parser+r"""
+dv_parser=(ROOT/'packages/vidall-player/src/main/ets/internal/dolbyVisionObservation.ets').read_text().split('\n',1)[1]
+ts=parser+'\ninterface DolbyVisionObservation {profile?:number;baseLayerCompatibilityId?:number;rpuApplied?:boolean;enhancementLayerPresent?:boolean;enhancementLayerType?:\"MEL\"|\"FEL\";enhancementLayerApplied?:boolean;outputDynamicRange?:\"SDR\"|\"HDR10\"|\"HLG\"|\"unknown\";}\n'+dv_parser+r"""
 import assert from 'node:assert/strict';
 const old=Array(15).fill('');old[1]='ohcodec';old[14]='vulkan';
 assert.equal(parseHardwareOutputObservation(old,3,4),undefined);
@@ -257,6 +307,11 @@ assert.equal(parseHardwareOutputObservation(wire('unknown','3','4','7'),3,4),und
 assert.deepEqual(stripHardwareOutputSuffix(wire('hardware','3','4','7')),old);
 const dv=[...old,'dv1','5','0','1','0','unknown','0','HDR10'];
 assert.deepEqual(stripHardwareOutputSuffix([...dv,'hw1','hardware','3','4','7']),dv);
+const committed=[...old,'dv1','','','1','1','FEL','1','HDR10'];
+assert.deepEqual(parseDolbyVisionObservation(committed,'vulkan'),{rpuApplied:true,enhancementLayerPresent:true,enhancementLayerType:'FEL',enhancementLayerApplied:true,outputDynamicRange:'HDR10'});
+assert.equal(parseDolbyVisionObservation([...old,'dv1','5','','1','1','FEL','1','HDR10'],'vulkan'),undefined);
+assert.equal(parseDolbyVisionObservation(committed,'opengles'),undefined);
+assert.equal(parseDolbyVisionObservation([...old,'dv1','','','1','1','FEL','1','DOLBY_VISION'],'vulkan'),undefined);
 console.log('PASS actual hardware wire parser with legacy and stale tuple, preserves dv1');
 """
 with tempfile.TemporaryDirectory() as td:
