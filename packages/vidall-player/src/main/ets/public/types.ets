@@ -49,10 +49,23 @@ export interface PlayerLoadIdentity {
   readonly loadGeneration: string;
 }
 
+// 仅允许调用方显式批准的私有 WebDAV 证书。PEM 必须为 app 私有内容寻址文件；
+// sha256 是已保存 PEM 原始字节摘要，而不是通过网络自动采集的信任。
+export interface WebDavHttpsTrust {
+  readonly origin: string;
+  readonly certificatePemPath: string;
+  readonly certificatePemSha256: string;
+  // 用户批准的证书 DER 原字节 SHA-256，实际 TLS peer leaf 必须精确匹配。
+  readonly certificateDerSha256: string;
+  readonly peerName: string;
+}
+
 export interface MediaSource {
   kind: 'localFile' | 'http' | 'https' | 'hls' | 'dash' | 'localhostProxy' | 'smb';
   uri: string;
   headers?: Record<string, string>;
+  // 仅直接 RFC1918 IPv4 HTTPS Matroska 文件，省略时维持普通 TLS 验证。
+  webDavHttpsTrust?: WebDavHttpsTrust;
   externalAudio?: ExternalAudio[];
   externalSubtitles?: ExternalSubtitle[];
   proxyLeaseId?: string;

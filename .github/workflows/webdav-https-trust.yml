@@ -1,0 +1,39 @@
+name: WebDAV HTTPS 源专属信任回归
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/webdav-https-trust.yml'
+      - 'native/runtime/webdav_https_trust*.h'
+      - 'native/tests/webdav-https-trust*'
+      - 'packages/vidall-player/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 源专属 trust 参数与命令隔离
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -I native/runtime native/tests/webdav-https-trust.test.cpp -o "$RUNNER_TEMP/webdav-trust"
+          "$RUNNER_TEMP/webdav-trust"
+          python3 -B native/tests/host-survival/load-entry.test.py
+          python3 -B native/tests/completion-event.test.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 外挂轨道切源身份及等待回归（宿主）
+        run: python3 -B native/tests/webdav-https-external-ready.test.py
+      - name: 系统已有 FFmpeg 开发接口（不构建 producer）
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libavformat-dev libavutil-dev pkg-config
+          c++ -std=c++17 -Wall -Wextra -Werror -I native/runtime native/tests/webdav-https-trust-ffmpeg.test.cpp \
+            $(pkg-config --cflags --libs libavformat libavutil) -o "$RUNNER_TEMP/webdav-trust-ffmpeg"
+          "$RUNNER_TEMP/webdav-trust-ffmpeg" --unpatched
+      # TLS 真正握手/重定向/leaf pin 测试由 ohos_ijkplayer 固定 FFmpeg9.1/GnuTLS 工作流执行。

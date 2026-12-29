@@ -1,6 +1,7 @@
 export type NativeResultCode =
   'PLAYER_EVENT_QUEUE_FULL' | 'CALLBACK_RESOURCE_LIMIT' | 'SESSION_RESOURCE_LIMIT' | 'INVALID_PLAYBACK_MODE' | 'OK' | 'RELEASED' | 'ALREADY_RELEASED' | 'FEATURE_UNSUPPORTED' |
-  'RUNTIME_ENV_CLOSED' | 'PLAYER_RECOVERY_PENDING' | 'RUNTIME_RECOVERY_UNAVAILABLE' | 'PLAYER_TERMINAL' | 'RUNTIME_NOT_READY' | 'RUNTIME_CONFIG_INVALID' | 'RUNTIME_CONFIG_CONFLICT' | 'RUNTIME_ABI_MISMATCH' | 'RUNTIME_TERMINAL_REGISTER_FAILED' | 'RUNTIME_TERMINAL_ENABLE_FAILED' | 'RUNTIME_MONITOR_FAILED' | 'NATIVE_WORK_CANCELLED' | 'NATIVE_WORK_QUEUE_FULL' | 'NATIVE_WORK_QUEUE_FAILED' | 'NATIVE_PLAYBACK_FAILED' | 'SURFACE_UNAVAILABLE' | 'RENDER_BACKEND_UNAVAILABLE' | 'INPUT_INVALID';
+  'RUNTIME_ENV_CLOSED' | 'PLAYER_RECOVERY_PENDING' | 'RUNTIME_RECOVERY_UNAVAILABLE' | 'PLAYER_TERMINAL' | 'RUNTIME_NOT_READY' | 'RUNTIME_CONFIG_INVALID' | 'RUNTIME_CONFIG_CONFLICT' | 'RUNTIME_ABI_MISMATCH' | 'RUNTIME_TERMINAL_REGISTER_FAILED' | 'RUNTIME_TERMINAL_ENABLE_FAILED' | 'RUNTIME_MONITOR_FAILED' | 'NATIVE_WORK_CANCELLED' | 'NATIVE_WORK_QUEUE_FULL' | 'NATIVE_WORK_QUEUE_FAILED' | 'NATIVE_PLAYBACK_FAILED' | 'SURFACE_UNAVAILABLE' | 'RENDER_BACKEND_UNAVAILABLE' | 'INPUT_INVALID' |
+  'WEBDAV_TLS_TRUST_INVALID' | 'WEBDAV_TLS_TRUST_UNAVAILABLE' | 'WEBDAV_TLS_SOURCE_RESTRICTED' | 'WEBDAV_TLS_SOURCE_PENDING';
 
 export interface NativeSessionResult {
   ok: boolean;
@@ -42,7 +43,8 @@ export interface NativeSessionModule {
   attachSurface(handle: number, surfaceId: string, generation: number, width: number, height: number): Promise<NativeSessionResult>;
   resizeSurface(handle: number, surfaceId: string, generation: number, width: number, height: number): Promise<NativeSessionResult>;
   detachSurface(handle: number, generation: number): Promise<NativeSessionResult>;
-  load(handle: number, uri: string, headerFields: string, smbUsername: string, smbPassword: string, loadGeneration?: number): Promise<NativeSessionResult>;
+  load(handle: number, uri: string, headerFields: string, smbUsername: string, smbPassword: string, loadGeneration?: number,
+    trustOrigin?: string, certificatePemPath?: string, certificatePemSha256?: string, certificateDerSha256?: string, peerName?: string): Promise<NativeSessionResult>;
   play(handle: number): Promise<NativeSessionResult>;
   pause(handle: number): Promise<NativeSessionResult>;
   stop(handle: number): Promise<NativeSessionResult>;

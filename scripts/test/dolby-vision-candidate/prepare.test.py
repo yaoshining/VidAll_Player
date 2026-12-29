@@ -86,8 +86,9 @@ class CandidateTests(unittest.TestCase):
         content = b'{"candidate": true}'
         lib = b"test-library"
         codec = b"test-codec-library"
+        fmt = b"test-format-library"
         with tarfile.open(tar, "w:gz") as f:
-            for name, data in (("./manifest.json", content), ("./lib/libmpv.so", lib), ("./lib/libavcodec.so.63", codec)):
+            for name, data in (("./manifest.json", content), ("./lib/libmpv.so", lib), ("./lib/libavcodec.so.63", codec), ("./lib/libavformat.so.63", fmt)):
                 info = tarfile.TarInfo("../escape" if bad and "libmpv" in name else name)
                 info.size = len(data)
                 f.addfile(info, io.BytesIO(data))
@@ -97,6 +98,8 @@ class CandidateTests(unittest.TestCase):
         library.write_bytes(lib)
         codec_library = self.root / "libavcodec.so.63"
         codec_library.write_bytes(codec)
+        format_library = self.root / "libavformat.so.63"
+        format_library.write_bytes(fmt)
         archive = self.root / "artifact.zip"
         with zipfile.ZipFile(archive, "w") as z:
             z.write(tar, "004-normal-core-ffmpeg9-dovi-candidate.tar.gz")
@@ -104,7 +107,8 @@ class CandidateTests(unittest.TestCase):
         lock = {"zipBytes": archive.stat().st_size, "zipSHA256": P.digest(archive),
                 "tarSHA256": P.digest(tar), "manifestSHA256": P.digest(manifest),
                 "libmpvSHA256": P.digest(library), "libmpvBytes": len(lib),
-                "libavcodecSHA256": P.digest(codec_library), "libavcodecBytes": len(codec)}
+                "libavcodecSHA256": P.digest(codec_library), "libavcodecBytes": len(codec),
+                "libavformatSHA256": P.digest(format_library), "libavformatBytes": len(fmt)}
         return archive, lock
 
     def test_fixed_zip_and_tar(self):
@@ -116,6 +120,28 @@ class CandidateTests(unittest.TestCase):
         lock["libavcodecSHA256"] = "0" * 64
         with self.assertRaises(ValueError):
             P.unpack(archive, self.root / "verified", lock)
+
+    def test_wrong_tls_format_hash(self):
+        archive, lock = self.fixture()
+        lock["libavformatSHA256"] = "0" * 64
+        with self.assertRaises(ValueError):
+            P.unpack(archive, self.root / "verified", lock)
+
+    def test_tls_peer_pin_static_capability(self):
+        import copy
+        m = {"source": {"tlsPeerPin": copy.deepcopy(V.TLS_PEER_PIN)}}
+        cfg = "#define CONFIG_GNUTLS 1\n#define CONFIG_OPENSSL 0\n#define CONFIG_MBEDTLS 0\n#define CONFIG_LIBTLS 0\n"
+        data = b"\0".join(V.TLS_PIN_MARKERS)
+        V.check_tls_peer_pin(m, cfg, data)
+        for marker in V.TLS_PIN_MARKERS:
+            with self.assertRaises(ValueError):
+                V.check_tls_peer_pin(m, cfg, data.replace(marker, b""))
+        with self.assertRaises(ValueError):
+            V.check_tls_peer_pin(m, cfg.replace("GNUTLS 1", "GNUTLS 0"), data)
+        for version in (True, 2):
+            m["source"]["tlsPeerPin"]["version"] = version
+            with self.assertRaises(ValueError):
+                V.check_tls_peer_pin(m, cfg, data)
 
     def test_wrong_zip_hash(self):
         archive, lock = self.fixture()

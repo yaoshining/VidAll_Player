@@ -83,7 +83,8 @@ def unpack(zip_path, out, lock):
     if digest(sdk / "manifest.json") != lock["manifestSHA256"] or (
             sdk / "manifest.json").read_bytes() != external_manifest.read_bytes():
         raise ValueError("internal/external manifest mismatch")
-    for name, key in (("libmpv.so", "libmpv"), ("libavcodec.so.63", "libavcodec")):
+    for name, key in (("libmpv.so", "libmpv"), ("libavcodec.so.63", "libavcodec"),
+                      ("libavformat.so.63", "libavformat")):
         lib = sdk / "lib" / name
         if lib.stat().st_size != lock[key + "Bytes"] or digest(lib) != lock[key + "SHA256"]:
             raise ValueError("actual cooperative core size/SHA differs: " + name)
@@ -101,7 +102,7 @@ def verify(sdk, lock, readelf, nm):
         print(proc.stderr, file=sys.stderr)
         raise ValueError("candidate ELF consumer verification failed")
     result = json.loads(proc.stdout)
-    if result.get("combinedCandidateAbiVerified") is not True or result.get("formalArtifactAllowed") is not False:
+    if result.get("combinedCandidateAbiVerified") is not True or result.get("formalArtifactAllowed") is not False or result.get("tlsPeerPinStaticCapabilityVerified") is not True:
         raise ValueError("candidate verifier refused")
     return result
 

@@ -24,6 +24,7 @@ if not legacy:
     reply_line=method('if (event->event_id == MPV_EVENT_COMMAND_REPLY) {')
     assert 'CompletionReply(*event);' in reply_line and 'RefreshHardwareObservation(loadedEntry);' in reply_line
     stop=method('NativeResult Stop(')
+    add_external=method('NativeResult AddExternalTrack(')
     release=method('void Release()')
     assert stop.index('InvalidateCompletion();') < stop.index('mpv_command_async(')
     assert release.index('InvalidateCompletion();') < release.index('released_ = true;') < release.index('eventThread_.join()')
@@ -32,6 +33,7 @@ if not legacy:
 code=r'''
 #include "session_isolation.h"
 #include "environment_lifetime.h"
+#include "webdav_https_trust.h"
 #include <atomic>
 #include <cstdlib>
 #include <mutex>
@@ -52,7 +54,10 @@ static constexpr int napi_tsfn_nonblocking=0,napi_ok=0;
 static bool legacyCore=std::getenv("VIDALL_TEST_LEGACY_LOAD")!=nullptr;
 static uint64_t requested=0,boundSession=0;static int submitResult=0,hostCalls=0;
 static std::function<void()> onSubmit;
-static std::string submittedUri;
+static std::string submittedUri;static std::vector<std::string> submittedArgs;
+namespace vidall::network { bool fileApproved=true, backendApproved=true;
+bool verifiedCertificateFile(const std::string&,const std::string&,const std::string&){return fileApproved;}
+bool supportsVerifiedWebDavTls(){return backendApproved;} }
 // Completion 测试不连接 NAS；Registry 本身另由 smb-stream/run.sh 验证。
 namespace vidall::smb {
 static bool IsSmbUri(const std::string& uri){return uri.compare(0,6,"smb://")==0;}
@@ -65,7 +70,7 @@ struct TicketStub {
 
 #define mpv_command_async test_command_async
 #include <mpv/client.h>
-extern "C" int test_command_async(mpv_handle*,uint64_t userdata,const char**args){requested=userdata;submittedUri=args[1]?args[1]:"";if(onSubmit)onSubmit();return submitResult;}
+extern "C" int test_command_async(mpv_handle*,uint64_t userdata,const char**args){requested=userdata;submittedUri=args[1]?args[1]:"";submittedArgs.clear();for(size_t i=0;args[i];++i)submittedArgs.emplace_back(args[i]);if(onSubmit)onSubmit();return submitResult;}
 #define RTLD_DEFAULT nullptr
 static int host_load(mpv_handle*p,uint64_t generation,uint64_t session,const char**args){boundSession=session;hostCalls++;return test_command_async(p,generation,args);}
 namespace vidall::runtime { static void* ResolveMpvSymbol(const char*name){assert(!strcmp(name,"mpv_host_loadfile_async"));return legacyCore?nullptr:reinterpret_cast<void*>(host_load);} }
@@ -85,6 +90,7 @@ int mpv_set_option_string(void*,const char*,const char*){return 0;}
 Handle player_;bool diagnosticsStopped_=false,firstFrameSent_=false; EXTRAS
 std::atomic<bool> hwObservationMediaActive_{false};
 bool hwObservationBound_=false;
+bool completionWebDavTrust_=false;std::atomic<bool> webDavTrustRestricted_{false};
 std::shared_ptr<std::atomic<uint64_t>> hwEvidenceFence_=std::make_shared<std::atomic<uint64_t>>(2);
 enum {MPV_HOST_HW_LOAD=3,MPV_HOST_HW_STOP=5};
 bool ControlHardwareObservation(unsigned,uint64_t,uint64_t,uint64_t){return true;}
@@ -93,6 +99,7 @@ bool verifyOrder=false;std::atomic<bool> preparing{false};
 void Dispatch(const std::string& type,const std::string& message){if(type=="state"&&message=="preparing")preparing=true;if(type=="error")errors.push_back(eventEpoch_); if(type=="state"&&message=="completed")sent.push_back({eventEpoch_,generation_});}
 LOAD
 @@STOP@@
+@@ADD_EXTERNAL@@
 void process(mpv_event* event){do { @@REPLY@@ @@END_BLOCK@@ } while(false);}
 
 void QueueEventLocked(const std::string&type,const std::string&message,uint64_t epoch){
@@ -125,6 +132,24 @@ int main(){
   h.reply(3,10);assert(!h.Load("same://input","","","",1,3).ok);assert(h.eventEpoch_==3);h.end(10);assert(h.sent.size()==1);
   assert(!h.Load("same://input","","","",1,2).ok);assert(!h.Load("same://input","","","",1,9007199254740992ULL).ok);
   assert(h.Load("same://input","","","",1,5).ok);assert(requested==5&&h.eventEpoch_==5);}
+ {Harness h;
+  const std::string sha(64,'a'),der(64,'b'),origin="https://192.168.1.2:5006";
+  const std::string uri=origin+"/safe%20name.mkv",pem="/data/storage/el2/base/haps/entry/files/vidall-webdav-trust/"+sha+".pem";
+  assert(!h.Load(uri,"","","",1,1,"https://192.168.1.3:5006",pem,sha,der,"UGREEN").ok&&h.eventEpoch_==0);
+  vidall::network::fileApproved=false;assert(!h.Load(uri,"","","",1,1,origin,pem,sha,der,"UGREEN").ok&&h.eventEpoch_==0);vidall::network::fileApproved=true;
+  vidall::network::backendApproved=false;assert(!h.Load(uri,"","","",1,1,origin,pem,sha,der,"UGREEN").ok&&h.eventEpoch_==0);vidall::network::backendApproved=true;
+  assert(h.Load(uri,"Authorization: Basic fixture","","",1,1,origin,pem,sha,der,"UGREEN").ok);
+  assert(submittedArgs.size()==5&&submittedArgs[1]=="lavf://"+uri&&submittedArgs[3]=="-1"&&submittedArgs[4].find("tls-verify=yes")!=std::string::npos&&submittedArgs[4].find("max_redirects=0")!=std::string::npos&&submittedArgs[4].find("vidall_peer_cert_sha256="+der)!=std::string::npos&&submittedArgs[4].find("Basic fixture")==std::string::npos);
+  assert(h.webDavTrustRestricted_);assert(std::string(h.AddExternalTrack("subtitle","https://outside.test/sub.srt",1).error)=="WEBDAV_TLS_SOURCE_RESTRICTED");h.reply(1,10);h.loadedEntry=10;h.RefreshHardwareObservation(h.loadedEntry);assert(h.webDavTrustRestricted_);
+  assert(h.Load("https://public.example/test.mkv","","","",1,2).ok);
+  assert(submittedArgs.size()==3&&h.webDavTrustRestricted_); // 旧受限媒体仍可能播放
+  assert(std::string(h.AddExternalTrack("subtitle","https://public.example/sub.srt",1).error)=="WEBDAV_TLS_SOURCE_PENDING");
+  assert(submittedArgs[0]=="loadfile");
+  h.reply(2,11);h.RefreshHardwareObservation(10);assert(h.webDavTrustRestricted_); // 旧 loaded 不能解除
+  h.loadedEntry=11;h.RefreshHardwareObservation(11);assert(!h.webDavTrustRestricted_);
+  assert(h.AddExternalTrack("subtitle","https://public.example/sub.srt",1).ok&&submittedArgs[0]=="sub-add");
+  submitResult=-1;assert(!h.Load(uri,"","","",1,3,origin,pem,sha,der,"UGREEN").ok&&!h.webDavTrustRestricted_);submitResult=0;
+ }
  {Harness h;auto old=h.BeginCompletion();h.reply(old,10);auto next=h.BeginCompletion();h.reply(next,11);h.end(10,MPV_END_FILE_REASON_ERROR);assert(h.errors.empty());h.end(11,MPV_END_FILE_REASON_ERROR);h.end(11);assert(h.sent.empty()&&h.errors.size()==1&&h.errors[0]==next);}
  {Harness h;auto e=h.BeginCompletion();h.end(10,MPV_END_FILE_REASON_ERROR);h.end(10);h.reply(e,10);assert(h.sent.empty()&&h.errors.size()==1);}
  {Harness h;auto e=h.BeginCompletion();h.end(9);h.reply(e,10);assert(h.sent.empty());h.end(10);assert(h.sent.size()==1);}
@@ -143,7 +168,7 @@ int main(){
  for(int mode=0;mode<6;mode++){Harness h;auto e=h.BeginCompletion();mpv_node values[2]{};for(auto &v:values){v.format=MPV_FORMAT_INT64;v.u.int64=10;}char key[]="playlist_entry_id";char* keys[]={key,key};mpv_node_list list{mode==3?2:1,values,keys};mpv_event_command c{};c.result.format=mode==2?MPV_FORMAT_STRING:MPV_FORMAT_NODE_MAP;c.result.u.list=&list;mpv_event event{};event.reply_userdata=e;event.error=mode==0?-1:0;event.data=mode==1?nullptr:&c;if(mode==4)values[0].format=MPV_FORMAT_DOUBLE;if(mode==5)values[0].u.int64=-1;h.CompletionReply(event);h.reply(e,10);h.end(10);assert(h.sent.empty());}
  {Harness h;auto e=h.BeginCompletion();h.reply(e,10);std::thread t([&]{h.InvalidateCompletion();});t.join();h.end(10);assert(h.sent.empty());}
 }
-'''.replace('METHODS',methods).replace('EXTRAS',extras).replace('\nLOAD\n','\n'+load+'\n').replace('@@STOP@@',stop if not legacy else '').replace('@@REPLY@@',reply_line).replace('@@END_BLOCK@@',end_block)
+'''.replace('METHODS',methods).replace('EXTRAS',extras).replace('\nLOAD\n','\n'+load+'\n').replace('@@STOP@@',stop if not legacy else '').replace('@@ADD_EXTERNAL@@',add_external if not legacy else '').replace('@@REPLY@@',reply_line).replace('@@END_BLOCK@@',end_block)
 if legacy:
     # 原始生产END_FILE分支仅清缓存，不会投递completed；该断言应语义失败。
     before=code[:code.index('int main(){')]

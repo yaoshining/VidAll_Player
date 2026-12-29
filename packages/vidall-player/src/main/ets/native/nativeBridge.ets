@@ -55,10 +55,11 @@ function nativeFailure(result: NativeSessionResult): PlayerFailure {
   const renderFailure = result.code === 'SURFACE_UNAVAILABLE' || backendUnavailable;
   const inputFailure = result.code === 'INPUT_INVALID';
   const released = result.code === 'RELEASED';
+  const tlsTrustFailure = result.code === 'WEBDAV_TLS_TRUST_INVALID' || result.code === 'WEBDAV_TLS_TRUST_UNAVAILABLE' || result.code === 'WEBDAV_TLS_SOURCE_RESTRICTED' || result.code === 'WEBDAV_TLS_SOURCE_PENDING';
   return new PlayerFailure({
-    domain: renderFailure ? 'render' : (inputFailure ? 'input' : (released ? 'lifecycle' : 'native')),
+    domain: tlsTrustFailure ? 'security' : (renderFailure ? 'render' : (inputFailure ? 'input' : (released ? 'lifecycle' : 'native'))),
     code: result.code,
-    message: eventFailure ? '播放器事件处理失败，请释放会话后重新打开视频。' : backendUnavailable ? '当前设备没有可用的 MPV 渲染后端。' :
+    message: tlsTrustFailure ? '当前 WebDAV HTTPS 信任证书、媒体范围或安全约束不符合要求。请检查来源证书配置。' : eventFailure ? '播放器事件处理失败，请释放会话后重新打开视频。' : backendUnavailable ? '当前设备没有可用的 MPV 渲染后端。' :
       (renderFailure ? '当前没有可用的 XComponent 画面。' :
       (inputFailure ? '原生播放器参数无效。' :
         (released ? '播放器会话已释放。' : 'libmpv 原生操作失败。'))),
@@ -185,6 +186,13 @@ class HarNativePlayerBridge implements NativePlayerBridge {
     const credentials = extractSmbCredentials(source);
     const uri = source.uri;
     const headers = source.kind === 'smb' ? '' : buildHttpHeaderFieldsOption(source.headers);
+    // 调用方可在异步初始化期间修改 source；保留本次实际加载发起时的独立信任字段。
+    const sourceTrust = source.webDavHttpsTrust;
+    const trustOrigin = sourceTrust?.origin;
+    const trustPemPath = sourceTrust?.certificatePemPath;
+    const trustPemSha = sourceTrust?.certificatePemSha256;
+    const trustDerSha = sourceTrust?.certificateDerSha256;
+    const trustPeer = sourceTrust?.peerName;
     return this.run((handle: number): Promise<NativeSessionResult> => {
       const generation = requestedGeneration ?? this.loadGeneration + 1;
       if (!Number.isSafeInteger(generation) || generation <= this.loadGeneration) {
@@ -201,6 +209,10 @@ class HarNativePlayerBridge implements NativePlayerBridge {
       }
       assertPlayerRuntimeReady(this.runtimeGeneration, this.compatible);
       if (this.released) throw nativeFailure({ ok: false, handle, code: 'RELEASED' });
+      if (sourceTrust !== undefined) {
+        return nativeSession.load(handle, uri, headers, credentials.username, credentials.password, generation,
+          trustOrigin ?? '', trustPemPath ?? '', trustPemSha ?? '', trustDerSha ?? '', trustPeer ?? '');
+      }
       return nativeSession.load(handle, uri, headers, credentials.username, credentials.password, generation);
     });
   }

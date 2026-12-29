@@ -33,6 +33,7 @@ export class PlayerSession implements VidAllPlayer {
   private readonly nativeBridge: NativePlayerBridge;
   private surface?: PlayerSurface;
   private source?: MediaSource;
+  private sourceWebDavTrusted: boolean = false;
   private diagnosticsRevision: number = 0;
   private diagnosticsClosed: boolean = false;
   private diagnosticsPending?: Promise<PlayerDiagnosticsSnapshot>;
@@ -83,6 +84,8 @@ export class PlayerSession implements VidAllPlayer {
   // 串行队列执行前先撤销上一次加载的播完资格，覆盖已投递到 JS 的 EOF。
   private mediaRequest: number = 0;
   private loadedRequest: number = -1;
+  // 仅撤销真正失败的已提交媒体，不能撤销在串行队列中等待的新 load 请求。
+  private failedMediaRequest: number = -2;
   private pendingFileEnd?: NativeBridgeEvent;
   private firstFrameDelivered: boolean = false;
   private leaseEpoch: number = 0;
@@ -185,12 +188,18 @@ export class PlayerSession implements VidAllPlayer {
       // 重置 position 节流窗口，让新媒体的第一个 position 事件能立即下发，而不是
       // 被上一媒体最后一次 emit 的 100ms 窗口卡住。
       this.lastPositionEmitAtMs = 0;
+      const trusted = source.webDavHttpsTrust !== undefined;
+      // 声明的外挂 URI/元数据在命令发起时快照，避免等待加载时被调用者修改。
+      const audio = source.externalAudio?.map((item: ExternalAudio): ExternalAudio => ({uri: item.uri, title: item.title, language: item.language}));
+      const subtitles = source.externalSubtitles?.map((item: ExternalSubtitle): ExternalSubtitle => ({uri: item.uri, title: item.title, format: item.format}));
       return this.nativeBridge.load(source, loadGeneration, onIdentity).then(() => {
         if (playerTerminalError(this.runtimeGeneration, this.compatible) !== undefined) throw new Error('PLAYER_TERMINAL');
+        if (request === this.failedMediaRequest) {
+          throw lifecycleFailure('LOAD_IDENTITY_REJECTED', '媒体请求已失效。');
+        }
         this.source = source;
-        this.tracks = this.createExternalAudioTracks(source.externalAudio).concat(
-        this.createExternalSubtitleTracks(source.externalSubtitles, source.externalAudio?.length ?? 0)
-      );
+        this.sourceWebDavTrusted = trusted;
+        this.tracks = [];
       this.recovery.clear();
       if (source.kind === 'localhostProxy' && source.proxyLeaseId !== undefined) {
         this.leaseEpoch++;
@@ -206,28 +215,30 @@ export class PlayerSession implements VidAllPlayer {
       if (this.tracks.length > 0) {
         this.emitTracks();
       }
-      // MediaSource.externalAudio/externalSubtitles 此前只在此处生成了 ETS 侧的
-      // PlayerTrack 记录（音轨/字幕在 UI 上"看起来"存在），但从未真正转发给原生
-      // mpv 会话（sub-add/audio-add 只有 addExternalSubtitle()/addExternalAudio()
-      // 这两个独立 API 会调用）。导致通过 load() 一次性传入外挂字幕/音频时，选中
-      // 的轨道在 mpv 里根本不存在，字幕自然无法被解析/渲染。这里在 load 成功后
-      // 立即把 source 里声明的外挂音频/字幕逐一推送到原生层，与 addExternalAudio/
-      // addExternalSubtitle 走同一条原生命令，保持两条路径行为一致。
-      const externalTrackPushes: Promise<void>[] = [];
-      if (source.externalAudio !== undefined) {
-        for (let index = 0; index < source.externalAudio.length; index++) {
-          externalTrackPushes.push(this.nativeBridge.addExternalAudio(source.externalAudio[index].uri));
+      // 切回普通媒体时旧 WebDAV 保护可能仍有效，等待对应新媒体实际确认后再提交；只发布原生已接受的轨道。
+      let pushes = Promise.resolve();
+      if (audio !== undefined) {
+        for (let index = 0; index < audio.length; index++) {
+          const item = audio[index];
+          pushes = pushes.then(() => this.submitExternalTrack('audio', item.uri, request)).then(() => {
+            this.requireCurrentMediaRequest(request);
+            this.tracks.push({ id: this.nextTrackId(), kind: 'audio', title: item.title, language: item.language, selected: false, recognitionStatus: 'recognized' });
+            this.emitTracks();
+          });
         }
       }
-      if (source.externalSubtitles !== undefined) {
-        for (let index = 0; index < source.externalSubtitles.length; index++) {
-          externalTrackPushes.push(this.nativeBridge.addExternalSubtitle(source.externalSubtitles[index].uri));
+      if (subtitles !== undefined) {
+        for (let index = 0; index < subtitles.length; index++) {
+          const item = subtitles[index];
+          pushes = pushes.then(() => this.submitExternalTrack('subtitle', item.uri, request)).then(() => {
+            this.requireCurrentMediaRequest(request);
+            this.tracks.push({ id: this.nextTrackId(), kind: 'subtitle', title: item.title, selected: false,
+              recognitionStatus: item.format === 'pgs' || item.format === 'vobsub' ? 'recognized' : 'renderable' });
+            this.emitTracks();
+          });
         }
       }
-      if (externalTrackPushes.length > 0) {
-        return Promise.all(externalTrackPushes).then(() => {});
-      }
-      return Promise.resolve();
+      return pushes;
       });
     });
   }
@@ -336,10 +347,19 @@ export class PlayerSession implements VidAllPlayer {
   addExternalAudio(audio: ExternalAudio): Promise<void> {
     return this.enqueue('addExternalAudio', () => {
       this.requireActiveSessionState('addExternalAudio');
+      if (this.sourceWebDavTrusted) {
+        throw lifecycleFailure('WEBDAV_TLS_SOURCE_RESTRICTED', '受信任 WebDAV HTTPS 会话不允许外挂媒体。');
+      }
       validateExternalAudio(audio);
-      this.tracks.push({ id: this.nextTrackId(), kind: 'audio', title: audio.title, language: audio.language, selected: false, recognitionStatus: 'recognized' });
-      this.emitTracks();
-      return this.nativeBridge.addExternalAudio(audio.uri);
+      const uri = audio.uri;
+      const track: PlayerTrack = { id: this.nextTrackId(), kind: 'audio', title: audio.title, language: audio.language, selected: false, recognitionStatus: 'recognized' };
+      const request = this.loadedRequest;
+      return this.submitExternalTrack('audio', uri, request, true).then(() => {
+        this.requireCurrentMediaRequest(request);
+        this.requireActiveSessionState('addExternalAudio');
+        this.tracks.push(track);
+        this.emitTracks();
+      });
     });
   }
 
@@ -348,18 +368,52 @@ export class PlayerSession implements VidAllPlayer {
       // 网络失败或停止后进入 error/idle 状态：source 可能仍存在，但会话已不可
       // 继续编辑轨道，需与 selectTrack/setSubtitleDelay 一致地要求活跃状态。
       this.requireActiveSessionState('addExternalSubtitle');
+      if (this.sourceWebDavTrusted) {
+        throw lifecycleFailure('WEBDAV_TLS_SOURCE_RESTRICTED', '受信任 WebDAV HTTPS 会话不允许外挂媒体。');
+      }
       validateExternalSubtitle(subtitle);
-      const nextId = this.nextTrackId();
-      this.tracks.push({
-        id: nextId,
-        kind: 'subtitle',
-        title: subtitle.title,
-        selected: false,
+      const uri = subtitle.uri;
+      const track: PlayerTrack = {
+        id: this.nextTrackId(), kind: 'subtitle', title: subtitle.title, selected: false,
         recognitionStatus: subtitle.format === 'pgs' || subtitle.format === 'vobsub' ? 'recognized' : 'renderable'
+      };
+      const request = this.loadedRequest;
+      return this.submitExternalTrack('subtitle', uri, request, true).then(() => {
+        this.requireCurrentMediaRequest(request);
+        this.requireActiveSessionState('addExternalSubtitle');
+        this.tracks.push(track);
+        this.emitTracks();
       });
-      this.emitTracks();
-      return this.nativeBridge.addExternalSubtitle(subtitle.uri);
     });
+  }
+
+  private requireCurrentMediaRequest(request: number): void {
+    if (request === this.failedMediaRequest || request !== this.mediaRequest || request !== this.loadedRequest ||
+      this.stateMachine.getReleasePhase() !== 'open') {
+      throw lifecycleFailure('LOAD_IDENTITY_REJECTED', '媒体请求已失效。');
+    }
+  }
+
+  // 只对原生明确报告「新普通媒体尚待确认」的状态重试，且每次绑定当前请求；
+  // 新 load/stop/release 推进 mediaRequest，网络失败撤销对应已提交请求，等待立即失效，不阻塞原生执行器。
+  private async submitExternalTrack(kind: 'audio' | 'subtitle', uri: string, request: number, requireActive: boolean = false): Promise<void> {
+    const deadline = Date.now() + 10000;
+    let retries = 0;
+    while (true) {
+      this.requireCurrentMediaRequest(request);
+      if (requireActive) this.requireActiveSessionState('submitExternalTrack');
+      try {
+        if (kind === 'audio') await this.nativeBridge.addExternalAudio(uri);
+        else await this.nativeBridge.addExternalSubtitle(uri);
+      } catch (error) {
+        if (!(error instanceof PlayerFailure) || error.playerError.code !== 'WEBDAV_TLS_SOURCE_PENDING' || ++retries >= 200 || Date.now() >= deadline) throw error as Error;
+        await new Promise<void>((resolve) => { setTimeout(resolve, 50); });
+        continue;
+      }
+      this.requireCurrentMediaRequest(request);
+      if (requireActive) this.requireActiveSessionState('submitExternalTrack');
+      return;
+    }
   }
 
   setSubtitleDelay(delayMs: number): Promise<void> {
@@ -385,12 +439,13 @@ export class PlayerSession implements VidAllPlayer {
     const event = this.pendingFileEnd;
     if (event === undefined || this.surface === undefined) return;
     this.pendingFileEnd = undefined;
-    if (this.loadedRequest !== this.mediaRequest || this.stateMachine.getReleasePhase() !== 'open') return;
+    if (this.loadedRequest === this.failedMediaRequest || this.loadedRequest !== this.mediaRequest || this.stateMachine.getReleasePhase() !== 'open') return;
     const state = this.stateMachine.getState();
     if (state !== 'preparing' && state !== 'playing' && state !== 'paused' && state !== 'buffering') return;
     if (event.message === 'completed') {
       this.stateMachine.transition('completed');
     } else {
+      this.failedMediaRequest = this.loadedRequest;
       this.stateMachine.transition('error');
       this.stateMachine.emit({ type: 'error', sequence: 0, error: redactError({
         domain: 'native', code: 'NATIVE_PLAYBACK_FAILED', message: 'libmpv playback failed', retryable: false, context: {}
@@ -407,7 +462,7 @@ export class PlayerSession implements VidAllPlayer {
     }
     if (this.eventDeliveryFailure !== undefined) return;
     if (event.type === 'fileEnd') {
-      if (this.loadedRequest === this.mediaRequest && this.stateMachine.getReleasePhase() === 'open' &&
+      if (this.loadedRequest !== this.failedMediaRequest && this.loadedRequest === this.mediaRequest && this.stateMachine.getReleasePhase() === 'open' &&
         this.stateMachine.acceptNativeSequence(event.eventEpoch, event.sequence)) {
         this.pendingFileEnd = event;
         this.deliverPendingFileEnd();
@@ -415,7 +470,7 @@ export class PlayerSession implements VidAllPlayer {
       return;
     }
     if (event.type === 'state' && event.message === 'preparing') {
-      if (this.stateMachine.acceptNativeSequence(event.eventEpoch, event.sequence) &&
+      if (this.loadedRequest !== this.failedMediaRequest && this.stateMachine.acceptNativeSequence(event.eventEpoch, event.sequence) &&
         this.stateMachine.matchesNativeContext(event.eventEpoch, event.surfaceGeneration)) {
         this.stateMachine.transition('preparing');
       }
@@ -472,7 +527,7 @@ export class PlayerSession implements VidAllPlayer {
       // message 编码为原生 track-list 快照（见 napi_init.cpp 的 EncodeTrackList），
       // 上报媒体内嵌的音轨/字幕元数据；此前该属性从未被观察，导致这些轨道对
       // ArkTS 层完全不可见，音轨/字幕选择功能形同虚设。
-      if (this.stateMachine.acceptNativeSequence(event.eventEpoch, event.sequence) &&
+      if (this.loadedRequest !== this.failedMediaRequest && this.stateMachine.acceptNativeSequence(event.eventEpoch, event.sequence) &&
         this.stateMachine.matchesNativeContext(event.eventEpoch, event.surfaceGeneration)) {
         this.mergeNativeTracks(event.message);
       }
@@ -638,8 +693,11 @@ export class PlayerSession implements VidAllPlayer {
       }
       return;
     }
-    if (event.type === 'error' && this.stateMachine.acceptNativeSequence(event.eventEpoch, event.sequence) &&
+    if (event.type === 'error' && this.loadedRequest !== this.failedMediaRequest &&
+      this.stateMachine.acceptNativeSequence(event.eventEpoch, event.sequence) &&
       this.stateMachine.matchesNativeContext(event.eventEpoch, event.surfaceGeneration)) {
+      this.failedMediaRequest = this.loadedRequest;
+      this.pendingFileEnd = undefined;
       this.stateMachine.transition('error');
       this.stateMachine.emit({ type: 'error', sequence: 0, error: redactError({
         domain: 'native', code: 'NATIVE_PLAYBACK_FAILED', message: event.message,
@@ -742,6 +800,9 @@ export class PlayerSession implements VidAllPlayer {
     if (state === 'idle' || state === 'released' || state === 'error') {
       return;
     }
+    // 同步撤销正在等待的原生外挂/加载结果及旧 EOF，先于轨道清空和错误事件。
+    this.failedMediaRequest = this.loadedRequest;
+    this.pendingFileEnd = undefined;
     this.recovery.recordFailure(failure);
     if (this.tracks.length > 0) {
       this.tracks = [];
@@ -839,47 +900,10 @@ export class PlayerSession implements VidAllPlayer {
     this.stateMachine.emit(event);
   }
 
-  private createExternalAudioTracks(audioTracks?: ExternalAudio[]): PlayerTrack[] {
-    if (audioTracks === undefined) {
-      return [];
-    }
-    const tracks: PlayerTrack[] = [];
-    for (let index = 0; index < audioTracks.length; index++) {
-      const audio = audioTracks[index];
-      tracks.push({
-        id: index + 1,
-        kind: 'audio',
-        title: audio.title,
-        language: audio.language,
-        selected: false,
-        recognitionStatus: 'recognized'
-      });
-    }
-    return tracks;
-  }
-
-  private createExternalSubtitleTracks(subtitles?: ExternalSubtitle[], startId: number = 0): PlayerTrack[] {
-    if (subtitles === undefined) {
-      return [];
-    }
-    const tracks: PlayerTrack[] = [];
-    for (let index = 0; index < subtitles.length; index++) {
-      const subtitle = subtitles[index];
-      tracks.push({
-        id: startId + index + 1,
-        kind: 'subtitle',
-        title: subtitle.title,
-        selected: false,
-        recognitionStatus: subtitle.format === 'pgs' || subtitle.format === 'vobsub' ? 'recognized' : 'renderable'
-      });
-    }
-    return tracks;
-  }
-
   private nextTrackId(): number {
     let highestId = 0;
     for (let index = 0; index < this.tracks.length; index++) {
-      highestId = Math.max(highestId, this.tracks[index].id);
+      if (this.tracks[index].id < PlayerSession.NATIVE_TRACK_ID_OFFSET) highestId = Math.max(highestId, this.tracks[index].id);
     }
     return highestId + 1;
   }
