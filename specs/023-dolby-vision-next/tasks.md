@@ -9,3 +9,9 @@ Todoist Player 分区 `6jGPHRqmVpPf6Vqp`（负责：Dot 并行 B 线；无独立
 - [ ] T023-05 CI 与消费者交付（Todoist `6jGPHW49gfvrJJ6p`）；先分支、独立 HAR/Hypium/消费者编译，之后完整候选真实 HAP + MateTV/MatePad 测试、联合审查；此前精确 B 候选 `e144edd0` 暂存 HAR 与独立消费者 run `52350174436` 已通过；本轮 CR 修复后须重建，候选审查/CI/实际暂存 HAR 通过后按授权顺序合并，再以实际主线来源构建 HAR，最终 HAP 和双端设备验收未完成。
 
 关联：[VidAll 当前 P5 历史样本](../../release/capabilities/evidence/arm64-tv-dolby-vision-profile-5.json)、[旧 no-Samba Spec021](../021-player-no-samba-core/spec.md)、[mpv migration #17932](https://github.com/mpv-player/mpv/pull/17932)。
+
+## 独立 FEL 色度交错候选（不改变上方历史累计版验收记录）
+- [x] 现行正式 TLS/HW/track 基线与原 #104 历史非破坏整合；B exact d48ca163，真实 17 补丁、lease/callback/失败 fallback/原 HW/pool 源宿主 52454730302 通过。
+- [x] 实际 Vulkan 224256 channels、current peak/scene bit-exact 52454976009；A ef38e46b actual ARM64 8 库及重新下载 52455165339 artifact 18118057180；manifest 4f4d267b…；B exact 89df29c 独立 8 ELF/17 source/TLS/64+6+2/12 markers 52457630112 通过，仅真实静态候选。
+- [ ] 隔离 HAR+独立 fixture HAP 实际消费、当前审查与正式源不变证明；不得标注 main-source/targetRuntimeVerified，不混入 #107 或其他应用修改。
+- [ ] 另行获准双端实际同样本性能/同帧完整性及生命周期回归；Pad FEL 非盲目追求 24fps，不降画质。未获合并、安装、发布许可。

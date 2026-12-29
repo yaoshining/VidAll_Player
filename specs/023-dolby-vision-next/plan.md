@@ -73,3 +73,7 @@ profile 1–127，compatibility 0–15，布尔 0/1，空值表示未知；elTyp
 ### Vulkan headers 真实 ARM64 编译适配
 
 A run 52076667078 MPV 已编到 249/258 objects；新版 Khronos 74d8a6c 不包含 OpenHarmony legacy `VK_OHOS_native_buffer` 的扩展字符串与 acquire/release PFN 声明，而两份 external_memory struct/sType 相符。第三层 mpv patch `mpv-v0.42.0-ohos-vulkan-headers.patch` 仅 guarded legacy 声明，源于 OpenHarmony 官方锁定 c412f30，保留两扩展检查和设备函数指针检查。特别保留旧 vendor NativeBuffer handle 0x2000，而新版 Khronos 的 0x8000 并非同一 ABI。此项只修复编译/保留历史 vendor 路径，不证明新 GPU driver 实际导入；必须真机验证，不以硬编码扩展或关闭 gate 回避。
+
+### 独立交错候选当前精确交付计划（PR #104）
+
+实际 B source d48ca163 17 补丁在正式 main 71bc980a 后应用；真实源提取宿主 52454730302 通过。A 候选 ef38e46b448314a2efefbb1f33eecc4e65e8df5c，run 52455165339/job 162270479362，artifact 18118057180，manifest 4f4d267bbeaeb2226829293d8981ba89d8abdf37f7aa240461a36948cd5b34d7，实际八库下载复核通过；只有 libmpv 改变，FFmpeg/TLS 与其余七库完全相同。重新验证 exact-helper software Vulkan 52454976009，224256 float channels/current peak/scene metadata bit-exact，仅宿主语义，非 Pad 性能证明。B 绑定实际 ARM64 产物并通过独立 17 patch/8 ELF/64+6+2 ABI/TLS/12 packed markers 门禁 52457630112。当前待隔离 HAR 与独立 fixture 消费构建、审查、另行批准设备 A/B 后量化实际增益；不允许合并、安装、发布、功能 C 绑定或改变画质/同帧算法。
