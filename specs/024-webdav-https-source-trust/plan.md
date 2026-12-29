@@ -5,3 +5,7 @@
 3. 宿主测试覆盖未知/错误 origin、注入、旧接口与替换；与 A 线联动精确 GnuTLS leaf DER pin option；真实固定 FFmpeg9.1/GnuTLS host 验证 CA/name、同 CN 签发替代 leaf、同 key 重新签发、重定向，复核 TLS 仍开启；不支持 pin 的旧后端必须拒绝 typed route。
 4. 独立候选 HAR 及消费者确认 API 和真实受控设备，不扰动已交付 Dolby 版本。消费 app 单独实现来源显式批准证书、不可覆写内容寻址保存与撤销。
 5. 不合并或安装，除非当前证据和用户授权满足。
+
+## 独立直接格式扩展候选
+
+正式主线已有的来源专属 exact leaf DER TLS 验证保持不变。现独立扩展受控直接单文件 `.mkv`（matroska）、`.mp4`/`.mov`（mov）、`.ts`（mpegts），实际 runtime 必须有相应 demuxer；MOV 强制 `enable_drefs=0,use_absolute_path=0`，所有格式显式禁 subordinate I/O、playlist、redirect/HTTP 降级、外部媒体；拒绝未知后缀或任意请求选项。保持真实 exact-origin/PEM+DER/peerName、旧 backend 拒绝及正常媒体替换清理，公开 trust shape 不变。B 宿主实际参数及 source 负例，A 所属项目真实固定 FF9/GnuTLS 合成 HTTPS Range/seek、伪装 playlist/MOV dref/替代证书/redirect 负例，实际目标 HAR/C/设备则分离；本候选未获合并/安装授权，现阶段不得当成实际支持已验收。

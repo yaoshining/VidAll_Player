@@ -33,6 +33,21 @@ inline bool supportsVerifiedWebDavTls()
            has(tls, "ca_file") && has(tls, "verifyhost") && has(tls, "vidall_peer_cert_sha256");
 }
 
+inline bool supportsWebDavDemuxer(WebDavDirectFormat format)
+{
+    const char* name = directDemuxerName(format);
+    const AVInputFormat* input = name ? av_find_input_format(name) : nullptr;
+    if (!input || (input->flags & AVFMT_NOFILE)) return false;
+    if (format != WebDavDirectFormat::Mov) return true;
+    const AVClass* cls = input->priv_class;
+    if (!cls) return false;
+    const auto supported = [&cls](const char* option) {
+        const AVOption* value = av_opt_find(&cls, option, nullptr, 0, AV_OPT_SEARCH_FAKE_OBJ);
+        return value && value->type == AV_OPT_TYPE_BOOL;
+    };
+    return supported("enable_drefs") && supported("use_absolute_path");
+}
+
 inline bool exactPemSha256(const std::vector<uint8_t>& bytes, std::string_view want)
 {
     if (bytes.empty() || want.size() != 64) return false;

@@ -640,7 +640,8 @@ public:
         if (trust.enabled && (!smbUsername.empty() || !smbPassword.empty() ||
                 !vidall::network::verifiedCertificateFile(certificatePemPath, certificatePemSha256, certificateDerSha256)))
             return {false, handle, "WEBDAV_TLS_TRUST_INVALID"};
-        if (trust.enabled && !vidall::network::supportsVerifiedWebDavTls())
+        if (trust.enabled && (!vidall::network::supportsVerifiedWebDavTls() ||
+                !vidall::network::supportsWebDavDemuxer(trust.format)))
             return {false, handle, "WEBDAV_TLS_TRUST_UNAVAILABLE"};
         // 被排队拒绝的加载可形成空洞；显式代避免两端计数错位。
         const auto request = BeginCompletion(loadGeneration);
