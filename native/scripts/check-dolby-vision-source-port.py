@@ -120,6 +120,8 @@ def main():
             old_vo = (mpv / "video/out/vo_gpu_next.c").read_text()
             apply(mpv, ROOT / patches["mpvFELTextureReuse"])
             apply(mpv, ROOT / patches["mpvHardwareOutputObservation"])
+            before_pack_vo = (mpv / "video/out/vo_gpu_next.c").read_text()
+            apply(mpv, ROOT / patches["mpvFELChromaInterleave"])
             apply(libpl, libpl_patch)
             apply(libpl, ROOT / patches["libplaceboDVObservation"])
             apply(libpl, ROOT / patches["libplaceboPerfSegments"])
@@ -241,8 +243,8 @@ def main():
             if not (upload.index("mp_el_plane_begin(") < upload.index("pl_upload_plane(") <
                     upload.index("mp_el_plane_end(") < upload.index("while (pl_buf_poll(")) or upload.count("pl_buf_poll(") != 1:
                 raise ValueError("EL measurement must surround the existing upload and direct wait")
-            if ("upload_planes_sw(vo, gpu, mpi, frame, tex, NULL, NULL)" not in gpu_next or
-                "upload_planes_sw(vo, gpu, el, &fp->el_frame, fp->el_tex, el_perf, fp)" not in gpu_next or
+            if ("upload_planes_sw(vo, gpu, mpi, frame, tex, NULL, NULL, false, PL_CHROMA_UNKNOWN)" not in gpu_next or
+                "upload_planes_sw(vo, gpu, el, &fp->el_frame, fp->el_tex," not in gpu_next or
                 'gpu_el_upload_summary(vo, "destroy-final")' not in gpu_next or
                 "gpu_upload_completion=unavailable" not in gpu_next):
                 raise ValueError("EL-only/default-off/final queue release observation contract missing")
@@ -288,6 +290,42 @@ def main():
                 str(ROOT / "native/tests/fel-texture-reuse.test.c"), "-o", str(binary)],
                 check=True, timeout=60)
             subprocess.run([str(binary)], check=True, timeout=5)
+            # Compile the exact new VO helper and the existing actual planar
+            # uploader in one host fixture, exercising both success and fallback.
+            pack = gpu_next[gpu_next.index("static bool el_pack_exact_fmt("):gpu_next.index("static bool map_enhancement_layer_for_render(")]
+            packed = pack[pack.index("static enum el_pack_result upload_el_packed_chroma("):pack.index("static bool upload_planes_sw(")]
+            if not (packed.index("el_pack_exact_render_params(") < packed.index("el_pack_exact_planar(") <
+                    packed.index("mp_el_pack_acquire(") < packed.index("mp_el_pack_uv16(") <
+                    packed.index("packed.callback = mp_el_pack_release") < packed.index("pl_upload_plane(") <
+                    packed.index("mp_el_pack_quarantine(") < packed.index("destroy_el_texture(") <
+                    packed.index("pl_gpu_is_failed(") < packed.index("frame->num_planes = 2")):
+                raise ValueError("FEL pack preconditions, callback quarantine or complete-upload gate missing")
+            if not ("if (n == 1 && allow_pack && pool_frame && pool_frame->el_pool_recyclable)" in upload and
+                    "if (result == EL_PACK_SUCCESS)" in upload and "if (result == EL_PACK_FATAL)" in upload and
+                    "data[n].callback = talloc_free" in upload and "mp_image_new_ref(mpi)" in upload and
+                    "el_perf, fp, allow_pack, el_par.chroma_location)" in gpu_next and
+                    "frame->repr.dovi && frame->repr.dovi->nlq_active" in gpu_next):
+                raise ValueError("packed path escaped known active software EL or planar fallback")
+            if any(gpu_next.count(call) != before_pack_vo.count(call) for call in
+                   ("pl_gpu_finish(", "pl_gpu_flush(", "pl_buf_poll(", "pl_tex_poll(", "mp_image_new_ref(mpi)", "data[n].callback = talloc_free")):
+                raise ValueError("FEL packing added a wait/flush or changed original source callbacks")
+            if not (destroy.index("pl_gpu_finish(") < destroy.index("gpu_ctx_destroy(") <
+                    destroy.index("mp_el_pack_pool_destroy_after_gpu(")):
+                raise ValueError("scratch leases may be released only after ordinary GPU teardown")
+            lp_fbo = lp_render[lp_render.index("static void find_fbo_format("):lp_render.index("static void info_callback(")]
+            if not all(x in lp_fbo for x in ("{PL_FMT_FLOAT, 16, PL_FMT_CAP_LINEAR}",
+                "PL_FMT_CAP_RENDERABLE | configs[i].caps", "configs[i].depth, 0, fmt->caps")):
+                raise ValueError("locked LP intermediate precision selection changed")
+            pack_stub = temp / "el_pack_stub/libplacebo"
+            pack_stub.mkdir(parents=True)
+            (pack_stub / "gpu.h").write_text("#pragma once\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\nenum pl_fmt_type {PL_FMT_UNORM=1, PL_FMT_UINT=2, PL_FMT_FLOAT=3};\n#define PL_FMT_CAP_SAMPLEABLE 1\n#define PL_FMT_CAP_LINEAR 2\n#define PL_FMT_CAP_BLITTABLE 16\n#define PL_FMT_CAP_RENDERABLE 32\n#define PL_FMT_CAP_STORABLE 64\nenum pl_sampler_type {PL_SAMPLER_NORMAL, PL_SAMPLER_EXTERNAL};\ntypedef const struct pl_fmt_t *pl_fmt;\nstruct pl_fmt_t { enum pl_fmt_type type; int num_components, num_planes; bool opaque,emulated;\n    size_t internal_size,texel_size,texel_align; int caps,host_bits[4],component_depth[4],sample_order[4]; };\ntypedef const struct pl_tex_t *pl_tex;\nstruct pl_tex_t {\n    struct {int w,h,d; pl_fmt format; bool sampleable,host_writable,blit_src;\n            unsigned import_handle,export_handle;} params;\n    pl_tex parent;\n    enum pl_sampler_type sampler_type;\n};\ntypedef struct fake_gpu *pl_gpu;\nstruct fake_gpu {struct {bool callbacks;} limits; bool failed;};\ntypedef struct fake_buf *pl_buf;\nstruct fake_buf {uint8_t *data;};\n")
+            (temp / "el_pack_vo.inc").write_text(pack)
+            binary = temp / "fel-chroma-interleave"
+            subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                "-I" + str(pack_stub.parent), "-I" + str(temp), "-I" + str(mpv),
+                str(ROOT / "native/tests/fel-chroma-interleave.test.c"), "-o", str(binary)],
+                check=True, timeout=60)
+            subprocess.run([str(binary)], check=True, timeout=5)
             draw = gpu_next[gpu_next.index("static bool draw_frame("):gpu_next.index("static void dv_render_summary(")]
             if not (draw.index("mp_el_pool_bind(&p->el_pool") <
                     draw.index("fp->hw_output_frame_id = id") <
@@ -296,8 +334,8 @@ def main():
                     draw.index("mp_hw_output_queued_current(fp->hw_output_token, frame->hw_output_token,") <
                     draw.index("pl_render_image_mix(")):
                 raise ValueError("cumulative admission must preserve both independent texture pool and hardware epochs")
-            if "mpvFELChromaInterleave" in patches or "mp_el_pack_uv16(" in gpu_next:
-                raise ValueError("unaccepted packed chroma experiment must not enter cumulative candidate")
+            if "mpvFELChromaInterleave" not in patches or "mp_el_pack_uv16(" not in gpu_next:
+                raise ValueError("independent packed chroma candidate is missing its exact new helper")
 
             if (draw.count("pl_vidall_perf_swap_scope(&p->perf_segments.lp)") != 1 or
                 draw.count("pl_vidall_perf_swap_scope(perf_previous)") != 2 or
@@ -418,6 +456,7 @@ def main():
         "hostMELUnusedELGuardVerified": True,
         "hostFELUploadObservationVerified": True,
         "hostFELTextureReuseOwnershipVerified": True,
+        "hostFELChromaInterleaveVerified": True,
         "hostHardwareOutputObservationVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
