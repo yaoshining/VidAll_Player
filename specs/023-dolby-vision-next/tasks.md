@@ -14,4 +14,8 @@ Todoist Player 分区 `6jGPHRqmVpPf6Vqp`（负责：Dot 并行 B 线；无独立
 - [x] 现行正式 TLS/HW/track 基线与原 #104 历史非破坏整合；B exact d48ca163，真实 17 补丁、lease/callback/失败 fallback/原 HW/pool 源宿主 52454730302 通过。
 - [x] 实际 Vulkan 224256 channels、current peak/scene bit-exact 52454976009；A ef38e46b actual ARM64 8 库及重新下载 52455165339 artifact 18118057180；manifest 4f4d267b…；B exact 89df29c 独立 8 ELF/17 source/TLS/64+6+2/12 markers 52457630112 通过，仅真实静态候选。
 - [ ] 隔离 HAR+独立 fixture HAP 实际消费、当前审查与正式源不变证明；不得标注 main-source/targetRuntimeVerified，不混入 #107 或其他应用修改。
-- [ ] 另行获准双端实际同样本性能/同帧完整性及生命周期回归；Pad FEL 非盲目追求 24fps，不降画质。未获合并、安装、发布许可。
+- [ ] 另行获准双端实际同样本性能/同帧完整性及生命周期回归；Pad FEL 非盲目追求 24fps，不降画质。初期未获合并、安装、发布许可；现有用户批准顺序合并，仍不安装。
+
+### 当前正式来源交接（仅 packed，不含 #107/#108）
+
+受控相同环境的实机 FEL 输出 232 对 178（约 +30.3%），完整配对/NLQ 请求 240，P8/MEL 自然结束；实际增益与完整 24fps 不是同一判据，不改变画质或声称完整输出。实验结束恢复原版本。用户明确批准按 A→B→C 顺序合并，不签名、不安装设备。A #21 已合并 master ad00eb0cf9c69d6c65b6a1ed323e655a08484890，实际 master workflow run 52464951178/job 162302581558，artifact 18122785009，manifest 4619c590824f59906e3a4191b21a8c830e1d5bdd8a99a989323008efdf9bf50d；八库实物与实测 PR 候选 18118057180 完全同 SHA，保持原 TLS/HW 和 17 源补丁 d48ca163。B 当前独立消费明确绑定 master，必须再核对实际下载/头 ABI 和当前源码、审查及 staged HAR 后由根协调者合并；之后真实合并 B main source HAR 重建和 C 正式绑定另行核验。不将候选声明改成设备已验收或原生面板 DV，不混入其他独立候选。
