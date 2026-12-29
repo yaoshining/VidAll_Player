@@ -334,8 +334,8 @@ def main():
                     draw.index("mp_hw_output_queued_current(fp->hw_output_token, frame->hw_output_token,") <
                     draw.index("pl_render_image_mix(")):
                 raise ValueError("cumulative admission must preserve both independent texture pool and hardware epochs")
-            if "mpvFELChromaInterleave" in patches or "mp_el_pack_uv16(" in gpu_next:
-                raise ValueError("unaccepted packed chroma experiment must not enter cumulative candidate")
+            if "mpvFELChromaInterleave" not in patches or "mp_el_pack_uv16(" not in gpu_next:
+                raise ValueError("independent packed chroma candidate is missing its exact new helper")
 
             if (draw.count("pl_vidall_perf_swap_scope(&p->perf_segments.lp)") != 1 or
                 draw.count("pl_vidall_perf_swap_scope(perf_previous)") != 2 or
