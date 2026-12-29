@@ -1,0 +1,444 @@
+diff --git a/common/vidall_el_chroma_pack.h b/common/vidall_el_chroma_pack.h
+new file mode 100644
+index 0000000..4ddea53
+--- /dev/null
++++ b/common/vidall_el_chroma_pack.h
+@@ -0,0 +1,120 @@
++/* Host-pointer UV scratch leases, scoped to one VO/GPU. No retained source
++ * frame or texture owner. A synchronous or asynchronous upload callback
++ * releases successful leases; ambiguous failures quarantine the slot until
++ * the original GPU teardown has drained all callbacks. Never wait for a slot. */
++#pragma once
++#include <stdbool.h>
++#include <stdint.h>
++#include <stddef.h>
++#include <stdatomic.h>
++#include <stdlib.h>
++#include <string.h>
++
++#define MP_EL_PACK_SLOTS 2
++#define MP_EL_PACK_MAX_BYTES (4u * 1024 * 1024)
++struct mp_el_pack_slot {
++    atomic_bool busy;
++    bool quarantined; // only read/written by the VO thread
++    uint8_t *data;
++    size_t capacity;
++};
++struct mp_el_pack_pool {
++    struct mp_el_pack_slot slots[MP_EL_PACK_SLOTS];
++};
++
++static inline void mp_el_pack_pool_init(struct mp_el_pack_pool *p)
++{
++    for (unsigned i = 0; i < MP_EL_PACK_SLOTS; i++)
++        atomic_init(&p->slots[i].busy, false);
++}
++
++// Positive native-endian 16-bit lanes, exact visible width, never read padding.
++// Check pointer offsets and storage size before any pointer arithmetic.
++static inline size_t mp_el_pack_bytes(int w, int h, size_t us, size_t vs)
++{
++    if (w <= 0 || h <= 0 || (size_t)w > MP_EL_PACK_MAX_BYTES / 4u)
++        return 0;
++    size_t row = (size_t)w * 2u;
++    if (us < row || vs < row || us > PTRDIFF_MAX || vs > PTRDIFF_MAX ||
++        (size_t)(h - 1) > ((size_t)PTRDIFF_MAX - row) / us ||
++        (size_t)(h - 1) > ((size_t)PTRDIFF_MAX - row) / vs ||
++        (size_t)h > MP_EL_PACK_MAX_BYTES / (row * 2u))
++        return 0;
++    return row * 2u * (size_t)h;
++}
++
++static inline bool mp_el_pack_uv16(uint8_t *dst, size_t capacity,
++                                   const uint8_t *u, size_t us,
++                                   const uint8_t *v, size_t vs, int w, int h)
++{
++    size_t bytes = mp_el_pack_bytes(w, h, us, vs);
++    if (!dst || !u || !v || !bytes || capacity < bytes)
++        return false;
++    for (int y = 0; y < h; y++) {
++        const uint8_t *ur = u + (size_t)y * us;
++        const uint8_t *vr = v + (size_t)y * vs;
++        uint8_t *dr = dst + (size_t)y * (size_t)w * 4u;
++        for (int x = 0; x < w; x++) {
++            // Preserve all lane bits, including padding; do not normalize,
++            // resample, clamp, convert chroma siting or shift the 10-bit code.
++            memcpy(dr + (size_t)x * 4u, ur + (size_t)x * 2u, 2u);
++            memcpy(dr + (size_t)x * 4u + 2u, vr + (size_t)x * 2u, 2u);
++        }
++    }
++    return true;
++}
++
++static inline struct mp_el_pack_slot *mp_el_pack_acquire(struct mp_el_pack_pool *p,
++                                                         size_t bytes)
++{
++    if (!bytes || bytes > MP_EL_PACK_MAX_BYTES)
++        return NULL;
++    for (unsigned i = 0; i < MP_EL_PACK_SLOTS; i++) {
++        struct mp_el_pack_slot *s = &p->slots[i];
++        if (s->quarantined)
++            continue;
++        bool expected = false;
++        if (!atomic_compare_exchange_strong_explicit(&s->busy, &expected, true,
++                                                     memory_order_acquire,
++                                                     memory_order_relaxed))
++            continue;
++        if (s->capacity < bytes) {
++            uint8_t *data = realloc(s->data, bytes);
++            if (!data) {
++                atomic_store_explicit(&s->busy, false, memory_order_release);
++                continue;
++            }
++            s->data = data;
++            s->capacity = bytes;
++        }
++        return s;
++    }
++    return NULL;
++}
++
++// May be called synchronously before pl_upload_plane returns or by a GPU
++// callback thread. No source/VO pointer use and no accesses after release.
++static inline void mp_el_pack_release(void *priv)
++{
++    struct mp_el_pack_slot *s = priv;
++    atomic_store_explicit(&s->busy, false, memory_order_release);
++}
++
++static inline void mp_el_pack_quarantine(struct mp_el_pack_slot *s)
++{
++    // False from libplacebo does not guarantee the callback was never invoked
++    // or queued. Do not manually release or recycle failed transfer storage.
++    s->quarantined = true;
++}
++
++static inline void mp_el_pack_pool_destroy_after_gpu(struct mp_el_pack_pool *p)
++{
++    // Caller must have already destroyed the VO GPU/context, including all
++    // pending callbacks. No GPU operation or extra wait is performed here.
++    for (unsigned i = 0; i < MP_EL_PACK_SLOTS; i++) {
++        free(p->slots[i].data);
++        p->slots[i].data = NULL;
++        p->slots[i].capacity = 0;
++        p->slots[i].quarantined = true;
++    }
++}
+diff --git a/common/vidall_el_upload_observation.h b/common/vidall_el_upload_observation.h
+index 27384bc..45d80d3 100644
+--- a/common/vidall_el_upload_observation.h
++++ b/common/vidall_el_upload_observation.h
+@@ -11,6 +11,10 @@ struct mp_vidall_el_upload {
+     uint64_t no_handle_before, existing_handle_before, new_handle_after;
+     uint64_t same_handle_after, changed_handle_after, no_handle_after, destroy_calls;
+     struct mp_vidall_perf_time frame_upload, plane_upload, existing_direct_wait, destroy_call;
++    uint64_t packed_frames, packed_source_chroma_planes, packed_uploads;
++    uint64_t packed_preupload_fallbacks, packed_upload_failures, packed_copy_bytes;
++    uint64_t packed_filter_precision_fallbacks, packed_layout_fallbacks, packed_scratch_fallbacks;
++    struct mp_vidall_perf_time packed_copy;
+ };
+ static inline void mp_el_add(uint64_t *v, uint64_t n)
+ {
+diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
+index 4848187..a3261f2 100644
+--- a/video/out/vo_gpu_next.c
++++ b/video/out/vo_gpu_next.c
+@@ -47,6 +47,7 @@
+ #include "common/vidall_perf_observation.h"
+ #include "common/vidall_el_upload_observation.h"
+ #include "common/vidall_el_texture_pool.h"
++#include "common/vidall_el_chroma_pack.h"
+ #if HAVE_OHOS && HAVE_VULKAN
+ #include <libplacebo/vulkan.h>
+ #endif
+@@ -151,6 +152,7 @@ struct priv {
+     struct mp_vidall_perf_segments perf_segments;
+     struct mp_vidall_el_upload el_upload_perf; // VO-lifetime cumulative, includes final queue release
+     struct mp_el_texture_pool el_pool;
++    struct mp_el_pack_pool el_pack;
+     struct mpv_global *global;
+     struct stats_ctx *stats;
+     struct ra_ctx *ra_ctx;
+@@ -984,10 +986,193 @@ static bool use_ref_luma(const struct pl_color_space *csp, const struct pl_color
+     return false;
+ }
+ 
++static void destroy_el_texture(struct priv *p, pl_tex *tex);
++
++// Require actual native, non-emulated R16/RG16 UNORM selection and semantic
++// component order. Merely supporting some 10-bit format is insufficient.
++static bool el_pack_exact_fmt(pl_fmt fmt, int components, const int map[4], int first)
++{
++    if (!fmt || fmt->type != PL_FMT_UNORM || fmt->opaque || fmt->emulated ||
++        fmt->num_planes || fmt->num_components != components ||
++        fmt->texel_size != (size_t)components * 2u ||
++        fmt->texel_align != fmt->texel_size || fmt->internal_size != fmt->texel_size ||
++        !(fmt->caps & PL_FMT_CAP_SAMPLEABLE) || !(fmt->caps & PL_FMT_CAP_LINEAR))
++        return false;
++    for (int i = 0; i < components; i++) {
++        if (fmt->host_bits[i] != 16 || fmt->component_depth[i] != 16 ||
++            fmt->sample_order[i] != i || map[i] != first + i)
++            return false;
++    }
++    return true;
++}
++
++// Match the first preference of this locked libplacebo's find_fbo_format.
++// Reject any driver where 1- and 2-channel separable filter intermediates
++// would differ in precision or lack the same floating-point capabilities.
++static bool el_pack_equal_intermediate_precision(pl_gpu gpu)
++{
++    pl_fmt f4 = pl_find_fmt(gpu, PL_FMT_FLOAT, 4, 16, 0,
++                          PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_LINEAR);
++    if (!f4)
++        return false;
++    pl_fmt f1 = pl_find_fmt(gpu, PL_FMT_FLOAT, 1, 16, 0, f4->caps);
++    pl_fmt f2 = pl_find_fmt(gpu, PL_FMT_FLOAT, 2, 16, 0, f4->caps);
++    return f1 && f2 && f1->type == PL_FMT_FLOAT && f2->type == PL_FMT_FLOAT &&
++        !f1->emulated && !f2->emulated && !f1->opaque && !f2->opaque &&
++        f1->num_components == 1 && f2->num_components == 2 &&
++        !!(f1->caps & PL_FMT_CAP_STORABLE) == !!(f2->caps & PL_FMT_CAP_STORABLE) &&
++        f1->component_depth[0] == f2->component_depth[0] &&
++        f1->component_depth[0] == f2->component_depth[1] &&
++        f1->sample_order[0] == 0 && f2->sample_order[0] == 0 &&
++        f2->sample_order[1] == 1;
++}
++
++static bool el_pack_exact_render_params(const struct pl_render_params *params)
++{
++    return params->peak_detect_params && !params->peak_detect_params->allow_delayed &&
++        !params->frame_mixer && !params->num_hooks && !params->lut &&
++        !params->disable_fbos && !params->force_low_bit_depth_fbos &&
++        params->antiringing_strength == 0.0f &&
++        pl_filter_config_eq(params->plane_upscaler, &pl_filter_lanczos) &&
++        pl_filter_config_eq(params->upscaler, &pl_filter_lanczos) &&
++        pl_filter_config_eq(params->downscaler, &pl_filter_hermite);
++}
++
++static bool el_pack_exact_planar(pl_gpu gpu, const struct mp_image *mpi,
++                                 const struct pl_frame *frame,
++                                 const struct pl_plane_data data[4], int planes,
++                                 enum pl_chroma_location chroma, bool lanczos,
++                                 struct pl_plane_data *packed, pl_fmt *packed_fmt)
++{
++    // Only the actual known 10-bit planar native-endian software format,
++    // ordinary positive rows and the separately validated Lanczos/siting path.
++    if (!gpu->limits.callbacks || !lanczos || planes != 3 ||
++        imgfmt2pixfmt(mpi->imgfmt) != AV_PIX_FMT_YUV420P10 ||
++        !(mp_imgfmt_get_desc(mpi->imgfmt).flags & MP_IMGFLAG_NE) ||
++        frame->repr.levels != PL_COLOR_LEVELS_LIMITED ||
++        frame->repr.bits.sample_depth != 16 || frame->repr.bits.color_depth != 10 ||
++        frame->repr.bits.bit_shift != 0 ||
++        (chroma != PL_CHROMA_LEFT && chroma != PL_CHROMA_CENTER) ||
++        mpi->w <= 0 || mpi->h <= 0)
++        return false;
++    for (int i = 0; i < 3; i++) {
++        if (mpi->stride[i] <= 0 || frame->planes[i].flipped ||
++            !data[i].pixels || data[i].buf || data[i].swapped ||
++            data[i].type != PL_FMT_UNORM || data[i].pixel_stride != 2 ||
++            data[i].component_size[0] != 16 || data[i].component_map[0] != i ||
++            data[i].component_pad[0] != 0 ||
++            data[i].component_size[1] || data[i].component_size[2] ||
++            data[i].component_size[3] || data[i].row_stride % 2)
++            return false;
++        int map[4];
++        pl_fmt fmt = pl_plane_find_fmt(gpu, map, &data[i]);
++        if (!el_pack_exact_fmt(fmt, 1, map, i))
++            return false;
++    }
++    int cw = mpi->w / 2 + mpi->w % 2, ch = mpi->h / 2 + mpi->h % 2;
++    if (data[0].width != mpi->w || data[0].height != mpi->h ||
++        data[1].width != cw || data[1].height != ch ||
++        data[2].width != cw || data[2].height != ch ||
++        !mp_el_pack_bytes(cw, ch, data[1].row_stride, data[2].row_stride))
++        return false;
++    // pl_frame_set_chroma_location will apply exactly the same shift to these
++    // equally subsampled U/V planes; the new plane retains that geometry.
++    *packed = (struct pl_plane_data){
++        .type = PL_FMT_UNORM, .width = cw, .height = ch,
++        .component_size = {16, 16}, .component_map = {PL_CHANNEL_U, PL_CHANNEL_V},
++        .pixel_stride = 4, .row_stride = (size_t)cw * 4u,
++    };
++    int map[4];
++    *packed_fmt = pl_plane_find_fmt(gpu, map, packed);
++    return el_pack_exact_fmt(*packed_fmt, 2, map, PL_CHANNEL_U);
++}
++
++enum el_pack_result {EL_PACK_PLANAR, EL_PACK_SUCCESS, EL_PACK_FATAL};
++
++static enum el_pack_result upload_el_packed_chroma(
++    struct priv *p, pl_gpu gpu, const struct mp_image *mpi, struct pl_frame *frame,
++    pl_tex tex[4], const struct pl_plane_data data[4], int planes,
++    enum pl_chroma_location chroma, struct frame_priv *pool_frame,
++    struct mp_vidall_el_upload *perf)
++{
++    struct pl_plane_data packed;
++    pl_fmt fmt = NULL;
++    bool lanczos = el_pack_exact_render_params(&p->pars->params) &&
++                    el_pack_equal_intermediate_precision(gpu);
++    if (!lanczos) {
++        if (perf) mp_el_add(&perf->packed_filter_precision_fallbacks, 1);
++        goto preupload_fallback;
++    }
++    if (!el_pack_exact_planar(gpu, mpi, frame, data, planes, chroma, lanczos, &packed, &fmt)) {
++        if (perf) mp_el_add(&perf->packed_layout_fallbacks, 1);
++        goto preupload_fallback;
++    }
++    size_t bytes = mp_el_pack_bytes(packed.width, packed.height,
++                                   data[1].row_stride, data[2].row_stride);
++    struct mp_el_pack_slot *lease = mp_el_pack_acquire(&p->el_pack, bytes);
++    if (!lease) {
++        if (perf) mp_el_add(&perf->packed_scratch_fallbacks, 1);
++        goto preupload_fallback;
++    }
++    int64_t copy_start = perf ? mp_time_ns() : 0;
++    bool copied = mp_el_pack_uv16(lease->data, lease->capacity,
++        data[1].pixels, data[1].row_stride, data[2].pixels, data[2].row_stride,
++        packed.width, packed.height);
++    if (perf) {
++        mp_vidall_perf_duration(&perf->packed_copy, copy_start, mp_time_ns());
++        if (copied) mp_el_add(&perf->packed_copy_bytes, bytes);
++    }
++    if (!copied) {
++        mp_el_pack_release(lease); // no callback has been registered yet
++        if (perf) mp_el_add(&perf->packed_scratch_fallbacks, 1);
++        goto preupload_fallback;
++    }
++    packed.pixels = lease->data;
++    packed.callback = mp_el_pack_release;
++    packed.priv = lease;
++    if (!tex[1] && p->el_pool.count)
++        tex[1] = mp_el_pool_take(&p->el_pool, pool_frame->el_pool_epoch,
++                                mpi->imgfmt, 1, packed.width, packed.height, fmt);
++    uintptr_t before = perf ? (uintptr_t)tex[1] : 0;
++    if (perf) {
++        mp_el_add(&perf->packed_uploads, 1);
++        mp_el_plane_begin(perf, false, true, packed.width, packed.height,
++                          packed.pixel_stride, packed.row_stride, before);
++    }
++    int64_t upload_start = perf ? mp_time_ns() : 0;
++    bool uploaded = pl_upload_plane(gpu, &frame->planes[1], &tex[1], &packed);
++    if (perf)
++        mp_el_plane_end(perf, uploaded, before, (uintptr_t)tex[1],
++                        upload_start, mp_time_ns());
++    if (!uploaded) {
++        // Callback may have run synchronously, may be queued, or may not run.
++        // Do not release twice or use this scratch again in this VO. LP owns
++        // command refs to the failed texture until safe destruction.
++        mp_el_pack_quarantine(lease);
++        destroy_el_texture(p, &tex[1]);
++        frame->planes[1] = (struct pl_plane){0};
++        if (perf) mp_el_add(&perf->packed_upload_failures, 1);
++        return pl_gpu_is_failed(gpu) ? EL_PACK_FATAL : EL_PACK_PLANAR;
++    }
++    // Only report two planes after the complete chroma upload succeeds.
++    // The BL/EL frame repr, native code scale and all NLQ/peak logic are unchanged.
++    frame->num_planes = 2;
++    if (perf) {
++        mp_el_add(&perf->packed_frames, 1);
++        mp_el_add(&perf->packed_source_chroma_planes, 2);
++    }
++    return EL_PACK_SUCCESS;
++
++preupload_fallback:
++    if (perf) mp_el_add(&perf->packed_preupload_fallbacks, 1);
++    return EL_PACK_PLANAR;
++}
++
+ static bool upload_planes_sw(struct vo *vo, pl_gpu gpu, struct mp_image *mpi,
+                              struct pl_frame *frame, pl_tex tex[4],
+                              struct mp_vidall_el_upload *el_perf,
+-                             struct frame_priv *pool_frame)
++                             struct frame_priv *pool_frame, bool allow_pack,
++                             enum pl_chroma_location chroma)
+ {
+     struct priv *p = vo->priv;
+     struct pl_plane_data data[4] = {0};
+@@ -1020,6 +1205,21 @@ static bool upload_planes_sw(struct vo *vo, pl_gpu gpu, struct mp_image *mpi,
+             data[n].buf_offset = (uint8_t *) data[n].pixels - buf->data;
+             data[n].pixels = NULL;
+         }
++    }
++
++    for (int n = 0; n < planes; n++) {
++        struct pl_plane *plane = &frame->planes[n];
++        if (n == 1 && allow_pack && pool_frame && pool_frame->el_pool_recyclable) {
++            // Luma has completed the ordinary upload path. A failed packed
++            // chroma attempt leaves original U/V plane descriptors untouched,
++            // allowing a safe planar retry without re-uploading luma.
++            enum el_pack_result result = upload_el_packed_chroma(
++                p, gpu, mpi, frame, tex, data, planes, chroma, pool_frame, el_perf);
++            if (result == EL_PACK_SUCCESS)
++                return true;
++            if (result == EL_PACK_FATAL)
++                return false;
++        }
+         // Keep the image alive until it's fully read.
+         if (gpu->limits.callbacks) {
+             data[n].callback = talloc_free;
+@@ -1142,7 +1342,7 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src
+ 
+         stats_time_start(p->stats, "swdec-upload");
+         timer_pool_start(p->sw_upload_timer);
+-        bool ok = upload_planes_sw(vo, gpu, mpi, frame, tex, NULL, NULL);
++        bool ok = upload_planes_sw(vo, gpu, mpi, frame, tex, NULL, NULL, false, PL_CHROMA_UNKNOWN);
+         timer_pool_stop(p->sw_upload_timer);
+         stats_time_end(p->stats, "swdec-upload");
+         if (!ok) {
+@@ -1207,7 +1407,11 @@ static bool map_frame(pl_gpu gpu, pl_tex *tex, const struct pl_source_frame *src
+                 frame->repr.sys == PL_COLOR_SYSTEM_DOLBYVISION &&
+                 frame->repr.dovi && frame->repr.dovi->nlq_active &&
+                 !(mp_imgfmt_get_desc(el->imgfmt).flags & MP_IMGFLAG_HWACCEL);
+-            el_ok = upload_planes_sw(vo, gpu, el, &fp->el_frame, fp->el_tex, el_perf, fp);
++            bool allow_pack = fp->el_pool_recyclable && el->w > 0 && el->h > 0 &&
++                mpi->w / 2 == el->w && mpi->h / 2 == el->h &&
++                mpi->w % 2 == 0 && mpi->h % 2 == 0;
++            el_ok = upload_planes_sw(vo, gpu, el, &fp->el_frame, fp->el_tex,
++                                    el_perf, fp, allow_pack, el_par.chroma_location);
+             fp->el_pool_recyclable &= el_ok;
+             if (el_perf)
+                 mp_el_frame_end(el_perf, el_ok, start, mp_time_ns());
+@@ -2113,14 +2317,23 @@ static void gpu_el_upload_summary(struct vo *vo, const char *reason)
+             " changed_handle_after=%"PRIu64" no_handle_after=%"PRIu64" destroy_calls=%"PRIu64
+             VIDALL_TIME_FMT("frame_upload") VIDALL_TIME_FMT("plane_upload")
+             VIDALL_TIME_FMT("existing_direct_wait") VIDALL_TIME_FMT("destroy_call")
+-            " pool_released_handles=%u pool_storage_estimate_bytes=%"PRIu64"\n",
++            " pool_released_handles=%u pool_storage_estimate_bytes=%"PRIu64
++            " packed_frames=%"PRIu64" packed_source_chroma_planes=%"PRIu64
++            " packed_uploads=%"PRIu64" packed_preupload_fallbacks=%"PRIu64
++            " packed_upload_failures=%"PRIu64" packed_copy_bytes=%"PRIu64
++            " packed_filter_precision_fallbacks=%"PRIu64" packed_layout_fallbacks=%"PRIu64
++            " packed_scratch_fallbacks=%"PRIu64 VIDALL_TIME_FMT("packed_copy") "\n",
+             reason, s->skipped_known_unused, s->frames_attempted, s->frames_succeeded, s->frames_failed,
+             s->planes_attempted, s->planes_succeeded, s->direct_buf, s->host_pointer, s->callback_requested,
+             s->logical_bytes, s->stride_bytes, s->no_handle_before, s->existing_handle_before,
+             s->new_handle_after, s->same_handle_after, s->changed_handle_after, s->no_handle_after, s->destroy_calls,
+             MP_VIDALL_PERF_TIME_ARGS(s->frame_upload), MP_VIDALL_PERF_TIME_ARGS(s->plane_upload),
+             MP_VIDALL_PERF_TIME_ARGS(s->existing_direct_wait), MP_VIDALL_PERF_TIME_ARGS(s->destroy_call),
+-            p->el_pool.count, p->el_pool.bytes);
++            p->el_pool.count, p->el_pool.bytes,
++            s->packed_frames, s->packed_source_chroma_planes, s->packed_uploads,
++            s->packed_preupload_fallbacks, s->packed_upload_failures, s->packed_copy_bytes,
++            s->packed_filter_precision_fallbacks, s->packed_layout_fallbacks, s->packed_scratch_fallbacks,
++            MP_VIDALL_PERF_TIME_ARGS(s->packed_copy));
+ }
+ 
+ #undef VIDALL_TIME_FMT
+@@ -2992,6 +3205,9 @@ static void uninit(struct vo *vo)
+     p->gpu = NULL;
+     p->sw = NULL;
+     gpu_ctx_destroy(&p->context);
++    // Includes failed/quarantined leases: no LP callback can outlive its GPU.
++    // UNSAFE retained-owner paths never reach this ordinary teardown.
++    mp_el_pack_pool_destroy_after_gpu(&p->el_pack);
+ }
+ 
+ static void load_hwdec_api(void *ctx, struct hwdec_imgfmt_request *params)
+@@ -3002,6 +3218,7 @@ static void load_hwdec_api(void *ctx, struct hwdec_imgfmt_request *params)
+ static int preinit(struct vo *vo)
+ {
+     struct priv *p = vo->priv;
++    mp_el_pack_pool_init(&p->el_pack);
+     struct MPOpts *perf_opts = mp_get_config_group(NULL, vo->global, &mp_opt_root);
+     p->perf_observation = perf_opts->vidall_perf_observation;
+     talloc_free(perf_opts);

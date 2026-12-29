@@ -102,7 +102,7 @@ def verify(sdk, lock, readelf, nm):
         print(proc.stderr, file=sys.stderr)
         raise ValueError("candidate ELF consumer verification failed")
     result = json.loads(proc.stdout)
-    if result.get("combinedCandidateAbiVerified") is not True or result.get("formalArtifactAllowed") is not False or result.get("tlsPeerPinStaticCapabilityVerified") is not True:
+    if result.get("combinedCandidateAbiVerified") is not True or result.get("formalArtifactAllowed") is not False or result.get("tlsPeerPinStaticCapabilityVerified") is not True or result.get("dvOutputObservationAbiVerified") is not True:
         raise ValueError("candidate verifier refused")
     return result
 

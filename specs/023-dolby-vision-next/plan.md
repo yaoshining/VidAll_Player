@@ -73,3 +73,23 @@ profile 1–127，compatibility 0–15，布尔 0/1，空值表示未知；elTyp
 ### Vulkan headers 真实 ARM64 编译适配
 
 A run 52076667078 MPV 已编到 249/258 objects；新版 Khronos 74d8a6c 不包含 OpenHarmony legacy `VK_OHOS_native_buffer` 的扩展字符串与 acquire/release PFN 声明，而两份 external_memory struct/sType 相符。第三层 mpv patch `mpv-v0.42.0-ohos-vulkan-headers.patch` 仅 guarded legacy 声明，源于 OpenHarmony 官方锁定 c412f30，保留两扩展检查和设备函数指针检查。特别保留旧 vendor NativeBuffer handle 0x2000，而新版 Khronos 的 0x8000 并非同一 ABI。此项只修复编译/保留历史 vendor 路径，不证明新 GPU driver 实际导入；必须真机验证，不以硬编码扩展或关闭 gate 回避。
+
+### 独立交错候选当前精确交付计划（PR #104）
+
+实际 B source d48ca163 17 补丁在正式 main 71bc980a 后应用；真实源提取宿主 52454730302 通过。A 候选 ef38e46b448314a2efefbb1f33eecc4e65e8df5c，run 52455165339/job 162270479362，artifact 18118057180，manifest 4f4d267bbeaeb2226829293d8981ba89d8abdf37f7aa240461a36948cd5b34d7，实际八库下载复核通过；只有 libmpv 改变，FFmpeg/TLS 与其余七库完全相同。重新验证 exact-helper software Vulkan 52454976009，224256 float channels/current peak/scene metadata bit-exact，仅宿主语义，非 Pad 性能证明。B 绑定实际 ARM64 产物并通过独立 17 patch/8 ELF/64+6+2 ABI/TLS/12 packed markers 门禁 52457630112。当前待隔离 HAR 与独立 fixture 消费构建、审查、另行批准设备 A/B 后量化实际增益；以上为初始独立验证边界；当前用户已批准 A→B→C 按精确审查和实际主线产物顺序合并，仍不签名、不安装、不改变画质/同帧算法。
+
+### 当前正式来源交接（仅 packed，不含 #107/#108）
+
+受控相同环境的实机 FEL 输出 232 对 178（约 +30.3%），完整配对/NLQ 请求 240，P8/MEL 自然结束；实际增益与完整 24fps 不是同一判据，不改变画质或声称完整输出。实验结束恢复原版本。用户明确批准按 A→B→C 顺序合并，不签名、不安装设备。A #21 已合并 master ad00eb0cf9c69d6c65b6a1ed323e655a08484890，实际 master workflow run 52464951178/job 162302581558，artifact 18122785009，manifest 4619c590824f59906e3a4191b21a8c830e1d5bdd8a99a989323008efdf9bf50d；八库实物与实测 PR 候选 18118057180 完全同 SHA，保持原 TLS/HW 和 17 源补丁 d48ca163。B 当前独立消费明确绑定 master，必须再核对实际下载/头 ABI 和当前源码、审查及 staged HAR 后由根协调者合并；之后真实合并 B main source HAR 重建和 C 正式绑定另行核验。不将候选声明改成设备已验收或原生面板 DV，不混入其他独立候选。
+
+### 当前 DV 输出快照候选（独立 #107，保留正式 packed 基线）
+
+以实际已合并 B main 71bc980a、A TLS master 为基础。新增第 17 源补丁和独立 56B v1 read-only ABI `mpv_host_dv_output_snapshot_v1`，固定结构尺寸、偏移/枚举、唯一 public export、完整 SHA；共享现有实际 NativeWindow+admission 锁与 epoch。VO 在成功 render/submit 后、既有 HW admission commit 之前记录 DV flags 与实际 GPU target transfer/primaries。未知选择、多源 mix、旧 frame/seek/load/Surface 不宣称已应用；无活动 residual 不能推断源 MEL；profile/compat 未保留时缺失。B 每一 videoParams 都生成完整 dv1+hw1，仅接受同代，旧 SDK 不假装有能力。A 独立构建、B 实物 ABI gate 须拒绝旧 16-source SDK 并要求 exact header/new export；之后真实 HAR/C 消费/设备验收。当前宿主 17 源链及实际 C/C++/TS 逻辑回归已通过，不代表运行设备。保持 UI 文案、RPU/FEL、峰值、滤波、质量及同步。
+
+本次独立 #107 已取得基于正式 TLS master 的真实 A 候选 ed51fdc56c7301ddbf481a740c03b9a1f8f6da65 / run 52458839260 / artifact 18120061306（manifest 501d521275b9ebfcd8fdc231f4a242a9869ae1378b8e1059fc18d1223e5e52b5），ARM64 新 17 补丁、64+6+2 旧 ABI、新 DV 56B 头与唯一 export、TLS、重新下载均通过；其余七库与正式基线一致。B 固定实际候选并独立核验，真实 HAR/C 消费/实机与当次审查仍待，不额外改变 packed，不合并安装。
+
+历史候选上述 17 补丁及独立产物仅作为原始验收记录；当前同步正式 B main 596afdc1 / A master ad00eb0c，保留正式 packed 17 补丁并附加 DV 输出快照为第 18 补丁，旧 SDK 不可作为新组合的交付。需重新运行宿主源链、ARM64 发布前候选构建、B 独立 ABI 和 C HAR 消费验证；未实际完成不得标记通过。
+
+当前 18 补丁 source CI 52480532321 通过；A 实际合并基线派生候选 3968d73b / run 52480812476 / artifact 18129141519 已完成 ARM64 构建及下载后核验，libmpv a97fae4a373c03f98afc134f63a090b3b1b223ed56afb6e43f897a696f7d130b，其他七库与正式基线一致；本次绑定新 SDK 并补齐独立 DV 头/manifest 正反夹具。新 B/C 消费及目标设备验收仍待，不得宣称正式发布。
+
+- 2026-12-29 正式 FFmpeg master `ad15662a23fd43218192e39231642d495af9e7ba` / [run 52524089510, artifact 18147606156](https://github.com/yaoshining/ohos_ijkplayer/actions/runs/52524089510/artifacts/18147606156) 已实际核对 ZIP/manifest 与先前候选的八库逐字节一致。HAR 组合快照显式校验两个实际观测代：同一次 videoParams 若两个已确认 native 快照的 VO epoch 不一致，则整体降级 unknown；未取得 HW 正值时仍可接受独立有效 DV 证据。源提取回归覆盖跨代双向错配、重新同代、HW pending 与 policy-disabled，非真实设备验收。

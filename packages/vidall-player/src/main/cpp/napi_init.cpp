@@ -34,6 +34,7 @@
 #include <dlfcn.h>
 #include "../../../../../native/diagnostics/diagnostics.h"
 #include "../../../../../native/mpv/host_hw_output_api.h"
+#include "../../../../../native/mpv/host_dv_output_api.h"
 #include <mpv/render.h>
 #include <mpv/render_gl.h>
 #include <native_window/external_window.h>
@@ -1195,6 +1196,7 @@ private:
     struct HardwareEvidence {
         std::string wire;
         std::uint64_t revision = 0;
+        std::uint64_t observationEpoch = 0;
     };
 
     HardwareEvidence ReadHardwareEvidence(mpv_handle* player)
@@ -1209,6 +1211,7 @@ private:
             return result;
 
         auto encode = [&](const char* state, std::uint64_t observation) {
+            result.observationEpoch = observation;
             result.wire = "|hw1|" + std::string(state) + "|" + std::to_string(epoch) +
                 "|" + std::to_string(surface) + "|" + std::to_string(observation);
         };
@@ -1234,7 +1237,62 @@ private:
         }
         if (revision != hwEvidenceFence_->load() || epoch != eventEpoch_.load() ||
             surface != generation_.load() || !hwObservationMediaActive_.load() || !positionActive_.load())
-            result.wire = "|hw1|unknown|0|0|0";
+            return HardwareEvidence{"|hw1|unknown|0|0|0", revision};
+        return result;
+    }
+
+    HardwareEvidence ReadPlaybackEvidence(mpv_handle* player)
+    {
+        // Every videoParams event is a full current snapshot: never carry old
+        // DV observations across reset, source switch, seek or missing producer.
+        auto result = ReadHardwareEvidence(player);
+        const auto revision = result.revision;
+        const auto epoch = eventEpoch_.load();
+        const auto surface = generation_.load();
+        const auto session = surfaceSessionHandle_.load();
+        if ((revision & 1) || revision != hwEvidenceFence_->load() ||
+            !epoch || !surface || !session || !positionActive_.load() ||
+            !hwObservationMediaActive_.load() || released_.load() || hwObservationFaulted_.load() ||
+            renderBackend_ != vidall::render::RenderBackend::Vulkan)
+            return result;
+        using Snapshot = int (*)(mpv_handle*, mpv_host_dv_output_record*);
+        static const auto snapshot = reinterpret_cast<Snapshot>(
+            vidall::runtime::ResolveMpvSymbol("mpv_host_dv_output_snapshot_v1"));
+        mpv_host_dv_output_record record{};
+        record.size = sizeof(record);
+        record.abi_version = MPV_HOST_DV_OUTPUT_ABI_VERSION;
+        if (!snapshot || snapshot(player, &record) < 0 ||
+            record.size != sizeof(record) || record.abi_version != MPV_HOST_DV_OUTPUT_ABI_VERSION ||
+            record.session_id != session || record.load_generation != epoch ||
+            record.surface_generation != surface || !record.observation_epoch || !record.submit_serial)
+            return result;
+        // VO can invalidate its observation epoch between the two ABI reads
+        // without changing the host fence. Do not mix two positive epochs.
+        if (result.observationEpoch && result.observationEpoch != record.observation_epoch)
+            return HardwareEvidence{"|hw1|unknown|0|0|0", revision};
+        constexpr auto knownFlags = MPV_HOST_DV_RPU_APPLIED | MPV_HOST_DV_EL_ATTACHED |
+            MPV_HOST_DV_FEL_APPLIED | MPV_HOST_DV_EL_RESIDUAL_INACTIVE;
+        const auto flags = record.flags;
+        const bool rpu = flags & MPV_HOST_DV_RPU_APPLIED;
+        const bool attached = flags & MPV_HOST_DV_EL_ATTACHED;
+        const bool fel = flags & MPV_HOST_DV_FEL_APPLIED;
+        const bool inactive = flags & MPV_HOST_DV_EL_RESIDUAL_INACTIVE;
+        if ((flags & ~knownFlags) || ((fel || inactive) && (!attached || !rpu)) ||
+            (fel && inactive) || record.output_range > MPV_HOST_DV_RANGE_HLG)
+            return result;
+        if (revision != hwEvidenceFence_->load() || epoch != eventEpoch_.load() ||
+            surface != generation_.load() || session != surfaceSessionHandle_.load() ||
+            !hwObservationMediaActive_.load() || !positionActive_.load())
+            return HardwareEvidence{"|hw1|unknown|0|0|0", revision};
+        const char* output = record.output_range == MPV_HOST_DV_RANGE_HDR10 ? "HDR10" :
+            record.output_range == MPV_HOST_DV_RANGE_HLG ? "HLG" :
+            record.output_range == MPV_HOST_DV_RANGE_SDR ? "SDR" : "";
+        // Profile/compatibility are not in the committed GPU frame ABI. Do not
+        // infer either from source metadata or guess MEL from inactive residual.
+        if (rpu || attached || fel || inactive || *output)
+            result.wire = "|dv1|||" + std::string(rpu ? "1" : "") + "|" +
+                (attached ? "1" : "") + "|" + (fel ? "FEL" : "") + "|" +
+                (fel ? "1" : inactive ? "0" : "") + "|" + output + result.wire;
         return result;
     }
 
@@ -1291,7 +1349,7 @@ private:
         std::string lastHardwareWire;
         std::uint64_t lastHardwareRevision = 0;
         auto DispatchVideoParams = [this, player, &BuildVideoParamsMessage, &lastHardwareWire, &lastHardwareRevision]() {
-            const auto evidence = ReadHardwareEvidence(player);
+            const auto evidence = ReadPlaybackEvidence(player);
             lastHardwareWire = evidence.wire;
             lastHardwareRevision = evidence.revision;
             Dispatch("videoParams", BuildVideoParamsMessage() + evidence.wire, evidence.revision);
@@ -1642,7 +1700,7 @@ private:
             const auto now = std::chrono::steady_clock::now();
             if (now >= nextHardwarePoll) {
                 nextHardwarePoll = now + std::chrono::milliseconds(100);
-                const auto evidence = ReadHardwareEvidence(player);
+                const auto evidence = ReadPlaybackEvidence(player);
                 if ((evidence.wire != lastHardwareWire || evidence.revision != lastHardwareRevision) &&
                     videoWidth_ > 0 && videoHeight_ > 0)
                     DispatchVideoParams();
