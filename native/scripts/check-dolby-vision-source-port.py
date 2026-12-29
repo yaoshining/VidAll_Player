@@ -122,6 +122,7 @@ def main():
             apply(mpv, ROOT / patches["mpvHardwareOutputObservation"])
             before_pack_vo = (mpv / "video/out/vo_gpu_next.c").read_text()
             apply(mpv, ROOT / patches["mpvFELChromaInterleave"])
+            apply(mpv, ROOT / patches["mpvDVOutputObservation"])
             apply(libpl, libpl_patch)
             apply(libpl, ROOT / patches["libplaceboDVObservation"])
             apply(libpl, ROOT / patches["libplaceboPerfSegments"])
@@ -458,6 +459,7 @@ def main():
         "hostFELTextureReuseOwnershipVerified": True,
         "hostFELChromaInterleaveVerified": True,
         "hostHardwareOutputObservationVerified": True,
+        "hostDolbyVisionOutputObservationVerified": True,
         "mpv": sources["mpv"]["commit"], "libplacebo": sources["libplacebo"]["commit"],
         "targetCompileVerified": False, "phase28To31TargetPortVerified": False,
         "devicePlaybackVerified": False, "formalArtifactAllowed": False}, ensure_ascii=False, indent=2))

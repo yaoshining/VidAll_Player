@@ -81,3 +81,11 @@ A run 52076667078 MPV 已编到 249/258 objects；新版 Khronos 74d8a6c 不包�
 ### 当前正式来源交接（仅 packed，不含 #107/#108）
 
 受控相同环境的实机 FEL 输出 232 对 178（约 +30.3%），完整配对/NLQ 请求 240，P8/MEL 自然结束；实际增益与完整 24fps 不是同一判据，不改变画质或声称完整输出。实验结束恢复原版本。用户明确批准按 A→B→C 顺序合并，不签名、不安装设备。A #21 已合并 master ad00eb0cf9c69d6c65b6a1ed323e655a08484890，实际 master workflow run 52464951178/job 162302581558，artifact 18122785009，manifest 4619c590824f59906e3a4191b21a8c830e1d5bdd8a99a989323008efdf9bf50d；八库实物与实测 PR 候选 18118057180 完全同 SHA，保持原 TLS/HW 和 17 源补丁 d48ca163。B 当前独立消费明确绑定 master，必须再核对实际下载/头 ABI 和当前源码、审查及 staged HAR 后由根协调者合并；之后真实合并 B main source HAR 重建和 C 正式绑定另行核验。不将候选声明改成设备已验收或原生面板 DV，不混入其他独立候选。
+
+### 当前 DV 输出快照候选（独立 #107，保留正式 packed 基线）
+
+以实际已合并 B main 71bc980a、A TLS master 为基础。新增第 17 源补丁和独立 56B v1 read-only ABI `mpv_host_dv_output_snapshot_v1`，固定结构尺寸、偏移/枚举、唯一 public export、完整 SHA；共享现有实际 NativeWindow+admission 锁与 epoch。VO 在成功 render/submit 后、既有 HW admission commit 之前记录 DV flags 与实际 GPU target transfer/primaries。未知选择、多源 mix、旧 frame/seek/load/Surface 不宣称已应用；无活动 residual 不能推断源 MEL；profile/compat 未保留时缺失。B 每一 videoParams 都生成完整 dv1+hw1，仅接受同代，旧 SDK 不假装有能力。A 独立构建、B 实物 ABI gate 须拒绝旧 16-source SDK 并要求 exact header/new export；之后真实 HAR/C 消费/设备验收。当前宿主 17 源链及实际 C/C++/TS 逻辑回归已通过，不代表运行设备。保持 UI 文案、RPU/FEL、峰值、滤波、质量及同步。
+
+本次独立 #107 已取得基于正式 TLS master 的真实 A 候选 ed51fdc56c7301ddbf481a740c03b9a1f8f6da65 / run 52458839260 / artifact 18120061306（manifest 501d521275b9ebfcd8fdc231f4a242a9869ae1378b8e1059fc18d1223e5e52b5），ARM64 新 17 补丁、64+6+2 旧 ABI、新 DV 56B 头与唯一 export、TLS、重新下载均通过；其余七库与正式基线一致。B 固定实际候选并独立核验，真实 HAR/C 消费/实机与当次审查仍待，不额外改变 packed，不合并安装。
+
+历史候选上述 17 补丁及独立产物仅作为原始验收记录；当前同步正式 B main 596afdc1 / A master ad00eb0c，保留正式 packed 17 补丁并附加 DV 输出快照为第 18 补丁，旧 SDK 不可作为新组合的交付。需重新运行宿主源链、ARM64 发布前候选构建、B 独立 ABI 和 C HAR 消费验证；未实际完成不得标记通过。
