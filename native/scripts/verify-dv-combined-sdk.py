@@ -48,7 +48,7 @@ def historical_public_exports():
 
 
 def check_private_perf_dynsym(symbols, library):
-    leaked = {sym.split("@")[0] for sym in symbols if sym.split("@")[0].startswith(("pl_vidall_perf_", "mp_el_", "mp_hw_output_"))}
+    leaked = {sym.split("@")[0] for sym in symbols if sym.split("@")[0].startswith(("pl_vidall_perf_", "mp_el_", "mp_hw_output_", "mp_dv_output_"))}
     if leaked:
         raise ValueError("private libplacebo performance dynsym leaked: " + library + ": " + ", ".join(sorted(leaked)))
 
@@ -59,7 +59,7 @@ def check_public_exports(exports):
     missing = historical_public_exports() - names
     if missing:
         raise ValueError("historical public exports missing: " + ", ".join(sorted(missing)))
-    leaked = {name for name in names if name.startswith(("mp_host_", "mp_ohcodec_terminal_", "pl_vidall_perf_", "mp_el_", "mp_hw_output_")) or
+    leaked = {name for name in names if name.startswith(("mp_host_", "mp_ohcodec_terminal_", "pl_vidall_perf_", "mp_el_", "mp_hw_output_", "mp_dv_output_")) or
               "handoff_test" in name}
     if leaked:
         raise ValueError("private implementation exports leaked: " + ", ".join(sorted(leaked)))

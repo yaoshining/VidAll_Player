@@ -40,7 +40,7 @@ python3 native/scripts/verify-ffmpeg9-sdk.py \
 ```
 |dv1|profile|compatibilityId|rpuApplied|elPresent|elType|elApplied|outputRange
 ```
-profile 1–127，compatibility 0–15，布尔 0/1，空值表示未知；elType MEL/FEL；outputRange SDR/HDR10/HLG/unknown；现阶段拒绝 DOLBY_VISION 原生输出字符串。严格 native 同代投递（现有 callback/epoch fence）且由 ArkTS 再检查，不缓存跨代状态。非 Vulkan 不接受 RPU/FEL 已应用，EL 已应用需同快照 FEL/存在/RPU 成立。无后缀时 SDK 正常发送普通 VideoParams，字段缺失。当前 draft 只接通经过校验的消费接口；A 未交付带观测的 producer，**不会主动填充任何已应用 true**。后续 producer 属性/事件需实际携带媒体代和窗口/Surface 代，使用真实 renderer 信息而非日志字符串猜测。runtime capability 另须真机 capability 探测及 schema，构建 flag 不是设备能力，缺失不得视为支持。
+profile 1–127，compatibility 0–15，布尔 0/1，空值表示未知；elType MEL/FEL；outputRange SDR/HDR10/HLG/unknown；现阶段拒绝 DOLBY_VISION 原生输出字符串。严格 native 同代投递（现有 callback/epoch fence）且由 ArkTS 再检查，不缓存跨代状态。非 Vulkan 不接受 RPU/FEL 已应用，EL 已应用需同快照 FEL/存在/RPU 成立。无后缀时 SDK 正常发送普通 VideoParams，字段缺失。此前 draft 只接通经过校验的消费接口，现行正式原生只生产 hw1，并未主动生产 dv1。本次独立候选新增同一 session/load/Surface/VO epoch 绑定的真实 GPU 提交快照；仅单一实际源 mix、有效 render 和 successful swapchain submit 的 reshape/FEL dispatch 可报告已应用 true。真正 A 新 ARM64 producer 和目标验收仍待完成。runtime capability 另须真机 capability 探测及 schema，构建 flag 不是设备能力，缺失不得视为支持。
 
 ## 回归及交付
 
@@ -73,3 +73,7 @@ profile 1–127，compatibility 0–15，布尔 0/1，空值表示未知；elTyp
 ### Vulkan headers 真实 ARM64 编译适配
 
 A run 52076667078 MPV 已编到 249/258 objects；新版 Khronos 74d8a6c 不包含 OpenHarmony legacy `VK_OHOS_native_buffer` 的扩展字符串与 acquire/release PFN 声明，而两份 external_memory struct/sType 相符。第三层 mpv patch `mpv-v0.42.0-ohos-vulkan-headers.patch` 仅 guarded legacy 声明，源于 OpenHarmony 官方锁定 c412f30，保留两扩展检查和设备函数指针检查。特别保留旧 vendor NativeBuffer handle 0x2000，而新版 Khronos 的 0x8000 并非同一 ABI。此项只修复编译/保留历史 vendor 路径，不证明新 GPU driver 实际导入；必须真机验证，不以硬编码扩展或关闭 gate 回避。
+
+### 当前 DV 输出快照候选（独立 #107，不含 packed）
+
+以实际已合并 B main 71bc980a、A TLS master 为基础。新增第 17 源补丁和独立 56B v1 read-only ABI `mpv_host_dv_output_snapshot_v1`，固定结构尺寸、偏移/枚举、唯一 public export、完整 SHA；共享现有实际 NativeWindow+admission 锁与 epoch。VO 在成功 render/submit 后、既有 HW admission commit 之前记录 DV flags 与实际 GPU target transfer/primaries。未知选择、多源 mix、旧 frame/seek/load/Surface 不宣称已应用；无活动 residual 不能推断源 MEL；profile/compat 未保留时缺失。B 每一 videoParams 都生成完整 dv1+hw1，仅接受同代，旧 SDK 不假装有能力。A 独立构建、B 实物 ABI gate 须拒绝旧 16-source SDK 并要求 exact header/new export；之后真实 HAR/C 消费/设备验收。当前宿主 17 源链及实际 C/C++/TS 逻辑回归已通过，不代表运行设备。保持 UI 文案、RPU/FEL、峰值、滤波、质量及同步。

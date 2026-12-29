@@ -22,3 +22,9 @@ VidAll 主应用目前集成 `c8030513816bcdef02ac1b05defd6a4647cc25c3` 的 Play
 - SC-02：P5/P8.1/P8.4、P7 MEL、P7 FEL 至少各独立一份受控合法样本，在 MateTV 和 MatePad 分别验证出帧、颜色、输出范围和源/实际诊断。P7 FEL 同样本 A/B 默认合成与 `--vf=format=enhancement-layer=no` 图像差异可复现，并能观察 EL/Timestamp pairing、NLQ residual 与实际合成；MEL 不是 FEL。未知/降级不可冒充完整支持。
 - SC-03：非 Vulkan、无匹配 EL、双 decoder 资源不足、硬解失败回退、切源/seek、快速重开和释放、后台恢复、SMB/WebDAV、HTTP/TLS/HLS、音频暂停/焦点、字幕，以及原 SDR/HDR10/HLG 回归。高码率 4K 连续播放、首帧、掉帧、A/V sync、PSS、资源释放符合已有基线或明确量化差异。不得以下降既有基线/门禁换取简化。
 - SC-04：Host 自动化、ArkTS/Hvigor CI、独立消费者、真实 ARM64 真机证据分开记录。无目标证据能力状态保持“待验证/暂缓”，历史证据不得迁移为新构建已通过。
+
+## 独立运行时观察补齐（正式主线基线后的候选）
+
+现行已交付原生仅生产 hw1，未生产 dv1，故公开 DV 运行时字段即使真实渲染也缺失。新增第 17 个独立 `mpv-v0.42.0-current-dv-output-snapshot.patch` 与 `mpv_host_dv_output_snapshot_v1` 56B 只读版本化接口，共用既有 session/load/Surface/VO epoch 与实际 NativeWindow/admission，不依赖硬件观测正值。单一实际源 mix + 有效渲染 + 成功 swapchain submit 后，才记录实际 reshape/FEL dispatch、当前附着 EL、确定无活动 residual 及实际 GPU 目标信号；不从文件标签或日志推断。未知、旧代及混合源不确认；profile/compatibility 没有实际帧字段则缺失，当前无 residual 不代表整个源 MEL。GPU 输出 SDR/PQ+BT.2020/HLG+BT.2020 不等于面板实际 HDR/Dolby Vision。保持旧 schema/hw1、现有 UI 文案/图标与渲染质量策略。该修复不含 #104 色度交错实验。
+
+当前精确候选宿主源应用与真实函数提取/线协议测试已通过；旧 16 补丁 SDK 不具备此快照，须被独立消费门禁拒绝。新的 A 真正 ARM64 17 补丁 SDK/ELF/头文件、B 实际 HAR、C 实际 HAP 与双设备验收均分别待完成，勿标注真实运行已通过。

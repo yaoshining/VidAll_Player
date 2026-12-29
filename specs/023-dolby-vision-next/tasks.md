@@ -9,3 +9,8 @@ Todoist Player 分区 `6jGPHRqmVpPf6Vqp`（负责：Dot 并行 B 线；无独立
 - [ ] T023-05 CI 与消费者交付（Todoist `6jGPHW49gfvrJJ6p`）；先分支、独立 HAR/Hypium/消费者编译，之后完整候选真实 HAP + MateTV/MatePad 测试、联合审查；此前精确 B 候选 `e144edd0` 暂存 HAR 与独立消费者 run `52350174436` 已通过；本轮 CR 修复后须重建，候选审查/CI/实际暂存 HAR 通过后按授权顺序合并，再以实际主线来源构建 HAR，最终 HAP 和双端设备验收未完成。
 
 关联：[VidAll 当前 P5 历史样本](../../release/capabilities/evidence/arm64-tv-dolby-vision-profile-5.json)、[旧 no-Samba Spec021](../021-player-no-samba-core/spec.md)、[mpv migration #17932](https://github.com/mpv-player/mpv/pull/17932)。
+
+## 独立修复：运行时信息生产链（PR #107）
+- [x] 确认正式 B main native 未生产 dv1，而消费者已支持；实现第 17 源补丁与 56B 只读 v1 API、同代有效提交和完整 wire 源码回归。精确代码提交 ea6a0c7a，宿主 source CI 52456564518 通过；旧 producer ABI gate 正确拒绝。无源标签/日志/面板猜测。
+- [ ] A 从正式 TLS master 独立真实 ARM64 17 补丁构建，保持原 64+6+2、TLS、HAL、链接与诊断；新增唯一 DV API/头/manifest 并下载后复核。
+- [ ] B 实际新版 SDK 独立消费、真实 HAR/独立消费者、当前审查；C 实际消费 HAP 及另行授权双端验证。切源/seek/重开、真实 MPV Vulkan/不支持 AVPlayer 或未知降级，不混入 #104、不改变 UI 标签/图标。设备 runtime/proof 尚未确认。
