@@ -55,9 +55,10 @@ static bool legacyCore=std::getenv("VIDALL_TEST_LEGACY_LOAD")!=nullptr;
 static uint64_t requested=0,boundSession=0;static int submitResult=0,hostCalls=0;
 static std::function<void()> onSubmit;
 static std::string submittedUri;static std::vector<std::string> submittedArgs;
-namespace vidall::network { bool fileApproved=true, backendApproved=true;
+namespace vidall::network { bool fileApproved=true, backendApproved=true, demuxApproved=true;
 bool verifiedCertificateFile(const std::string&,const std::string&,const std::string&){return fileApproved;}
-bool supportsVerifiedWebDavTls(){return backendApproved;} }
+bool supportsVerifiedWebDavTls(){return backendApproved;}
+bool supportsWebDavDemuxer(WebDavDirectFormat format){return demuxApproved&&format!=WebDavDirectFormat::None;} }
 // Completion 测试不连接 NAS；Registry 本身另由 smb-stream/run.sh 验证。
 namespace vidall::smb {
 static bool IsSmbUri(const std::string& uri){return uri.compare(0,6,"smb://")==0;}
@@ -138,6 +139,7 @@ int main(){
   assert(!h.Load(uri,"","","",1,1,"https://192.168.1.3:5006",pem,sha,der,"UGREEN").ok&&h.eventEpoch_==0);
   vidall::network::fileApproved=false;assert(!h.Load(uri,"","","",1,1,origin,pem,sha,der,"UGREEN").ok&&h.eventEpoch_==0);vidall::network::fileApproved=true;
   vidall::network::backendApproved=false;assert(!h.Load(uri,"","","",1,1,origin,pem,sha,der,"UGREEN").ok&&h.eventEpoch_==0);vidall::network::backendApproved=true;
+  vidall::network::demuxApproved=false;assert(!h.Load(origin+"/a.mp4","","","",1,1,origin,pem,sha,der,"UGREEN").ok&&h.eventEpoch_==0);vidall::network::demuxApproved=true;
   assert(h.Load(uri,"Authorization: Basic fixture","","",1,1,origin,pem,sha,der,"UGREEN").ok);
   assert(submittedArgs.size()==5&&submittedArgs[1]=="lavf://"+uri&&submittedArgs[3]=="-1"&&submittedArgs[4].find("tls-verify=yes")!=std::string::npos&&submittedArgs[4].find("max_redirects=0")!=std::string::npos&&submittedArgs[4].find("vidall_peer_cert_sha256="+der)!=std::string::npos&&submittedArgs[4].find("Basic fixture")==std::string::npos);
   assert(h.webDavTrustRestricted_);assert(std::string(h.AddExternalTrack("subtitle","https://outside.test/sub.srt",1).error)=="WEBDAV_TLS_SOURCE_RESTRICTED");h.reply(1,10);h.loadedEntry=10;h.RefreshHardwareObservation(h.loadedEntry);assert(h.webDavTrustRestricted_);

@@ -64,7 +64,7 @@ export interface MediaSource {
   kind: 'localFile' | 'http' | 'https' | 'hls' | 'dash' | 'localhostProxy' | 'smb';
   uri: string;
   headers?: Record<string, string>;
-  // 仅直接 RFC1918 IPv4 HTTPS Matroska 文件，省略时维持普通 TLS 验证。
+  // 仅直接 RFC1918 IPv4 HTTPS MKV、MP4/MOV、TS 文件，省略时维持普通 TLS 验证。
   webDavHttpsTrust?: WebDavHttpsTrust;
   externalAudio?: ExternalAudio[];
   externalSubtitles?: ExternalSubtitle[];

@@ -8,10 +8,20 @@
 #include <string_view>
 
 namespace vidall::network {
+enum class WebDavDirectFormat { None, Matroska, Mov, MpegTs };
 struct WebDavTrustOptions {
     bool enabled = false;
+    WebDavDirectFormat format = WebDavDirectFormat::None;
     std::string fileOptions;
 };
+inline const char* directDemuxerName(WebDavDirectFormat format) {
+    switch (format) {
+    case WebDavDirectFormat::Matroska: return "matroska";
+    case WebDavDirectFormat::Mov: return "mov";
+    case WebDavDirectFormat::MpegTs: return "mpegts";
+    default: return nullptr;
+    }
+}
 
 inline bool asciiDigit(char c) { return c >= '0' && c <= '9'; }
 inline bool asciiAlpha(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); }
@@ -54,35 +64,42 @@ inline bool canonicalLanAuthority(std::string_view authority, std::string& resul
     return true;
 }
 
-inline bool directMatroskaHttps(std::string_view uri, std::string_view origin)
+inline WebDavDirectFormat directWebDavHttpsFormat(std::string_view uri, std::string_view origin)
 {
     constexpr std::string_view prefix = "https://";
     if (uri.substr(0, prefix.size()) != prefix || origin.substr(0, prefix.size()) != prefix ||
-        uri.size() > 8192 || uri.find_first_of("?#\\") != std::string_view::npos) return false;
+        uri.size() > 8192 || uri.find_first_of("?#\\") != std::string_view::npos) return WebDavDirectFormat::None;
     uri.remove_prefix(prefix.size()); origin.remove_prefix(prefix.size());
     const auto slash = uri.find('/');
-    if (slash == std::string_view::npos) return false;
+    if (slash == std::string_view::npos) return WebDavDirectFormat::None;
     std::string sourceAuthority, uriAuthority;
     if (!canonicalLanAuthority(origin, sourceAuthority) ||
-        !canonicalLanAuthority(uri.substr(0, slash), uriAuthority) || sourceAuthority != uriAuthority) return false;
+        !canonicalLanAuthority(uri.substr(0, slash), uriAuthority) || sourceAuthority != uriAuthority) return WebDavDirectFormat::None;
     const auto path = uri.substr(slash);
-    if (path.size() <= 4) return false;
-    std::string suffix(path.substr(path.size() - 4));
+    // Suffix chooses an explicit forced demuxer; never auto-probe an untrusted
+    // URL into an adaptive/playlist format. Require a nonempty last filename.
+    const auto leaf = path.substr(path.rfind('/') + 1);
+    const auto dot = leaf.rfind('.');
+    if (dot == std::string_view::npos || dot == 0) return WebDavDirectFormat::None;
+    std::string suffix(leaf.substr(dot));
     std::transform(suffix.begin(), suffix.end(), suffix.begin(), asciiLower);
-    if (suffix != ".mkv") return false;
+    const auto format = suffix == ".mkv" ? WebDavDirectFormat::Matroska :
+        (suffix == ".mp4" || suffix == ".mov") ? WebDavDirectFormat::Mov :
+        suffix == ".ts" ? WebDavDirectFormat::MpegTs : WebDavDirectFormat::None;
+    if (format == WebDavDirectFormat::None) return format;
     for (size_t i = 0; i < path.size(); ++i) {
         const unsigned char c = path[i];
-        if (c <= 32 || c >= 127) return false; // 必须由调用方 URI 编码。
+        if (c <= 32 || c >= 127) return WebDavDirectFormat::None; // 必须由调用方 URI 编码。
         if (c == '%') {
-            if (i + 2 >= path.size() || !hex(path[i+1]) || !hex(path[i+2])) return false;
+            if (i + 2 >= path.size() || !hex(path[i+1]) || !hex(path[i+2])) return WebDavDirectFormat::None;
             // 拒绝编码控制符、反斜线、斜线和零字节；不允许改变 URI 层级。
             const auto nibble = [](char h) { return asciiDigit(h) ? h - '0' : asciiLower(h) - 'a' + 10; };
             const unsigned decoded = unsigned(nibble(path[i+1])*16+nibble(path[i+2]));
-            if (decoded < 32 || decoded == 127 || decoded == '/' || decoded == '\\') return false;
+            if (decoded < 32 || decoded == 127 || decoded == '/' || decoded == '\\') return WebDavDirectFormat::None;
             i += 2;
         }
     }
-    return true;
+    return format;
 }
 
 inline bool validPeerName(std::string_view name)
@@ -157,15 +174,24 @@ inline bool makeWebDavTrustOptions(const std::string& uri, const std::string& or
 {
     out = {};
     if (origin.empty() && pemPath.empty() && pemSha.empty() && derSha.empty() && peerName.empty()) return true;
-    if (!directMatroskaHttps(uri, origin) || !validPemPath(pemPath, pemSha) ||
+    const auto format = directWebDavHttpsFormat(uri, origin);
+    const char* demuxer = directDemuxerName(format);
+    if (!demuxer || !validPemPath(pemPath, pemSha) ||
         !validSha256(derSha) || !validPeerName(peerName) || !validTrustedHeaders(headers)) return false;
     const std::string nested = "verifyhost=" + peerName + ",vidall_peer_cert_sha256=" + derSha +
                                ",max_redirects=0,protocol_whitelist=" +
                                quotedOption("https,tls,tcp") + ",http_proxy=";
     out.enabled = true;
+    out.format = format;
+    // Override pre-existing arbitrary demuxer options even for Matroska/TS.
+    // MOV/MP4 explicit external/absolute dref rejection is defence in depth:
+    // access-references=no also blocks all demuxer subordinate I/O.
+    const std::string demuxOpts = format == WebDavDirectFormat::Mov ?
+        quotedOption("enable_drefs=0,use_absolute_path=0") : "";
     out.fileOptions = "tls-verify=yes,tls-ca-file=" + quotedOption(pemPath) + ",tls-cert-file=,tls-key-file=,cookies=no,cookies-file=,referrer=,http-proxy=" +
         ",stream-lavf-o=" + quotedOption(nested) +
-        ",demuxer=lavf,demuxer-lavf-format=matroska,access-references=no,load-unsafe-playlists=no" +
+        ",demuxer=lavf,demuxer-lavf-format=" + demuxer +
+        ",demuxer-lavf-o=" + demuxOpts + ",access-references=no,load-unsafe-playlists=no" +
         ",ytdl=no,autoload-files=no,sub-auto=no,audio-file-auto=no,cover-art-auto=no" +
         ",external-files=,audio-files=,sub-files=,cover-art-files=";
     return true;

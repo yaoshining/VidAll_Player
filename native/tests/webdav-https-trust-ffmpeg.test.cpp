@@ -6,6 +6,10 @@ int main(int argc, char** argv)
     using namespace vidall::network;
     const bool requirePatched = !(argc == 2 && std::string_view(argv[1]) == "--unpatched");
     assert(supportsVerifiedWebDavTls() == requirePatched);
+    assert(!supportsWebDavDemuxer(WebDavDirectFormat::None));
+    assert(supportsWebDavDemuxer(WebDavDirectFormat::Matroska));
+    assert(supportsWebDavDemuxer(WebDavDirectFormat::Mov));
+    assert(supportsWebDavDemuxer(WebDavDirectFormat::MpegTs));
     const std::vector<uint8_t> abc{'a','b','c'};
     assert(exactPemSha256(abc,"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
     assert(!exactPemSha256(abc,std::string(64,'0')));
