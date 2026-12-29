@@ -19,3 +19,16 @@ Todoist Player 分区 `6jGPHRqmVpPf6Vqp`（负责：Dot 并行 B 线；无独立
 ### 当前正式来源交接（仅 packed，不含 #107/#108）
 
 受控相同环境的实机 FEL 输出 232 对 178（约 +30.3%），完整配对/NLQ 请求 240，P8/MEL 自然结束；实际增益与完整 24fps 不是同一判据，不改变画质或声称完整输出。实验结束恢复原版本。用户明确批准按 A→B→C 顺序合并，不签名、不安装设备。A #21 已合并 master ad00eb0cf9c69d6c65b6a1ed323e655a08484890，实际 master workflow run 52464951178/job 162302581558，artifact 18122785009，manifest 4619c590824f59906e3a4191b21a8c830e1d5bdd8a99a989323008efdf9bf50d；八库实物与实测 PR 候选 18118057180 完全同 SHA，保持原 TLS/HW 和 17 源补丁 d48ca163。B 当前独立消费明确绑定 master，必须再核对实际下载/头 ABI 和当前源码、审查及 staged HAR 后由根协调者合并；之后真实合并 B main source HAR 重建和 C 正式绑定另行核验。不将候选声明改成设备已验收或原生面板 DV，不混入其他独立候选。
+
+## 独立修复：运行时信息生产链（PR #107）
+- [x] 确认正式 B main native 未生产 dv1，而消费者已支持；实现第 17 源补丁与 56B 只读 v1 API、同代有效提交和完整 wire 源码回归。精确代码提交 ea6a0c7a，宿主 source CI 52456564518 通过；旧 producer ABI gate 正确拒绝。无源标签/日志/面板猜测。
+- [ ] A 从正式 TLS master 独立真实 ARM64 17 补丁构建，保持原 64+6+2、TLS、HAL、链接与诊断；新增唯一 DV API/头/manifest 并下载后复核。
+- [ ] B 实际新版 SDK 独立消费、真实 HAR/独立消费者、当前审查；C 实际消费 HAP 及另行授权双端验证。切源/seek/重开、真实 MPV Vulkan/不支持 AVPlayer 或未知降级，保留已合并 #104、不改变 UI 标签/图标。设备 runtime/proof 尚未确认。
+
+本次独立 #107 已取得基于正式 TLS master 的真实 A 候选 ed51fdc56c7301ddbf481a740c03b9a1f8f6da65 / run 52458839260 / artifact 18120061306（manifest 501d521275b9ebfcd8fdc231f4a242a9869ae1378b8e1059fc18d1223e5e52b5），ARM64 新 17 补丁、64+6+2 旧 ABI、新 DV 56B 头与唯一 export、TLS、重新下载均通过；其余七库与正式基线一致。B 固定实际候选并独立核验，真实 HAR/C 消费/实机与当次审查仍待，不额外改变 packed，不合并安装。
+
+历史候选上述 17 补丁及独立产物仅作为原始验收记录；当前同步正式 B main 596afdc1 / A master ad00eb0c，保留正式 packed 17 补丁并附加 DV 输出快照为第 18 补丁，旧 SDK 不可作为新组合的交付。需重新运行宿主源链、ARM64 发布前候选构建、B 独立 ABI 和 C HAR 消费验证；未实际完成不得标记通过。
+
+当前 18 补丁 source CI 52480532321 通过；A 实际合并基线派生候选 3968d73b / run 52480812476 / artifact 18129141519 已完成 ARM64 构建及下载后核验，libmpv a97fae4a373c03f98afc134f63a090b3b1b223ed56afb6e43f897a696f7d130b，其他七库与正式基线一致；本次绑定新 SDK 并补齐独立 DV 头/manifest 正反夹具。新 B/C 消费及目标设备验收仍待，不得宣称正式发布。
+
+- 2026-12-29 正式 FFmpeg master `ad15662a23fd43218192e39231642d495af9e7ba` / [run 52524089510, artifact 18147606156](https://github.com/yaoshining/ohos_ijkplayer/actions/runs/52524089510/artifacts/18147606156) 已实际核对 ZIP/manifest 与先前候选的八库逐字节一致。HAR 组合快照显式校验两个实际观测代：同一次 videoParams 若两个已确认 native 快照的 VO epoch 不一致，则整体降级 unknown；未取得 HW 正值时仍可接受独立有效 DV 证据。源提取回归覆盖跨代双向错配、重新同代、HW pending 与 policy-disabled，非真实设备验收。
