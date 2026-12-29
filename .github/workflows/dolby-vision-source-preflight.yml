@@ -16,6 +16,7 @@ on:
       - 'native/tests/mel-unused-el-upload.test.c'
       - 'native/tests/fel-upload-observation.test.c'
       - 'native/tests/fel-texture-reuse.test.c'
+      - 'native/tests/fel-chroma-interleave.test.c'
       - 'native/tests/hw-output-observation.test.py'
       - 'native/tests/track-metadata.test.py'
       - 'native/tests/dolby-vision-vulkan-headers.test.c'
