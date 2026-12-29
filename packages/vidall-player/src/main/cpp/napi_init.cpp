@@ -1195,6 +1195,7 @@ private:
     struct HardwareEvidence {
         std::string wire;
         std::uint64_t revision = 0;
+        std::uint64_t observationEpoch = 0;
     };
 
     HardwareEvidence ReadHardwareEvidence(mpv_handle* player)
@@ -1209,6 +1210,7 @@ private:
             return result;
 
         auto encode = [&](const char* state, std::uint64_t observation) {
+            result.observationEpoch = observation;
             result.wire = "|hw1|" + std::string(state) + "|" + std::to_string(epoch) +
                 "|" + std::to_string(surface) + "|" + std::to_string(observation);
         };
@@ -1234,7 +1236,7 @@ private:
         }
         if (revision != hwEvidenceFence_->load() || epoch != eventEpoch_.load() ||
             surface != generation_.load() || !hwObservationMediaActive_.load() || !positionActive_.load())
-            result.wire = "|hw1|unknown|0|0|0";
+            return HardwareEvidence{"|hw1|unknown|0|0|0", revision};
         return result;
     }
 
@@ -1263,6 +1265,10 @@ private:
             record.session_id != session || record.load_generation != epoch ||
             record.surface_generation != surface || !record.observation_epoch || !record.submit_serial)
             return result;
+        // VO can invalidate its observation epoch between the two ABI reads
+        // without changing the host fence. Do not mix two positive epochs.
+        if (result.observationEpoch && result.observationEpoch != record.observation_epoch)
+            return HardwareEvidence{"|hw1|unknown|0|0|0", revision};
         constexpr auto knownFlags = MPV_HOST_DV_RPU_APPLIED | MPV_HOST_DV_EL_ATTACHED |
             MPV_HOST_DV_FEL_APPLIED | MPV_HOST_DV_EL_RESIDUAL_INACTIVE;
         const auto flags = record.flags;

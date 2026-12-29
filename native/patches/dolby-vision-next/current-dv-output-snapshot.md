@@ -14,3 +14,5 @@ B 每次 videoParams 输出完整快照，含 dv1 与 hw1；切源、seek、Surf
 - [A #25 ARM64 候选产物](https://github.com/yaoshining/ohos_ijkplayer/actions/runs/52480812476/artifacts/18129141519) 对应 `3968d73bf078809e65ac3051a1e9c75507587bfc`；已核对八库及独立 ABI，带版本化观察导出，不代表屏幕输出。
 - [B 独立宿主门禁](https://github.com/yaoshining/VidAll_Player/actions/runs/52492005991) 对应上述 B 候选源树 `1b1112891e222f55074ad6b98caa69b9a1a21199`，真实 C/C++ 正负例及变异防护通过；此门禁明确 `formalArtifactAllowed=false`，不能代替 DevEco26 HAR 和独立消费方验证。
 - [上一轮 DevEco26](https://github.com/yaoshining/VidAll_Player/actions/runs/52484086394) 因 PR 事件中的 base 与实际合并检出父关系不匹配，在编译前关闭门禁。完整当前基线 DevEco26、HAR、应用正式交付及设备证据仍待验。保留原来源门禁，不以旧 HAR 或宿主通过替代目标验证。
+
+- 2026-12-29 正式 FFmpeg master `ad15662a23fd43218192e39231642d495af9e7ba` / [run 52524089510, artifact 18147606156](https://github.com/yaoshining/ohos_ijkplayer/actions/runs/52524089510/artifacts/18147606156) 已实际核对 ZIP/manifest 与先前候选的八库逐字节一致。HAR 组合快照显式校验两个实际观测代：同一次 videoParams 若两个已确认 native 快照的 VO epoch 不一致，则整体降级 unknown；未取得 HW 正值时仍可接受独立有效 DV 证据。源提取回归覆盖跨代双向错配、重新同代、HW pending 与 policy-disabled，非真实设备验收。

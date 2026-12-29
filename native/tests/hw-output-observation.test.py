@@ -238,6 +238,13 @@ int main(){
  assert(h.known("|hw1|hardware|3|4|7"));
  dvrecord={sizeof(dvrecord),MPV_HOST_DV_OUTPUT_ABI_VERSION,9,3,4,7,1,MPV_HOST_DV_RPU_APPLIED|MPV_HOST_DV_EL_ATTACHED|MPV_HOST_DV_FEL_APPLIED,MPV_HOST_DV_RANGE_HDR10};
  assert(h.playback()=="|dv1|||1|1|FEL|1|HDR10|hw1|hardware|3|4|7");
+ // VO can invalidate its observation epoch between the two ABI queries, without changing the host fence.
+ dvrecord.observation_epoch=8;assert(h.playback()=="|hw1|unknown|0|0|0");
+ record.observation_epoch=8;dvrecord.observation_epoch=7;assert(h.playback()=="|hw1|unknown|0|0|0");
+ dvrecord.observation_epoch=8;assert(h.playback()=="|dv1|||1|1|FEL|1|HDR10|hw1|hardware|3|4|8");
+ record.state=MPV_HOST_HW_PENDING;assert(h.playback()=="|dv1|||1|1|FEL|1|HDR10|hw1|unknown|0|0|0");
+ h.hwPolicyDisabled_=true;assert(h.playback()=="|dv1|||1|1|FEL|1|HDR10|hw1|policy-disabled|3|4|0");h.hwPolicyDisabled_=false;
+ record.state=MPV_HOST_HW_HARDWARE;record.observation_epoch=7;dvrecord.observation_epoch=7;
  dvrecord.load_generation=2;assert(h.playback()=="|hw1|hardware|3|4|7");dvrecord.load_generation=3;
  dvrecord.flags=MPV_HOST_DV_FEL_APPLIED;assert(h.playback()=="|hw1|hardware|3|4|7");
  dvrecord.flags=MPV_HOST_DV_RPU_APPLIED|MPV_HOST_DV_EL_ATTACHED|MPV_HOST_DV_EL_RESIDUAL_INACTIVE;
