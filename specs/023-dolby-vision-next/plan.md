@@ -77,3 +77,5 @@ A run 52076667078 MPV 已编到 249/258 objects；新版 Khronos 74d8a6c 不包�
 ### 当前 DV 输出快照候选（独立 #107，不含 packed）
 
 以实际已合并 B main 71bc980a、A TLS master 为基础。新增第 17 源补丁和独立 56B v1 read-only ABI `mpv_host_dv_output_snapshot_v1`，固定结构尺寸、偏移/枚举、唯一 public export、完整 SHA；共享现有实际 NativeWindow+admission 锁与 epoch。VO 在成功 render/submit 后、既有 HW admission commit 之前记录 DV flags 与实际 GPU target transfer/primaries。未知选择、多源 mix、旧 frame/seek/load/Surface 不宣称已应用；无活动 residual 不能推断源 MEL；profile/compat 未保留时缺失。B 每一 videoParams 都生成完整 dv1+hw1，仅接受同代，旧 SDK 不假装有能力。A 独立构建、B 实物 ABI gate 须拒绝旧 16-source SDK 并要求 exact header/new export；之后真实 HAR/C 消费/设备验收。当前宿主 17 源链及实际 C/C++/TS 逻辑回归已通过，不代表运行设备。保持 UI 文案、RPU/FEL、峰值、滤波、质量及同步。
+
+本次独立 #107 已取得基于正式 TLS master 的真实 A 候选 ed51fdc56c7301ddbf481a740c03b9a1f8f6da65 / run 52458839260 / artifact 18120061306（manifest 501d521275b9ebfcd8fdc231f4a242a9869ae1378b8e1059fc18d1223e5e52b5），ARM64 新 17 补丁、64+6+2 旧 ABI、新 DV 56B 头与唯一 export、TLS、重新下载均通过；其余七库与正式基线一致。B 固定实际候选并独立核验，真实 HAR/C 消费/实机与当次审查仍待，不混入 packed，不合并安装。

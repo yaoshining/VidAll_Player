@@ -72,6 +72,17 @@ def check_hw_output_exports(exports):
         raise ValueError("hardware output observation ABI missing or unexpected: " + repr(sorted(actual)))
 
 
+def check_dv_output_exports(exports):
+    actual = {sym.split("@")[0] for sym in exports if sym.startswith("mpv_host_dv_output_")}
+    if actual != {DV_OUTPUT_EXPORT}:
+        raise ValueError("DV output observation ABI missing or unexpected")
+
+
+def check_no_packed_candidate(data):
+    if b"packed_frames=" in data or b"packed_copy_calls=" in data:
+        raise ValueError("independent DV output observation cannot contain packed chroma experiment")
+
+
 def check_dv_output_header(root, manifest):
     header = base.unique_path(root, DV_OUTPUT_HEADER).read_bytes()
     if header != (ROOT / "native/mpv/host_dv_output_api.h").read_bytes():
@@ -373,11 +384,11 @@ def elf_and_symbols(root, libs, readelf, nm):
         raise ValueError("normal OHCodec terminal export missing")
     check_public_exports(exports["libmpv.so"])
     check_hw_output_exports(exports["libmpv.so"])
-    if {sym.split("@")[0] for sym in exports["libmpv.so"] if sym.startswith("mpv_host_dv_output_")} != {DV_OUTPUT_EXPORT}:
-        raise ValueError("DV output observation ABI missing or unexpected")
+    check_dv_output_exports(exports["libmpv.so"])
     mpv_data = base.unique_path(root, "lib/libmpv.so").read_bytes()
     codec_data = base.unique_path(root, "lib/libavcodec.so.63").read_bytes()
     check_telemetry_markers(mpv_data)
+    check_no_packed_candidate(mpv_data)
     check_cooperative_markers(codec_data, mpv_data)
     if "libavcodec.so.63" not in reports["libmpv.so"] or not any(
             sym.split("@")[0] == "av_ohcodec_release_buffer" for sym in imports["libmpv.so"]):

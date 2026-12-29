@@ -14,3 +14,5 @@ Todoist Player 分区 `6jGPHRqmVpPf6Vqp`（负责：Dot 并行 B 线；无独立
 - [x] 确认正式 B main native 未生产 dv1，而消费者已支持；实现第 17 源补丁与 56B 只读 v1 API、同代有效提交和完整 wire 源码回归。精确代码提交 ea6a0c7a，宿主 source CI 52456564518 通过；旧 producer ABI gate 正确拒绝。无源标签/日志/面板猜测。
 - [ ] A 从正式 TLS master 独立真实 ARM64 17 补丁构建，保持原 64+6+2、TLS、HAL、链接与诊断；新增唯一 DV API/头/manifest 并下载后复核。
 - [ ] B 实际新版 SDK 独立消费、真实 HAR/独立消费者、当前审查；C 实际消费 HAP 及另行授权双端验证。切源/seek/重开、真实 MPV Vulkan/不支持 AVPlayer 或未知降级，不混入 #104、不改变 UI 标签/图标。设备 runtime/proof 尚未确认。
+
+本次独立 #107 已取得基于正式 TLS master 的真实 A 候选 ed51fdc56c7301ddbf481a740c03b9a1f8f6da65 / run 52458839260 / artifact 18120061306（manifest 501d521275b9ebfcd8fdc231f4a242a9869ae1378b8e1059fc18d1223e5e52b5），ARM64 新 17 补丁、64+6+2 旧 ABI、新 DV 56B 头与唯一 export、TLS、重新下载均通过；其余七库与正式基线一致。B 固定实际候选并独立核验，真实 HAR/C 消费/实机与当次审查仍待，不混入 packed，不合并安装。

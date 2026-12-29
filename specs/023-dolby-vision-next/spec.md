@@ -28,3 +28,5 @@ VidAll 主应用目前集成 `c8030513816bcdef02ac1b05defd6a4647cc25c3` 的 Play
 现行已交付原生仅生产 hw1，未生产 dv1，故公开 DV 运行时字段即使真实渲染也缺失。新增第 17 个独立 `mpv-v0.42.0-current-dv-output-snapshot.patch` 与 `mpv_host_dv_output_snapshot_v1` 56B 只读版本化接口，共用既有 session/load/Surface/VO epoch 与实际 NativeWindow/admission，不依赖硬件观测正值。单一实际源 mix + 有效渲染 + 成功 swapchain submit 后，才记录实际 reshape/FEL dispatch、当前附着 EL、确定无活动 residual 及实际 GPU 目标信号；不从文件标签或日志推断。未知、旧代及混合源不确认；profile/compatibility 没有实际帧字段则缺失，当前无 residual 不代表整个源 MEL。GPU 输出 SDR/PQ+BT.2020/HLG+BT.2020 不等于面板实际 HDR/Dolby Vision。保持旧 schema/hw1、现有 UI 文案/图标与渲染质量策略。该修复不含 #104 色度交错实验。
 
 当前精确候选宿主源应用与真实函数提取/线协议测试已通过；旧 16 补丁 SDK 不具备此快照，须被独立消费门禁拒绝。新的 A 真正 ARM64 17 补丁 SDK/ELF/头文件、B 实际 HAR、C 实际 HAP 与双设备验收均分别待完成，勿标注真实运行已通过。
+
+本次独立 #107 已取得基于正式 TLS master 的真实 A 候选 ed51fdc56c7301ddbf481a740c03b9a1f8f6da65 / run 52458839260 / artifact 18120061306（manifest 501d521275b9ebfcd8fdc231f4a242a9869ae1378b8e1059fc18d1223e5e52b5），ARM64 新 17 补丁、64+6+2 旧 ABI、新 DV 56B 头与唯一 export、TLS、重新下载均通过；其余七库与正式基线一致。B 固定实际候选并独立核验，真实 HAR/C 消费/实机与当次审查仍待，不混入 packed，不合并安装。

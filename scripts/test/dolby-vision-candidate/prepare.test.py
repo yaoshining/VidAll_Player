@@ -2,6 +2,7 @@
 """候选分离路径与固定 producer ZIP 门禁：测试夹具不是实际 HAR。"""
 import importlib.util
 import io
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -48,6 +49,32 @@ class CandidateTests(unittest.TestCase):
         h.write_bytes(h.read_bytes() + b"\n")
         with self.assertRaises(ValueError):
             V.check_hw_output_header(self.root, {"hardwareOutputObservation": expected})
+
+    def test_dv_output_v1_header_exports_and_isolation(self):
+        h = self.root / V.DV_OUTPUT_HEADER
+        h.parent.mkdir(parents=True)
+        data = (B.ROOT / "native/mpv/host_dv_output_api.h").read_bytes()
+        h.write_bytes(data)
+        expected = {"abiVersion": 65536, "header": V.DV_OUTPUT_HEADER,
+                    "headerSHA256": hashlib.sha256(data).hexdigest(),
+                    "headerGitBlob": hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest(),
+                    "recordBytes": 56, "exports": [V.DV_OUTPUT_EXPORT], "targetRuntimeVerified": False}
+        V.check_dv_output_header(self.root, {"dolbyVisionOutputObservation": expected})
+        V.check_dv_output_exports({V.DV_OUTPUT_EXPORT})
+        for exports in ({}, {V.DV_OUTPUT_EXPORT, "mpv_host_dv_output_extra"}):
+            with self.assertRaises(ValueError):
+                V.check_dv_output_exports(exports)
+        for marker in (b"packed_frames=", b"packed_copy_calls="):
+            with self.assertRaises(ValueError):
+                V.check_no_packed_candidate(marker)
+        V.check_no_packed_candidate(b"pool_released_handles=")
+        with self.assertRaises(ValueError):
+            V.check_private_perf_dynsym({"mp_dv_output_commit"}, "fixture.so")
+        with self.assertRaises(ValueError):
+            V.check_dv_output_header(self.root, {"dolbyVisionOutputObservation": dict(expected, recordBytes=48)})
+        h.write_bytes(data + b"\n")
+        with self.assertRaises(ValueError):
+            V.check_dv_output_header(self.root, {"dolbyVisionOutputObservation": expected})
 
     def test_unlisted_dynamic_dependency_rejected(self):
         header = "Class: ELF64\nMachine: AArch64"
