@@ -19,7 +19,7 @@ function lifecycleFailure(code:string,_msg:string):PlayerFailure {return new Pla
 type ExternalAudio={uri:string,title?:string,language?:string};
 type ExternalSubtitle={uri:string,title?:string,format?:string};
 type PlayerTrack=Record<string,unknown>;
-type MediaSource={kind:string,uri:string,webDavHttpsTrust?:unknown,externalAudio?:ExternalAudio[],externalSubtitles?:ExternalSubtitle[],proxyLeaseId?:string};
+type MediaSource={kind:string,uri:string,webDavHttpsTrust?:unknown,webDavHttpsPolicy?:unknown,externalAudio?:ExternalAudio[],externalSubtitles?:ExternalSubtitle[],proxyLeaseId?:string};
 type PlayerLoadIdentity={sessionId:string,loadGeneration:string};
 function validateMediaSource(_s:MediaSource):void {}
 function playerTerminalError(_a:number,_b:boolean):undefined {return undefined;}

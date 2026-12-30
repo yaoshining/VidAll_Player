@@ -51,5 +51,34 @@ int main()
     assert(!safeTrustedPlaybackProperty("tls-verify")&&!safeTrustedPlaybackProperty("file-local-options/tls-verify")&&
            !safeTrustedPlaybackProperty("stream-lavf-o")&&!safeTrustedPlaybackProperty("demuxer-lavf-o")&&!safeTrustedPlaybackProperty("external-files")&&!safeTrustedPlaybackProperty("af"));
     assert(safeTrustedPlaybackProperty("keepaspect")&&safeTrustedPlaybackProperty("sub-visibility")&&safeTrustedPlaybackProperty("hr-seek"));
-    std::cout << "PASS exact direct origin, immutable PEM path, per-load option and control restrictions\n";
+    // Explicit exception has separate scoped option; never inherits leaf pin or ordinary load.
+    for (const char* ext : {".mkv", ".mp4", ".MOV", ".ts"}) {
+        const std::string media = origin + "/Series/example" + ext;
+        assert(makeWebDavIgnoreOptions(media,"ignore_certificate",origin,"Authorization: Basic fixture",out));
+        assert(out.enabled && out.ignoreCertificate);
+        const std::string options = "vidall_https_ignore_origin="+origin+",tls_verify=0,max_redirects=0,protocol_whitelist=%13%https,tls,tcp,http_proxy=";
+        assert(out.fileOptions.find("tls-verify=no")!=std::string::npos);
+        assert(out.fileOptions.find("tls-ca-file=,tls-cert-file=,tls-key-file=")!=std::string::npos);
+        assert(out.fileOptions.find("stream-lavf-o="+quotedOption(options))!=std::string::npos);
+        assert(out.fileOptions.find("vidall_peer_cert_sha256")==std::string::npos);
+        assert(out.fileOptions.find("access-references=no")!=std::string::npos);
+        assert(out.fileOptions.find("external-files=,audio-files=,sub-files=")!=std::string::npos);
+        assert(out.fileOptions.find("Basic fixture")==std::string::npos);
+        if (out.format==WebDavDirectFormat::Mov)
+            assert(out.fileOptions.find(quotedOption("enable_drefs=0,use_absolute_path=0"))!=std::string::npos);
+    }
+    assert(makeWebDavIgnoreOptions("https://10.1.2.3/a.mkv","ignore_certificate","https://10.1.2.3","",out));
+    assert(out.fileOptions.find("vidall_https_ignore_origin=https://10.1.2.3:443")!=std::string::npos);
+    for (const char* bad : {"http://192.168.3.2:5006/a.mkv","https://192.168.3.2:5007/a.mkv",
+            "https://192.168.3.2:5006/a.mpd","https://192.168.3.2:5006/a.ts?x=1",
+            "https://192.168.3.2:5006@other/a.mkv","https://192.168.3.2:5006/a%2f.mkv"})
+        assert(!makeWebDavIgnoreOptions(bad,"ignore_certificate",origin,"",out) && !out.enabled);
+    assert(!makeWebDavIgnoreOptions(uri,"",origin,"",out));
+    assert(!makeWebDavIgnoreOptions(uri,"remember_leaf",origin,"",out));
+    assert(!makeWebDavIgnoreOptions(uri,"ignore_certificate",origin,"Host: other.test",out));
+    assert(!makeWebDavIgnoreOptions(uri,"ignore_certificate",origin,"Authorization: a\r\nHost: b",out));
+    assert(makeWebDavTrustOptions(uri,origin,pem,sha,der,"UGREEN","",out) && !out.ignoreCertificate);
+    assert(out.fileOptions.find("tls-verify=no")==std::string::npos);
+    assert(makeWebDavTrustOptions("https://public.example/movie.mkv","","","","","","",out) && !out.enabled && out.fileOptions.empty());
+    std::cout << "PASS exact direct origin, immutable PEM path, scoped exception and per-load control restrictions\n";
 }

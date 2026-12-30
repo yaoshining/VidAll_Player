@@ -55,9 +55,10 @@ static bool legacyCore=std::getenv("VIDALL_TEST_LEGACY_LOAD")!=nullptr;
 static uint64_t requested=0,boundSession=0;static int submitResult=0,hostCalls=0;
 static std::function<void()> onSubmit;
 static std::string submittedUri;static std::vector<std::string> submittedArgs;
-namespace vidall::network { bool fileApproved=true, backendApproved=true, demuxApproved=true;
+namespace vidall::network { bool fileApproved=true, backendApproved=true, demuxApproved=true, ignoreApproved=true;
 bool verifiedCertificateFile(const std::string&,const std::string&,const std::string&){return fileApproved;}
 bool supportsVerifiedWebDavTls(){return backendApproved;}
+bool supportsScopedWebDavIgnore(){return ignoreApproved;}
 bool supportsWebDavDemuxer(WebDavDirectFormat format){return demuxApproved&&format!=WebDavDirectFormat::None;} }
 // Completion 测试不连接 NAS；Registry 本身另由 smb-stream/run.sh 验证。
 namespace vidall::smb {
@@ -151,6 +152,25 @@ int main(){
   h.loadedEntry=11;h.RefreshHardwareObservation(11);assert(!h.webDavTrustRestricted_);
   assert(h.AddExternalTrack("subtitle","https://public.example/sub.srt",1).ok&&submittedArgs[0]=="sub-add");
   submitResult=-1;assert(!h.Load(uri,"","","",1,3,origin,pem,sha,der,"UGREEN").ok&&!h.webDavTrustRestricted_);submitResult=0;
+ }
+ {Harness h;
+  const std::string origin="https://192.168.1.2:5006",uri=origin+"/safe.mp4";
+  vidall::network::ignoreApproved=false;
+  assert(!h.Load(uri,"","","",1,1,"","","","","","ignore_certificate",origin).ok&&h.eventEpoch_==0);
+  vidall::network::ignoreApproved=true;
+  assert(!h.Load(uri,"","","",1,1,"invalid-pin","","","","","ignore_certificate",origin).ok&&h.eventEpoch_==0);
+  assert(!h.Load(uri,"","","",1,1,"","","","","","ignore_certificate","https://192.168.1.3:5006").ok&&h.eventEpoch_==0);
+  assert(!h.Load(uri,"Host: wrong","","",1,1,"","","","","","ignore_certificate",origin).ok&&h.eventEpoch_==0);
+  assert(!h.Load(uri,"","smbuser","",1,1,"","","","","","ignore_certificate",origin).ok&&h.eventEpoch_==0);
+  assert(h.Load(uri,"Authorization: Basic fixture","","",1,1,"","","","","","ignore_certificate",origin).ok);
+  assert(submittedArgs.size()==5&&submittedArgs[1]=="lavf://"+uri&&submittedArgs[4].find("tls-verify=no")!=std::string::npos&&submittedArgs[4].find("vidall_https_ignore_origin="+origin)!=std::string::npos);
+  assert(h.webDavTrustRestricted_);
+  assert(std::string(h.AddExternalTrack("subtitle","https://outside.test/sub.srt",1).error)=="WEBDAV_TLS_SOURCE_RESTRICTED");
+  h.reply(1,10);h.loadedEntry=10;h.RefreshHardwareObservation(10);assert(h.webDavTrustRestricted_);
+  assert(h.Load("https://public.example/strict.mkv","","","",1,2).ok);
+  assert(submittedArgs.size()==3&&h.webDavTrustRestricted_);
+  h.reply(2,11);h.RefreshHardwareObservation(10);assert(h.webDavTrustRestricted_);
+  h.loadedEntry=11;h.RefreshHardwareObservation(11);assert(!h.webDavTrustRestricted_);
  }
  {Harness h;auto old=h.BeginCompletion();h.reply(old,10);auto next=h.BeginCompletion();h.reply(next,11);h.end(10,MPV_END_FILE_REASON_ERROR);assert(h.errors.empty());h.end(11,MPV_END_FILE_REASON_ERROR);h.end(11);assert(h.sent.empty()&&h.errors.size()==1&&h.errors[0]==next);}
  {Harness h;auto e=h.BeginCompletion();h.end(10,MPV_END_FILE_REASON_ERROR);h.end(10);h.reply(e,10);assert(h.sent.empty()&&h.errors.size()==1);}

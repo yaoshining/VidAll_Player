@@ -6,6 +6,7 @@ int main(int argc, char** argv)
     using namespace vidall::network;
     const bool requirePatched = !(argc == 2 && std::string_view(argv[1]) == "--unpatched");
     assert(supportsVerifiedWebDavTls() == requirePatched);
+    assert(supportsScopedWebDavIgnore() == requirePatched);
     assert(!supportsWebDavDemuxer(WebDavDirectFormat::None));
     assert(supportsWebDavDemuxer(WebDavDirectFormat::Matroska));
     assert(supportsWebDavDemuxer(WebDavDirectFormat::Mov));

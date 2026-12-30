@@ -205,12 +205,24 @@ TLS_PEER_PIN = {
     "fingerprint": "leaf DER SHA-256 lowercase hex",
     "verification": "strict CA and hostname plus exact leaf; client HTTPS original URL; no redirects"
 }
+HTTPS_IGNORE_SCOPE = {
+    "version": 1,
+    "option": "vidall_https_ignore_origin",
+    "editFile": "https-ignore-scope-edits.json",
+    "backend": "GnuTLS",
+    "policy": "explicit verification exception for original RFC1918 IPv4 HTTPS resource only; no proxy, redirects, reused URL/options or nested reference"
+}
+TLS_IGNORE_MARKERS = (b"vidall_https_ignore_origin\0", b"Invalid scoped HTTPS certificate exception",
+                      b"Scoped HTTPS certificate exception cannot change resource or policy",
+                      b"Scoped HTTPS certificate exception cannot reuse a different request",
+                      b"Scoped HTTPS certificate exception requires HTTP client")
 TLS_PIN_MARKERS = (b"vidall_peer_cert_sha256\0", b"Invalid pinned TLS client configuration",
                    b"Pinned TLS leaf fingerprint mismatch", b"Pinned TLS requires a supported HTTPS client",
                    b"Pinned TLS request cannot change URL or protocol",
                    b"Pinned TLS option must not originate in URI query")
 TLS_PRIVATE_PREFIXES = ("vidall_parse_peer_pin", "vidall_verify_peer_pin", "vidall_peer_pin",
-                        "reject_vidall_pin_query", "vidall_query_pin_present")
+                        "reject_vidall_pin_query", "vidall_query_pin_present",
+                        "vidall_ignore_", "vidall_lan_authority", "vidall_decimal")
 
 def check_tls_peer_pin(manifest, config, data):
     if json.dumps(manifest.get("source", {}).get("tlsPeerPin"), sort_keys=True) != json.dumps(TLS_PEER_PIN, sort_keys=True):
@@ -220,6 +232,10 @@ def check_tls_peer_pin(manifest, config, data):
             raise ValueError("unexpected TLS backend compile configuration: " + name)
     if any(marker not in data for marker in TLS_PIN_MARKERS):
         raise ValueError("compiled GnuTLS exact leaf DER capability markers missing")
+    if json.dumps(manifest.get("source", {}).get("httpsIgnoreScope"), sort_keys=True) != json.dumps(HTTPS_IGNORE_SCOPE, sort_keys=True):
+        raise ValueError("scoped HTTPS exception producer provenance differs")
+    if any(marker not in data for marker in TLS_IGNORE_MARKERS):
+        raise ValueError("compiled scoped HTTPS exception capability markers missing")
 
 VERSIONED_AV = re.compile(r"@LIB(?:AV(?:CODEC|FORMAT|FILTER|UTIL)|SW(?:SCALE|RESAMPLE))_\d+")
 PRIVATE_DEP = re.compile(r"^lib(?:smbclient|samba|krb5|talloc|tevent|gnutls|nettle|hogweed|gmp|tasn1|placebo|dovi|shaderc)")
@@ -435,6 +451,8 @@ def main():
         "mpvHardwareOutputObservationGitBlob": blob_by_path[lock["initialPorts"]["mpvHardwareOutputObservation"]],
         "tlsPeerPinStaticCapabilityVerified": True,
         "tlsPeerPin": manifest["source"]["tlsPeerPin"],
+        "httpsIgnoreScopeStaticCapabilityVerified": True,
+        "httpsIgnoreScope": manifest["source"]["httpsIgnoreScope"],
         "mpvFELChromaInterleaveGitBlob": blob_by_path[lock["initialPorts"]["mpvFELChromaInterleave"]],
         "mpvDVOutputObservationGitBlob": blob_by_path[lock["initialPorts"]["mpvDVOutputObservation"]],
         "hardwareOutputObservationAbiVerified": True,

@@ -152,15 +152,25 @@ class CandidateTests(unittest.TestCase):
 
     def test_tls_peer_pin_static_capability(self):
         import copy
-        m = {"source": {"tlsPeerPin": copy.deepcopy(V.TLS_PEER_PIN)}}
+        m = {"source": {"tlsPeerPin": copy.deepcopy(V.TLS_PEER_PIN),
+                        "httpsIgnoreScope": copy.deepcopy(V.HTTPS_IGNORE_SCOPE)}}
         cfg = "#define CONFIG_GNUTLS 1\n#define CONFIG_OPENSSL 0\n#define CONFIG_MBEDTLS 0\n#define CONFIG_LIBTLS 0\n"
-        data = b"\0".join(V.TLS_PIN_MARKERS)
+        data = b"\0".join(V.TLS_PIN_MARKERS + V.TLS_IGNORE_MARKERS)
         V.check_tls_peer_pin(m, cfg, data)
-        for marker in V.TLS_PIN_MARKERS:
+        for marker in V.TLS_PIN_MARKERS + V.TLS_IGNORE_MARKERS:
             with self.assertRaises(ValueError):
                 V.check_tls_peer_pin(m, cfg, data.replace(marker, b""))
         with self.assertRaises(ValueError):
             V.check_tls_peer_pin(m, cfg.replace("GNUTLS 1", "GNUTLS 0"), data)
+        absent = copy.deepcopy(m)
+        del absent["source"]["httpsIgnoreScope"]
+        with self.assertRaises(ValueError):
+            V.check_tls_peer_pin(absent, cfg, data)
+        for version in (True, 2):
+            wrong = copy.deepcopy(m)
+            wrong["source"]["httpsIgnoreScope"]["version"] = version
+            with self.assertRaises(ValueError):
+                V.check_tls_peer_pin(wrong, cfg, data)
         for version in (True, 2):
             m["source"]["tlsPeerPin"]["version"] = version
             with self.assertRaises(ValueError):
