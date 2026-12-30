@@ -2657,12 +2657,13 @@ napi_value DetachSurface(napi_env env, napi_callback_info info)
 
 napi_value Load(napi_env env, napi_callback_info info)
 {
-    napi_value args[11] = {nullptr};
+    // 容量故意大于所有合法组合，拒绝超额混合参数而非截断到旧 pin 形式。
+    napi_value args[14] = {nullptr};
     double requestedGeneration = 0; size_t argc = 0; std::uint64_t handle = 0;
     std::string uri; std::string headerFields; std::string smbUsername; std::string smbPassword;
     std::string trustOrigin, certificatePemPath, certificatePemSha256, certificateDerSha256, peerName;
     std::string ignoreMode, ignoreOrigin;
-    if (!GetArguments(env, info, 11, args, argc) || (argc != 5 && argc != 6 && argc != 8 && argc != 11) || !ReadHandle(env, args[0], handle) ||
+    if (!GetArguments(env, info, 14, args, argc) || (argc != 5 && argc != 6 && argc != 8 && argc != 11) || !ReadHandle(env, args[0], handle) ||
         !ReadString(env, args[1], uri) || !ReadString(env, args[2], headerFields) ||
         !ReadString(env, args[3], smbUsername) || !ReadString(env, args[4], smbPassword)) return nullptr;
     if (argc >= 6 && (napi_get_value_double(env, args[5], &requestedGeneration) != napi_ok ||
