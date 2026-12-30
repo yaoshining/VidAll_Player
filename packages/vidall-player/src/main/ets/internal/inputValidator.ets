@@ -194,6 +194,16 @@ export function validateMediaSource(source: MediaSource): void {
   }
   validateHeaders(source.headers);
   const trust = source.webDavHttpsTrust;
+  const policy = source.webDavHttpsPolicy;
+  if (policy !== undefined) {
+    if (trust !== undefined || policy.mode !== 'ignore_certificate' || policy.origin.length === 0 ||
+      source.kind !== 'https' || !/\.(mkv|mp4|mov|ts)$/.test(source.uri.toLowerCase()) ||
+      source.uri.indexOf('?') >= 0 || source.uri.indexOf('#') >= 0 ||
+      (source.externalAudio?.length ?? 0) > 0 || (source.externalSubtitles?.length ?? 0) > 0 ||
+      source.proxyLeaseId !== undefined) {
+      throw inputFailure('WEBDAV_TLS_TRUST_INVALID', '来源级证书验证例外仅允许互斥的 HTTPS 直接媒体，不接受外部媒体。');
+    }
+  }
   if (trust !== undefined) {
     // 原生层再次核对精确 origin、LAN 地址、证书文件身份与受控格式；这里尽早拒绝不适用媒体和外部输入。
     if (source.kind !== 'https' || !/\.(mkv|mp4|mov|ts)$/.test(source.uri.toLowerCase()) ||

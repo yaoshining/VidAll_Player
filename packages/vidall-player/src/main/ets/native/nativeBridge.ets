@@ -193,6 +193,12 @@ class HarNativePlayerBridge implements NativePlayerBridge {
     const trustPemSha = sourceTrust?.certificatePemSha256;
     const trustDerSha = sourceTrust?.certificateDerSha256;
     const trustPeer = sourceTrust?.peerName;
+    const sourcePolicy = source.webDavHttpsPolicy;
+    const policyMode = sourcePolicy?.mode;
+    const policyOrigin = sourcePolicy?.origin;
+    if (sourceTrust !== undefined && sourcePolicy !== undefined) {
+      return Promise.reject(nativeFailure({ ok: false, handle: 0, code: 'WEBDAV_TLS_TRUST_INVALID' }));
+    }
     return this.run((handle: number): Promise<NativeSessionResult> => {
       const generation = requestedGeneration ?? this.loadGeneration + 1;
       if (!Number.isSafeInteger(generation) || generation <= this.loadGeneration) {
@@ -209,6 +215,10 @@ class HarNativePlayerBridge implements NativePlayerBridge {
       }
       assertPlayerRuntimeReady(this.runtimeGeneration, this.compatible);
       if (this.released) throw nativeFailure({ ok: false, handle, code: 'RELEASED' });
+      if (sourcePolicy !== undefined) {
+        return nativeSession.load(handle, uri, headers, credentials.username, credentials.password, generation,
+          policyMode ?? '', policyOrigin ?? '');
+      }
       if (sourceTrust !== undefined) {
         return nativeSession.load(handle, uri, headers, credentials.username, credentials.password, generation,
           trustOrigin ?? '', trustPemPath ?? '', trustPemSha ?? '', trustDerSha ?? '', trustPeer ?? '');

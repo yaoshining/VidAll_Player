@@ -60,12 +60,20 @@ export interface WebDavHttpsTrust {
   readonly peerName: string;
 }
 
+// 调用方必须已对精确来源明确选择证书验证例外；不是证书信任或身份认证。
+export interface WebDavHttpsPolicy {
+  readonly mode: 'ignore_certificate';
+  readonly origin: string;
+}
+
 export interface MediaSource {
   kind: 'localFile' | 'http' | 'https' | 'hls' | 'dash' | 'localhostProxy' | 'smb';
   uri: string;
   headers?: Record<string, string>;
   // 仅直接 RFC1918 IPv4 HTTPS MKV、MP4/MOV、TS 文件，省略时维持普通 TLS 验证。
   webDavHttpsTrust?: WebDavHttpsTrust;
+  // 与 webDavHttpsTrust 互斥，仅同一私有 HTTPS 直接媒体来源。
+  webDavHttpsPolicy?: WebDavHttpsPolicy;
   externalAudio?: ExternalAudio[];
   externalSubtitles?: ExternalSubtitle[];
   proxyLeaseId?: string;

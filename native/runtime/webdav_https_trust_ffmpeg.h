@@ -33,6 +33,20 @@ inline bool supportsVerifiedWebDavTls()
            has(tls, "ca_file") && has(tls, "verifyhost") && has(tls, "vidall_peer_cert_sha256");
 }
 
+inline bool supportsScopedWebDavIgnore()
+{
+    if (!supportsVerifiedWebDavTls()) return false;
+    const AVClass* https = avio_protocol_get_class("https");
+    const AVClass* tls = avio_protocol_get_class("tls");
+    if (!https || !tls) return false;
+    const auto has = [](const AVClass* cls) {
+        const AVOption* value = av_opt_find(&cls, "vidall_https_ignore_origin", nullptr, 0, AV_OPT_SEARCH_FAKE_OBJ);
+        return value && value->type == AV_OPT_TYPE_STRING;
+    };
+    // HTTP scope option + direct TLS reject-only marker are both required.
+    return has(https) && has(tls);
+}
+
 inline bool supportsWebDavDemuxer(WebDavDirectFormat format)
 {
     const char* name = directDemuxerName(format);

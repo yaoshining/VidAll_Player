@@ -11,6 +11,7 @@ namespace vidall::network {
 enum class WebDavDirectFormat { None, Matroska, Mov, MpegTs };
 struct WebDavTrustOptions {
     bool enabled = false;
+    bool ignoreCertificate = false;
     WebDavDirectFormat format = WebDavDirectFormat::None;
     std::string fileOptions;
 };
@@ -190,6 +191,35 @@ inline bool makeWebDavTrustOptions(const std::string& uri, const std::string& or
         quotedOption("enable_drefs=0,use_absolute_path=0") : "";
     out.fileOptions = "tls-verify=yes,tls-ca-file=" + quotedOption(pemPath) + ",tls-cert-file=,tls-key-file=,cookies=no,cookies-file=,referrer=,http-proxy=" +
         ",stream-lavf-o=" + quotedOption(nested) +
+        ",demuxer=lavf,demuxer-lavf-format=" + demuxer +
+        ",demuxer-lavf-o=" + demuxOpts + ",access-references=no,load-unsafe-playlists=no" +
+        ",ytdl=no,autoload-files=no,sub-auto=no,audio-file-auto=no,cover-art-auto=no" +
+        ",external-files=,audio-files=,sub-files=,cover-art-files=";
+    return true;
+}
+
+// 工程内部唯一的例外生成器；所有选项均为本次 loadfile 的 file-local options。
+inline bool makeWebDavIgnoreOptions(const std::string& uri, const std::string& mode,
+                                   const std::string& origin, const std::string& headers,
+                                   WebDavTrustOptions& out)
+{
+    out = {};
+    if (mode != "ignore_certificate" || !validTrustedHeaders(headers)) return false;
+    const auto format = directWebDavHttpsFormat(uri, origin);
+    const char* demuxer = directDemuxerName(format);
+    std::string authority;
+    if (!demuxer || !canonicalLanAuthority(std::string_view(origin).substr(8), authority)) return false;
+    const std::string normalized = "https://" + authority;
+    const std::string nested = "vidall_https_ignore_origin=" + normalized +
+        ",tls_verify=0,max_redirects=0,protocol_whitelist=" +
+        quotedOption("https,tls,tcp") + ",http_proxy=";
+    const std::string demuxOpts = format == WebDavDirectFormat::Mov ?
+        quotedOption("enable_drefs=0,use_absolute_path=0") : "";
+    out.enabled = true;
+    out.ignoreCertificate = true;
+    out.format = format;
+    out.fileOptions = "tls-verify=no,tls-ca-file=,tls-cert-file=,tls-key-file=,cookies=no,cookies-file=,referrer=,http-proxy=" +
+        std::string(",stream-lavf-o=") + quotedOption(nested) +
         ",demuxer=lavf,demuxer-lavf-format=" + demuxer +
         ",demuxer-lavf-o=" + demuxOpts + ",access-references=no,load-unsafe-playlists=no" +
         ",ytdl=no,autoload-files=no,sub-auto=no,audio-file-auto=no,cover-art-auto=no" +

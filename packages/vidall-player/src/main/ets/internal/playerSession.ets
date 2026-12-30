@@ -188,7 +188,7 @@ export class PlayerSession implements VidAllPlayer {
       // 重置 position 节流窗口，让新媒体的第一个 position 事件能立即下发，而不是
       // 被上一媒体最后一次 emit 的 100ms 窗口卡住。
       this.lastPositionEmitAtMs = 0;
-      const trusted = source.webDavHttpsTrust !== undefined;
+      const trusted = source.webDavHttpsTrust !== undefined || source.webDavHttpsPolicy !== undefined;
       // 声明的外挂 URI/元数据在命令发起时快照，避免等待加载时被调用者修改。
       const audio = source.externalAudio?.map((item: ExternalAudio): ExternalAudio => ({uri: item.uri, title: item.title, language: item.language}));
       const subtitles = source.externalSubtitles?.map((item: ExternalSubtitle): ExternalSubtitle => ({uri: item.uri, title: item.title, format: item.format}));

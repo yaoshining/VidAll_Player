@@ -627,21 +627,30 @@ public:
                        std::uint64_t loadGeneration = 0,
                        const std::string& trustOrigin = "", const std::string& certificatePemPath = "",
                        const std::string& certificatePemSha256 = "", const std::string& certificateDerSha256 = "",
-                       const std::string& peerName = "")
+                       const std::string& peerName = "", const std::string& ignoreMode = "",
+                       const std::string& ignoreOrigin = "")
     {
         if (const char* error = RuntimeAdmissionError()) return {false, handle, error};
         std::lock_guard<std::mutex> lock(lifecycleMutex_);
         if (const char* error = RuntimeAdmissionError()) return {false, handle, error};
         if (released_) return {false, handle, "RELEASED"};
-        // 已批准证书只用于此直接媒体条目；拒绝不符合范围或未获确证的后端，不回退不安全 TLS。
+        // 证书 pin 与显式例外互斥，只作用于本次直接 HTTPS 文件。
         vidall::network::WebDavTrustOptions trust;
-        if (!vidall::network::makeWebDavTrustOptions(uri, trustOrigin, certificatePemPath,
-                certificatePemSha256, certificateDerSha256, peerName, headerFields, trust))
+        const bool exceptionRequested = !ignoreMode.empty() || !ignoreOrigin.empty();
+        if (exceptionRequested) {
+            if (!trustOrigin.empty() || !certificatePemPath.empty() || !certificatePemSha256.empty() ||
+                !certificateDerSha256.empty() || !peerName.empty() ||
+                !vidall::network::makeWebDavIgnoreOptions(uri, ignoreMode, ignoreOrigin, headerFields, trust))
+                return {false, handle, "WEBDAV_TLS_TRUST_INVALID"};
+        } else if (!vidall::network::makeWebDavTrustOptions(uri, trustOrigin, certificatePemPath,
+                certificatePemSha256, certificateDerSha256, peerName, headerFields, trust)) {
             return {false, handle, "WEBDAV_TLS_TRUST_INVALID"};
+        }
         if (trust.enabled && (!smbUsername.empty() || !smbPassword.empty() ||
-                !vidall::network::verifiedCertificateFile(certificatePemPath, certificatePemSha256, certificateDerSha256)))
+                (!trust.ignoreCertificate && !vidall::network::verifiedCertificateFile(certificatePemPath, certificatePemSha256, certificateDerSha256))))
             return {false, handle, "WEBDAV_TLS_TRUST_INVALID"};
-        if (trust.enabled && (!vidall::network::supportsVerifiedWebDavTls() ||
+        if (trust.enabled && (!(trust.ignoreCertificate ? vidall::network::supportsScopedWebDavIgnore() :
+                vidall::network::supportsVerifiedWebDavTls()) ||
                 !vidall::network::supportsWebDavDemuxer(trust.format)))
             return {false, handle, "WEBDAV_TLS_TRUST_UNAVAILABLE"};
         // 被排队拒绝的加载可形成空洞；显式代避免两端计数错位。
@@ -2648,16 +2657,20 @@ napi_value DetachSurface(napi_env env, napi_callback_info info)
 
 napi_value Load(napi_env env, napi_callback_info info)
 {
-    napi_value args[11] = {nullptr};
+    // 容量故意大于所有合法组合，拒绝超额混合参数而非截断到旧 pin 形式。
+    napi_value args[14] = {nullptr};
     double requestedGeneration = 0; size_t argc = 0; std::uint64_t handle = 0;
     std::string uri; std::string headerFields; std::string smbUsername; std::string smbPassword;
     std::string trustOrigin, certificatePemPath, certificatePemSha256, certificateDerSha256, peerName;
-    if (!GetArguments(env, info, 11, args, argc) || (argc != 5 && argc != 6 && argc != 11) || !ReadHandle(env, args[0], handle) ||
+    std::string ignoreMode, ignoreOrigin;
+    if (!GetArguments(env, info, 14, args, argc) || (argc != 5 && argc != 6 && argc != 8 && argc != 11) || !ReadHandle(env, args[0], handle) ||
         !ReadString(env, args[1], uri) || !ReadString(env, args[2], headerFields) ||
         !ReadString(env, args[3], smbUsername) || !ReadString(env, args[4], smbPassword)) return nullptr;
     if (argc >= 6 && (napi_get_value_double(env, args[5], &requestedGeneration) != napi_ok ||
         !std::isfinite(requestedGeneration) || requestedGeneration < 1 || requestedGeneration > 9007199254740991.0 ||
         std::floor(requestedGeneration) != requestedGeneration)) return nullptr;
+    if (argc == 8 && (!ReadString(env, args[6], ignoreMode) || !ReadString(env, args[7], ignoreOrigin) ||
+        ignoreMode != "ignore_certificate" || ignoreOrigin.empty())) return nullptr;
     if (argc == 11 && (!ReadString(env, args[6], trustOrigin) || !ReadString(env, args[7], certificatePemPath) ||
         !ReadString(env, args[8], certificatePemSha256) || !ReadString(env, args[9], certificateDerSha256) ||
         !ReadString(env, args[10], peerName) || trustOrigin.empty() || certificatePemPath.empty() ||
@@ -2668,7 +2681,8 @@ napi_value Load(napi_env env, napi_callback_info info)
     std::shared_ptr<NativeSession> session = FindSession(handle, env);
     if (session != nullptr) {
         NativeResult result = session->Load(uri, headerFields, smbUsername, smbPassword, handle, loadGeneration,
-                                            trustOrigin, certificatePemPath, certificatePemSha256, certificateDerSha256, peerName);
+                                            trustOrigin, certificatePemPath, certificatePemSha256, certificateDerSha256, peerName,
+                                            ignoreMode, ignoreOrigin);
         smbUsername.assign(smbUsername.size(), '\0');
         smbPassword.assign(smbPassword.size(), '\0');
         return result;
